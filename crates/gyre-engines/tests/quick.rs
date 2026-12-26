@@ -100,11 +100,14 @@ fn a_sideways_phone_photo_comes_out_upright() {
     for ext in ["png", "webp", "avif"] {
         let job = Job::plan(&src, ext, Options::default()).unwrap();
         engine_for(&job).convert(&job, &mut |_| {}, &CancelToken::new()).unwrap();
-        assert_eq!(probe(&job.dst, "stream=width,height").lines().next().unwrap(), "200,320", "{ext}");
-        // red grows from left to right in the file, so from top to bottom once it is turned the right way
+        // a file that kept its camera details has one more, empty field here
+        assert_eq!(probe(&job.dst, "stream=width,height").lines().next().unwrap().trim_end_matches(','), "200,320", "{ext} as stored");
+        // FFmpeg follows a turning note like a viewer does, so a note left behind would turn it twice.
+        // Red grows from left to right in the file, so from top to bottom once it is turned the right way
         let back = d.0.join(format!("{ext}-back.png"));
         ffmpeg(&format!("-i {} -frames:v 1", job.dst.display()), &back);
         let img = image::open(&back).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (200, 320), "{ext} as shown");
         assert!(img.get_pixel(100, 20)[0] < 60 && img.get_pixel(100, 300)[0] > 190, "{ext} is upside down");
     }
 }
