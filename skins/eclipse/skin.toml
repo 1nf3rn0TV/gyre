@@ -1,0 +1,29 @@
+gyre = 1
+
+[skin]
+name = "Eclipse"
+author = "Gyre"
+about = "A black disc with no drawn slices. The light behind it flares toward your choice."
+license = "Apache-2.0"
+
+[wheel]
+label_radius = 0.69
+open_turn = 0.6
+
+[page]
+ink = "#f4f5f8"
+paper = "#060608"
+font = "Syncopate, Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Edge light", value = "#ff2145" }
+corona = { kind = "color", label = "Corona", value = "#d6e6ff" }
+text = { kind = "color", label = "Text", value = "#b9bcc6" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f5f8" }
+flare = { kind = "number", label = "Flare", value = 1.0, min = 0.2, max = 2.0 }
+font = { kind = "font", label = "Font", value = "Outfit, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 500, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 205, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }

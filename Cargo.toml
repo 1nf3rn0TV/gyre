@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+gyre-skin = { path = "crates/gyre-skin" }
+gyre-wheel = { path = "crates/gyre-wheel" }
+gyre-formats = { path = "crates/gyre-formats" }
+gyre-engines = { path = "crates/gyre-engines" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Picture and shader work is far too slow without this. The Windows bindings gain nothing from it.
+[profile.dev.package]
+image = { opt-level = 2 }
+naga = { opt-level = 1 }
+png = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+zune-jpeg = { opt-level = 2 }
+image-webp = { opt-level = 2 }
+
+[profile.dev.package.gyre-app]
+opt-level = 1
+
+# the website's skin checker is a download, so it should be small
+[profile.web]
+inherits = "release"
+opt-level = "z"
+panic = "abort"

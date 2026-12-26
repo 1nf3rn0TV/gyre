@@ -1,0 +1,67 @@
+# Build from source
+
+Gyre is written in Rust and uses Direct3D, Direct2D and DirectComposition. It only builds on Windows.
+
+## What you need
+
+- [Rust](https://rustup.rs) 1.87 or newer
+- Visual Studio Build Tools with *Desktop development with C++*
+
+## Build and run
+
+```powershell
+git clone https://github.com/1nf3rn0TV/gyre
+cd gyre
+cargo run
+```
+
+The first start takes a few seconds longer, because the skins are prepared for your graphics card.
+
+## Release build
+
+A release has the built-in skins already prepared inside, so it is built twice:
+
+```powershell
+cargo build --release
+Start-Process -Wait target/release/gyre.exe "--bake", "crates/gyre-app/baked.bin"
+cargo build --release
+```
+
+## Tests
+
+```powershell
+cargo test --workspace
+```
+
+The tests convert real files, so FFmpeg has to be installed.
+
+## The website
+
+The site needs [Node.js](https://nodejs.org) 22 or newer. The first three commands translate the skins for the browser and only have to run again when a skin or the translator changes:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo run -p gyre-web --example site -- site/data
+cargo build --profile web -p gyre-web --target wasm32-unknown-unknown
+Copy-Item target/wasm32-unknown-unknown/web/gyre_web.wasm site/data/checker.wasm
+cd site
+npm ci
+npm run dev
+```
+
+It is then on `http://localhost:4190` and builds again whenever you save a file.
+
+## How it is put together
+
+| Folder | What is in it |
+|---|---|
+| `crates/gyre-app` | The app: the wheel's window, the studio, drag and drop, the tray |
+| `crates/gyre-wheel` | How the wheel moves and which slice you point at |
+| `crates/gyre-skin` | Reading, checking and translating skins, and the AI prompt |
+| `crates/gyre-engines` | Converting and changing files |
+| `crates/gyre-formats` | What every format can become |
+| `crates/gyre-web` | Skins for the website, in WebGL |
+| `skins` | The built-in skins |
+| `site` | This website |
+
+A skin is GLSL. [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) checks it and translates it to HLSL for the app and to WebGL for the website, so both draw the same wheel.

@@ -1,0 +1,13 @@
+[package]
+name = "gyre-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The skin checker for Gyre's website: the same code as in the app, built for the browser."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gyre-skin = { workspace = true, features = ["web"] }
+serde_json = { workspace = true }

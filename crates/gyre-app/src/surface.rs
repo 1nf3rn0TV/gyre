@@ -1,0 +1,94 @@
+//! A window's picture: a swap chain that DirectComposition puts on the screen, see-through parts included.
+
+use crate::gpu::{Canvas, Gpu};
+use anyhow::{Context, Result};
+use windows::core::Interface;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
+use windows::Win32::Graphics::DirectComposition::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
+
+pub struct Surface {
+    swap: IDXGISwapChain2,
+    canvas: Option<Canvas>,
+    /// Signalled when the next frame should be started. Waiting on it keeps the wheel at most one frame behind the hand.
+    pub ready: HANDLE,
+    pub size: (u32, u32),
+    comp: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    _visual: IDCompositionVisual,
+}
+
+impl Surface {
+    pub fn new(gpu: &Gpu, hwnd: HWND, w: u32, h: u32) -> Result<Surface> {
+        let (w, h) = (w.max(1), h.max(1));
+        let desc = DXGI_SWAP_CHAIN_DESC1 {
+            Width: w,
+            Height: h,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            Scaling: DXGI_SCALING_STRETCH,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let swap: IDXGISwapChain2 = gpu.factory.CreateSwapChainForComposition(&gpu.dxgi, &desc, None)?.cast()?;
+            swap.SetMaximumFrameLatency(1)?;
+            let ready = swap.GetFrameLatencyWaitableObject();
+            let comp: IDCompositionDevice = DCompositionCreateDevice(&gpu.dxgi)?;
+            let target = comp.CreateTargetForHwnd(hwnd, true)?;
+            let visual = comp.CreateVisual()?;
+            visual.SetContent(&swap)?;
+            target.SetRoot(&visual)?;
+            comp.Commit()?;
+            Ok(Surface { swap, canvas: None, ready, size: (w, h), comp, _target: target, _visual: visual })
+        }
+    }
+
+    pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) -> Result<()> {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == self.size {
+            return Ok(());
+        }
+        self.canvas = None;
+        unsafe {
+            gpu.d2d.SetTarget(None);
+            gpu.ctx.ClearState();
+            gpu.ctx.Flush();
+            self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)?;
+        }
+        self.size = (w, h);
+        Ok(())
+    }
+
+    pub fn canvas(&mut self, gpu: &Gpu) -> Result<&Canvas> {
+        if self.canvas.is_none() {
+            let back: ID3D11Texture2D = unsafe { self.swap.GetBuffer(0)? };
+            self.canvas = Some(Canvas::on(gpu, &back)?);
+        }
+        self.canvas.as_ref().context("canvas")
+    }
+
+    pub fn texture(&self) -> Result<ID3D11Texture2D> {
+        Ok(unsafe { self.swap.GetBuffer(0)? })
+    }
+
+    pub fn present(&self) -> Result<()> {
+        unsafe {
+            self.swap.Present(1, DXGI_PRESENT(0)).ok()?;
+            self.comp.Commit()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.ready) };
+    }
+}

@@ -1,0 +1,163 @@
+//! Commands for people who make skins, and for testing: draw a wheel to a picture, or check a skin.
+
+use crate::gpu::{Behind, Canvas, Gpu};
+use crate::look::{draw, Dressed, Look};
+use crate::text::Text;
+use crate::{compile, store};
+use anyhow::{anyhow, Context, Result};
+use gyre_skin::{Kind, Skin, Value};
+use gyre_wheel::{Phase, Wheel};
+
+fn arg<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+/// A skin by id, or by the folder it is in.
+pub fn find(name: &str) -> Result<Skin> {
+    if let Some(e) = store::all_skins().into_iter().find(|e| e.skin.id == name) {
+        return Ok(e.skin);
+    }
+    store::read_skin(std::path::Path::new(name)).with_context(|| format!("no skin called {name}"))
+}
+
+pub fn set(skin: &mut Skin, pair: &str) -> Result<()> {
+    let (name, v) = pair.split_once('=').context("write --var name=value")?;
+    let kind = skin.var(name).with_context(|| format!("no setting called {name}"))?.kind.clone();
+    let value = match kind {
+        Kind::Color => gyre_skin::parse_hex(v).map(Value::Color),
+        Kind::Number { .. } => v.parse().ok().map(Value::Number),
+        Kind::Toggle => v.parse().ok().map(Value::Toggle),
+        Kind::Choice(l) => l.iter().position(|o| o == v).map(Value::Choice),
+        Kind::Font => Some(Value::Font(v.into())),
+    };
+    skin.set(name, value.with_context(|| format!("{v} does not fit {name}"))?);
+    Ok(())
+}
+
+pub fn dress(gpu: &Gpu, skin: Skin) -> Result<Dressed> {
+    let ps = gpu.program(&compile::code(&skin)?)?;
+    Ok(Dressed { skin, ps })
+}
+
+/// `gyre --shot out.png --skin id --wheel "JPG,PNG" --pointer 0.4,0.6 --open 1 --time 20 --side 760 --desktop picture.png`
+pub fn shot(args: &[String]) -> Result<()> {
+    let out = args.first().context("where should the picture go?")?;
+    let gpu = Gpu::new()?;
+    let text = Text::new()?;
+    let mut skin = find(arg(args, "--skin").unwrap_or("spiral-glass"))?;
+    for (i, a) in args.iter().enumerate() {
+        if a == "--var" {
+            set(&mut skin, args.get(i + 1).context("--var needs a value")?)?;
+        }
+    }
+    let labels: Vec<String> = arg(args, "--wheel").unwrap_or("JPG,PNG,WebP,AVIF,PDF,GIF,ICO,TIFF").split(',').map(String::from).collect();
+    let num = |n: &str, d: f32| arg(args, n).and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (px, py) = arg(args, "--pointer").and_then(|p| p.split_once(',')).map_or((0.55, 0.5), |(x, y)| (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0)));
+    let side = num("--side", 760.0) as u32;
+    let mut w = Wheel::new(labels.len(), skin.shape.twist);
+    w.still = true;
+    w.step(0.01, px, py);
+    if let Some(p) = arg(args, "--progress").and_then(|p| p.parse().ok()) {
+        w.goal = p;
+        w.begin(Phase::Working);
+        w.step(0.01, px, py);
+    }
+    w.open.x = num("--open", 1.0);
+    if args.iter().any(|a| a == "--lit") {
+        w.heat.iter_mut().for_each(|h| h.x = 1.0);
+    }
+    let page = args.iter().any(|a| a == "--page");
+    let picture = match arg(args, "--desktop") {
+        Some(p) => {
+            let i = image::open(p)?.resize_to_fill(side, side, image::imageops::FilterType::Triangle).to_rgba8();
+            let bgra: Vec<u8> = i.pixels().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+            Some((gpu.picture(&bgra, side, side)?, bgra))
+        }
+        None => None,
+    };
+    let dressed = dress(&gpu, skin)?;
+    let tex = gpu.texture(side, side)?;
+    let c = Canvas::on(&gpu, &tex)?;
+    gpu.clear(&c, [0.0; 4]);
+    let centre = arg(args, "--centre").unwrap_or("IMG_2041,to WebP");
+    let far = side as f32;
+    draw(&gpu, &text, &c, &Look {
+        dress: &dressed,
+        wheel: &w,
+        labels: &labels,
+        centre: centre.split_once(',').unwrap_or((centre, "")),
+        at: (side as f32 / 2.0, side as f32 / 2.0),
+        radius: num("--radius", side as f32 / 2.0 / 1.55),
+        time: num("--time", 20.0),
+        behind: if page { Behind::Ground { reveal: far } } else { Behind::Desktop },
+        picture: picture.as_ref().map(|p| &p.0),
+        only: None,
+    })?;
+    let (mut px, w, h) = gpu.read(&tex)?;
+    match &picture {
+        // put the wheel over the desktop the way Windows does it
+        Some((_, under)) => px.chunks_exact_mut(4).zip(under.chunks_exact(4)).for_each(|(p, u)| {
+            let a = p[3] as u32;
+            for i in 0..3 {
+                p[i] = (p[i] as u32 + u[2 - i] as u32 * (255 - a) / 255).min(255) as u8;
+            }
+            p[3] = 255;
+        }),
+        // picture files want colour that was not multiplied by alpha
+        None => px.chunks_exact_mut(4).for_each(|p| {
+            let a = p[3].max(1) as u32;
+            for i in 0..3 {
+                p[i] = (p[i] as u32 * 255 / a).min(255) as u8;
+            }
+        }),
+    }
+    image::save_buffer(out, &px, w, h, image::ColorType::Rgba8)?;
+    Ok(())
+}
+
+/// `gyre --check folder`: does this skin work, and how fast is it?
+pub fn check(args: &[String]) -> Result<()> {
+    let gpu = Gpu::new()?;
+    let names: Vec<String> = if args.is_empty() { store::all_skins().into_iter().map(|e| e.skin.id).collect() } else { args.to_vec() };
+    let mut bad = 0;
+    for n in names {
+        match find(&n).and_then(|s| dress(&gpu, s)).and_then(|d| Ok((gpu.cost(&d.skin, &d.ps)?, d))) {
+            Ok((ms, d)) => println!("{}: works, {ms:.2} ms for a million pixels", d.skin.name),
+            Err(e) => {
+                bad += 1;
+                println!("{n}: {e:#}");
+            }
+        }
+    }
+    if bad > 0 { Err(anyhow!("{bad} did not work")) } else { Ok(()) }
+}
+
+/// `gyre --shot-studio out.png --skin id --settings --desktop-on --open accent --note text --size 1240x800`
+pub fn studio(args: &[String]) -> Result<()> {
+    use crate::studio::{Pose, Studio};
+    let out = args.first().context("where should the picture go?")?;
+    let gpu = Gpu::new()?;
+    let text = Text::new()?;
+    let mut settings = store::Settings::load();
+    let mut worn = crate::app::wear(&gpu, &mut settings)?;
+    let pair = |s: &str, by: char| s.split_once(by).and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
+    let has = |n: &str| args.iter().any(|a| a == n);
+    let size = arg(args, "--size").and_then(|s| pair(s, 'x')).unwrap_or((1240.0, 800.0));
+    let mut s = Studio::new(&gpu, &text, &settings, &worn, false, Some(size))?;
+    let px = s.pose(&gpu, &text, &mut settings, &mut worn, &Pose {
+        skin: arg(args, "--skin").unwrap_or("spiral-glass").into(),
+        tab: has("--settings") as usize,
+        desktop: has("--desktop-on"),
+        open: arg(args, "--open").map(String::from),
+        note: arg(args, "--note").map(String::from),
+        fix: has("--fix"),
+        pointer: arg(args, "--pointer").and_then(|p| pair(p, ',')).unwrap_or((-1.0, -1.0)),
+        scroll: arg(args, "--scroll").and_then(|v| v.parse().ok()).unwrap_or(0.0),
+        moving: has("--moving"),
+        press: false,
+        frames: arg(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(3),
+    })?;
+    let (w, h) = s.surface.size;
+    image::save_buffer(out, &px, w, h, image::ColorType::Rgba8)?;
+    Ok(())
+}

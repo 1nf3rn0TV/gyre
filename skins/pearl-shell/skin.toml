@@ -1,0 +1,30 @@
+gyre = 1
+
+[skin]
+name = "Pearl shell"
+author = "Gyre"
+about = "One smooth ring of mother of pearl. Its colours slide as your cursor moves the light."
+license = "Apache-2.0"
+
+[wheel]
+label_radius = 0.71
+open_turn = 0.8
+
+[page]
+ink = "#eef7f3"
+paper = "#0a2a28"
+font = "Tenor Sans, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Sea colour", value = "#0b4543" }
+shell = { kind = "color", label = "Shell", value = "#f6f4f0" }
+text = { kind = "color", label = "Text", value = "#123330" }
+text_picked = { kind = "color", label = "Picked text", value = "#061c1a" }
+text_center = { kind = "color", label = "Centre text", value = "#eef7f3" }
+rainbow = { kind = "number", label = "Rainbow", value = 0.66, min = 0.0, max = 1.0 }
+hue = { kind = "number", label = "Rainbow shift", value = 0.0, min = 0.0, max = 1.0 }
+font = { kind = "font", label = "Font", value = "Outfit, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 210, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }

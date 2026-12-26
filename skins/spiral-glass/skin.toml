@@ -1,0 +1,31 @@
+gyre = 1
+
+[skin]
+name = "Spiral glass"
+author = "Gyre"
+about = "Curved blades of clear glass. Light runs under them and fills the one you point at."
+license = "Apache-2.0"
+
+[wheel]
+label_radius = 0.73
+twist = 1.15
+open_turn = 1.7
+
+[page]
+ink = "#f7eef0"
+paper = "#07040a"
+font = "Unbounded, Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#ff1626" }
+text = { kind = "color", label = "Text", value = "#fbf3f4" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f7eef0" }
+glow = { kind = "number", label = "Glow", value = 1.0, min = 0.0, max = 2.0 }
+bend = { kind = "number", label = "Glass bend", value = 1.0, min = 0.0, max = 2.5 }
+tint = { kind = "number", label = "Glass tint", value = 0.28, min = 0.0, max = 0.9 }
+font = { kind = "font", label = "Font", value = "Outfit, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 210, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }

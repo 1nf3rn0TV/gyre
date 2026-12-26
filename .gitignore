@@ -1,0 +1,9 @@
+/target
+*.pdb
+/crates/gyre-app/baked.bin
+/vendor
+/dist
+/site/node_modules
+/site/dist
+/site/data
+/docs/superpowers
