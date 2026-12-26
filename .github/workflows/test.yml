@@ -30,4 +30,4 @@ jobs:
           echo "5df9759304b5714cc99ff46af8a73d83217a51726524516ffb25501e754a5873 *$RUNNER_TEMP/ffmpeg.7z" | sha256sum --check
           7z x "$RUNNER_TEMP/ffmpeg.7z" -o"$RUNNER_TEMP/ffmpeg" -y > /dev/null
           cygpath -w "$RUNNER_TEMP/ffmpeg/ffmpeg-8.1.1-full_build/bin" >> "$GITHUB_PATH"
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast

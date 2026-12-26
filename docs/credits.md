@@ -36,7 +36,7 @@ Gyre was planned after studying these projects. None of their code is inside, bu
 | [toml](https://github.com/toml-rs/toml) and [serde](https://github.com/serde-rs/serde) | Settings and skin files | MIT or Apache-2.0 |
 | [zip](https://github.com/zip-rs/zip2) | Makes zip files | MIT |
 | [anyhow](https://github.com/dtolnay/anyhow) and [thiserror](https://github.com/dtolnay/thiserror) | Clear error messages | MIT or Apache-2.0 |
-| [crossbeam](https://github.com/crossbeam-rs/crossbeam) and [parking_lot](https://github.com/Amanieu/parking_lot) | Work in the background | MIT or Apache-2.0 |
+| [parking_lot](https://github.com/Amanieu/parking_lot) | Work in the background | MIT or Apache-2.0 |
 | [winresource](https://github.com/BenjaminRi/winresource) | The icon and details of the exe | MIT |
 
 Those bring smaller packages with them. Every release has a file called `LICENCES.txt` that names all of them with their licence texts.

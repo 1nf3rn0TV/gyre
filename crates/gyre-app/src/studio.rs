@@ -1646,6 +1646,8 @@ mod tests {
     #[test]
     fn the_pickers_knobs_glide() {
         let mut h = Hand::new();
+        // not what this PC is set to: Windows Server has its animations off
+        h.s.still = false;
         let run = |h: &mut Hand, n: usize| {
             for _ in 0..n {
                 h.s.tick(&h.gpu, &h.text, &mut h.settings, &mut h.worn, 1.0 / 120.0).unwrap();
@@ -1706,13 +1708,21 @@ mod tests {
         run(&mut h, 80);
         assert!((h.s.knobs.at[0].x - from).abs() < 0.01);
         assert!(h.s.passing().is_none());
+
+        // with animations off in Windows the knob is there at once
+        h.s.still = true;
+        h.go(X + COL * 0.7, y);
+        h.s.hear(Heard::Down);
+        run(&mut h, 2);
+        assert!((h.s.knobs.at[0].x - 0.7).abs() < 0.01 && h.s.passing().is_none());
     }
 
     /// The whole studio, clicked through like a person would, without touching the real pointer.
     #[test]
     fn a_person_can_change_and_use_skins() {
         let mut h = Hand::new();
-        h.s.still = true;
+        // not what this PC is set to: Windows Server has its animations off
+        h.s.still = false;
         let skins = gyre_skin::built_in();
         h.frames(2);
         let bottom = h.height();
