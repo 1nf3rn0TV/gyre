@@ -176,15 +176,20 @@ pub fn terminal(dir: &Path) -> Result<()> {
 
 // ---------- text in pictures ----------
 
+/// The windows crate keeps pointers into Windows' text reader for good, so COM must stay loaded once it is used:
+/// shut down in between, those pointers lead nowhere. This also lets any thread read text.
+fn keep_com() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = unsafe { CoIncrementMTAUsage() };
+    });
+}
+
 pub fn can_read_text() -> bool {
     static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *YES.get_or_init(|| {
-        std::thread::spawn(|| {
-            let _com = Com::new();
-            windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages().is_ok()
-        })
-        .join()
-        .unwrap_or(false)
+        keep_com();
+        std::thread::spawn(|| windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages().is_ok()).join().unwrap_or(false)
     })
 }
 
@@ -193,6 +198,7 @@ pub fn read_text(file: &Path) -> Result<String> {
     use windows::Graphics::Imaging::*;
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::*;
+    keep_com();
     let engine = OcrEngine::TryCreateFromUserProfileLanguages().context("Windows has no text recognition for your language")?;
     let img = gyre_engines::native::open(file)?;
     let max = OcrEngine::MaxImageDimension()?;
@@ -429,6 +435,14 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("to/a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_dir(d.join("to")).unwrap().count(), 2);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other tests keep COM loaded and would hide a reader that is gone too early, so this one gets a process of its own.
+    #[test]
+    fn text_reading_works_with_nothing_else_loaded() {
+        let me = std::env::current_exe().unwrap();
+        let end = std::process::Command::new(me).args(["--exact", "shell::tests::reads_text_from_a_picture"]).output().unwrap();
+        assert!(end.status.success(), "{}: {}", end.status, String::from_utf8_lossy(&end.stdout));
     }
 
     #[test]

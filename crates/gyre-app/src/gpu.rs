@@ -136,7 +136,10 @@ impl Gpu {
     pub fn new() -> Result<Gpu> {
         unsafe {
             let (mut device, mut ctx) = (None, None);
-            for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+            // tests can ask for the software renderer, which is all that build servers have
+            let all = [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP];
+            let soft = cfg!(test) && std::env::var_os("GYRE_WARP").is_some();
+            for driver in all.into_iter().skip(soft as usize) {
                 let r = D3D11CreateDevice(
                     None,
                     driver,

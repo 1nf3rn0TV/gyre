@@ -597,12 +597,15 @@ mod tests {
             }
             let end = pusher.join().unwrap();
             let _ = DestroyWindow(h);
+            // Windows may hand over the long form of a short folder name such as RUNNER~1
+            let full = |p: &PathBuf| std::fs::canonicalize(p).unwrap();
+            let (files, f_full) = (files.iter().map(full).collect::<Vec<_>>(), full(&f));
             std::fs::remove_file(&f).unwrap();
             if cursor() != (x, y) {
                 eprintln!("skipped: someone is using the mouse, so this run says nothing");
                 return;
             }
-            assert_eq!((got, files), (vec![10, 12], vec![f]));
+            assert_eq!((got, files), (vec![10, 12], vec![f_full]));
             assert_eq!(end, (DRAGDROP_S_DROP, DROPEFFECT_COPY), "a move would make the source delete its file");
         }
     }
