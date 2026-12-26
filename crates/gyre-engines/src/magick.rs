@@ -46,6 +46,10 @@ pub fn build_args(job: &Job) -> Vec<String> {
     }
     a.push(input);
 
+    // Phones store photos sideways with a note saying which way to turn them. Many programs ignore that note
+    // in WebP and AVIF, so turn the picture for real, before a size is measured on it.
+    a.push("-auto-orient".into());
+
     // ---- post-input: how to write the target ----
     if is_vector(job.source.ext) {
         // Vector sources have no inherent background; without this, PNG
@@ -316,6 +320,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value_of(&build_args(&j), "-resize"), Some("40%"));
+    }
+
+    #[test]
+    fn a_sideways_photo_is_turned_before_it_is_resized() {
+        let options = Options { resize: Some(Resize::Fit { w: 800, h: 600 }), ..Options::default() };
+        let args = build_args(&Job::plan(r"C:\a\photo.heic", "webp", options).unwrap());
+        let at = |what: &str| args.iter().position(|a| a.contains(what)).unwrap_or_else(|| panic!("no {what} in {args:?}"));
+        assert!(at("photo.heic") < at("-auto-orient") && at("-auto-orient") < at("-resize"), "{args:?}");
     }
 
     #[test]

@@ -30,4 +30,13 @@ jobs:
           echo "5df9759304b5714cc99ff46af8a73d83217a51726524516ffb25501e754a5873 *$RUNNER_TEMP/ffmpeg.7z" | sha256sum --check
           7z x "$RUNNER_TEMP/ffmpeg.7z" -o"$RUNNER_TEMP/ffmpeg" -y > /dev/null
           cygpath -w "$RUNNER_TEMP/ffmpeg/ffmpeg-8.1.1-full_build/bin" >> "$GITHUB_PATH"
+      # this machine has ImageMagick, which Gyre uses when it finds it
       - run: cargo test --workspace --locked --no-fail-fast
+      - name: Pictures again, for people without ImageMagick
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          magick -version | sed -n 1p
+          export PATH=$(echo "$PATH" | tr ':' '\n' | grep -vi imagemagick | paste -sd:)
+          if command -v magick; then echo "ImageMagick is still found"; exit 1; fi
+          cargo test --locked -p gyre-engines
