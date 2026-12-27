@@ -376,9 +376,18 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
                     let k = n / w.min(h).max(1) as f64;
                     ((w as f64 * k).round() as u32, (h as f64 * k).round() as u32)
                 }
-                None => paint::size_for(w, h, a0, st.has("stretch"))?,
+                None => paint::size_for(w, h, a0, !paint::into(st).is_empty())?,
             };
-            one(vf(&format!("scale={}:{}:flags=lanczos", nw.max(2), nh.max(2)))?)
+            // nearly every film format wants even numbers
+            let even = |n: u32| if gif { n.max(2) } else { (n / 2 * 2).max(2) };
+            let (nw, nh) = (even(nw), even(nh));
+            let (inside, over) = (format!("scale={nw}:{nh}:force_original_aspect_ratio=decrease:flags=lanczos"), format!("scale={nw}:{nh}:force_original_aspect_ratio=increase:flags=lanczos,crop={nw}:{nh}"));
+            one(vf(&match (paint::into(st), paint::behind(st)) {
+                ("fill", _) => over,
+                ("pad", "blur") => format!("split[a][b];[a]{over},gblur=sigma={:.1},eq=brightness=-0.12[c];[b]{inside}[d];[c][d]overlay=(W-w)/2:(H-h)/2", nw.min(nh) as f32 / 26.0),
+                ("pad", c) => format!("{inside},pad={nw}:{nh}:(ow-iw)/2:(oh-ih)/2:color={}", match c { "white" => "white".into(), c if c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) => format!("0x{}", &c[1..]), _ => "black".to_string() }),
+                _ => format!("scale={nw}:{nh}:flags=lanczos"),
+            })?)
         }
         "crop" => {
             let f = match a0 {

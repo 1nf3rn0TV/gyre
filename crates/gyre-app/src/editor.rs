@@ -1,4 +1,4 @@
-//! Cropping, colours, words, drawings, hiding and frames by hand. What comes out is a recipe, so it goes to every
+//! Cropping, size, colours, words, drawings, hiding and frames by hand. What comes out is a recipe, so it goes to every
 //! file, and to every frame of a film.
 
 use crate::gpu::Gpu;
@@ -14,6 +14,7 @@ use gyre_tools::menu::Slice;
 use gyre_tools::paint::{self, Look, Style};
 use gyre_tools::recipe::{Recipe, Step};
 use gyre_tools::run::step_of;
+use gyre_wheel::Spring;
 use image::{DynamicImage, GenericImageView};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -26,15 +27,73 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// The longest side of the picture that is worked on. The files themselves keep their size.
 const PREVIEW: u32 = 1500;
 const WHOLE: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
-const SHAPES: [(&str, f32); 9] = [("Free", 0.0), ("As it was", -1.0), ("1:1", 1.0), ("4:5", 0.8), ("5:4", 1.25), ("9:16", 9.0 / 16.0), ("16:9", 16.0 / 9.0), ("3:2", 1.5), ("2:3", 2.0 / 3.0)];
+const SHAPES: [(&str, f32); 12] = [("Free", 0.0), ("As it was", -1.0), ("1:1", 1.0), ("4:5", 0.8), ("5:4", 1.25), ("9:16", 9.0 / 16.0), ("16:9", 16.0 / 9.0), ("3:2", 1.5), ("2:3", 2.0 / 3.0), ("4:3", 4.0 / 3.0), ("3:4", 0.75), ("21:9", 21.0 / 9.0)];
 const SWATCHES: [Rgb; 8] = [[1.0, 1.0, 1.0], [0.05, 0.05, 0.06], [0.94, 0.16, 0.22], [1.0, 0.56, 0.08], [1.0, 0.86, 0.12], [0.16, 0.76, 0.36], [0.12, 0.52, 1.0], [0.62, 0.34, 0.94]];
 const BACKS: [(&str, &str); 8] = [("Auto", "auto"), ("Dark", "dark"), ("Glow", "glow"), ("Blurred", "blur"), ("White", "white"), ("Clear", "clear"), ("Colour", "#"), ("Two colours", "#-")];
 const KINDS: [(&str, &str); 4] = [("Plain", "plain"), ("Window", "window"), ("Polaroid", "polaroid"), ("Border", "border")];
 const FRAMES: [(&str, f32); 6] = [("Free", 0.0), ("1:1", 1.0), ("4:5", 0.8), ("16:9", 16.0 / 9.0), ("9:16", 9.0 / 16.0), ("3:2", 1.5)];
 
+/// Sizes people need, whether the shape is part of it, and whether a tall picture wants it the other way round.
+const READY: [(&str, u32, u32, bool); 13] = [
+    ("4K", 3840, 2160, false), ("1440p", 2560, 1440, false), ("Full HD", 1920, 1080, false), ("HD", 1280, 720, false),
+    ("Square post", 1080, 1080, true), ("Tall post", 1080, 1350, true), ("Story", 1080, 1920, true), ("Thumbnail", 1280, 720, true),
+    ("Banner", 1500, 500, true), ("Share picture", 1200, 630, true), ("Sticker", 512, 512, true), ("Icon", 256, 256, true), ("Emoji", 128, 128, true),
+];
+const INTO: [(&str, &str); 3] = [("Stretch it", "stretch"), ("Cut the edges", "fill"), ("Add a background", "pad")];
+const BEHIND: [(&str, &str); 5] = [("Blurred", "blur"), ("Black", "black"), ("White", "white"), ("Clear", "clear"), ("Colour", "#")];
+const LONGEST: u32 = 16_000;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum By {
+    /// The other side follows from the shape of the picture.
+    Width,
+    Height,
+    /// As large as it goes inside of this.
+    Box,
+    Percent(f32),
+    /// Exactly this, whatever shape the picture has.
+    Free,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct Size {
+    w: u32,
+    h: u32,
+    by: By,
+    how: &'static str,
+    back: String,
+}
+
+impl Size {
+    /// What becomes of a picture of this size.
+    fn of(&self, (w, h): (f32, f32)) -> (u32, u32) {
+        let by = |k: f32| (((w * k).round() as u32).max(1), ((h * k).round() as u32).max(1));
+        match self.by {
+            By::Width => (self.w, by(self.w as f32 / w).1),
+            By::Height => (by(self.h as f32 / h).0, self.h),
+            By::Box => by((self.w as f32 / w).min(self.h as f32 / h)),
+            By::Percent(p) => by(p / 100.0),
+            By::Free => (self.w, self.h),
+        }
+    }
+    fn step(&self) -> Step {
+        let (w, h) = (self.w, self.h);
+        match self.by {
+            // a small number before an x is taken for "so many times"
+            By::Width if w > 16 => step_of("resize", &[&format!("{w}x")]),
+            By::Height => step_of("resize", &[&format!("x{h}")]),
+            By::Box => step_of("resize", &[&format!("{w}x{h}")]),
+            By::Percent(p) => step_of("resize", &[&format!("{p}%")]),
+            _ if self.how == "pad" => step_of("resize", &[&format!("{w}x{h}"), "pad", &format!("back={}", self.back)]),
+            _ => step_of("resize", &[&format!("{w}x{h}"), self.how]),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tool {
     Crop,
+    Size,
     Adjust,
     Text,
     Draw,
@@ -48,6 +107,7 @@ impl Tool {
     fn name(self) -> &'static str {
         match self {
             Tool::Crop => "Crop",
+            Tool::Size => "Size",
             Tool::Adjust => "Adjust",
             Tool::Text => "Text",
             Tool::Draw => "Draw",
@@ -76,11 +136,12 @@ struct State {
     bottom: String,
     caption: String,
     frame: Option<Style>,
+    size: Option<Size>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { turn: 0, mirror: false, tilt: 0.0, crop: WHOLE, round: 0.0, look: Look::default(), spots: BTreeMap::new(), solid: false, marks: BTreeMap::new(), top: String::new(), bottom: String::new(), caption: String::new(), frame: None }
+        State { turn: 0, mirror: false, tilt: 0.0, crop: WHOLE, round: 0.0, look: Look::default(), spots: BTreeMap::new(), solid: false, marks: BTreeMap::new(), top: String::new(), bottom: String::new(), caption: String::new(), frame: None, size: None }
     }
 }
 
@@ -131,9 +192,11 @@ struct Shown {
     img: image::RgbaImage,
     /// The place of the picture itself, inside its frame.
     at: Area,
+    /// How much larger it was with everything around it than the cut picture alone, before the size was changed.
+    grew: (f32, f32),
 }
 
-fn render(base: &DynamicImage, s: &State, page: usize, cropping: bool) -> Result<Shown> {
+fn render(base: &DynamicImage, s: &State, page: usize, cropping: bool, (full, film): ((u32, u32), bool)) -> Result<Shown> {
     let whole = turned(base, s);
     let (w, h) = (whole.width() as f32, whole.height() as f32);
     let c = s.crop;
@@ -152,7 +215,7 @@ fn render(base: &DynamicImage, s: &State, page: usize, cropping: bool) -> Result
     if cropping {
         let mut all = whole.to_rgba8();
         image::imageops::replace(&mut all, &pic.to_rgba8(), (c.x * w).round() as i64, (c.y * h).round() as i64);
-        return Ok(Shown { img: all, at: WHOLE });
+        return Ok(Shown { img: all, at: WHOLE, grew: (1.0, 1.0) });
     }
     if s.round > 0.0 { pic = paint::round(&pic, s.round / 100.0); }
     if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() {
@@ -170,7 +233,22 @@ fn render(base: &DynamicImage, s: &State, page: usize, cropping: bool) -> Result
         at = area(x as f32 / fw as f32 + at.x * kw, y as f32 / fh as f32 + at.y * kh, at.w * kw, at.h * kh);
         pic = paint::frame(&pic, f);
     }
-    Ok(Shown { img: pic.to_rgba8(), at })
+    let grew = (pic.width() as f32 / pw, pic.height() as f32 / ph);
+    if let Some(z) = &s.size {
+        let (w, h) = z.of(source(s, full, grew));
+        // the file gets the real size, this picture as much of it as a screen shows
+        let k = (PREVIEW as f32 / w.max(h) as f32).min(1.0);
+        let (img, [x, y, aw, ah]) = paint::sized(&pic, ((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1), if z.by == By::Free { z.how } else { "stretch" }, &z.back, !film);
+        pic = img;
+        at = area(x + at.x * aw, y + at.y * ah, at.w * aw, at.h * ah);
+    }
+    Ok(Shown { img: pic.to_rgba8(), at, grew })
+}
+
+/// The size of the file after everything but the size, in pixels.
+fn source(s: &State, full: (u32, u32), grew: (f32, f32)) -> (f32, f32) {
+    let (w, h) = if s.turn % 2 == 1 { (full.1, full.0) } else { full };
+    ((w as f32 * s.crop.w * grew.0).round().max(1.0), (h as f32 * s.crop.h * grew.1).round().max(1.0))
 }
 
 /// What was changed, as steps. Drawings are saved as clear pictures in `dir`.
@@ -210,6 +288,7 @@ fn recipe(s: &State, kind: Kind, full: (u32, u32), many: bool, shape: f32, dir: 
     if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() { v.push(step_of("meme", &[s.top.trim(), s.bottom.trim()])); }
     if !s.caption.trim().is_empty() { v.push(step_of("caption", &[s.caption.trim()])); }
     if let Some(f) = &s.frame { v.push(Step { verb: "frame".into(), args: f.words() }); }
+    if let Some(z) = &s.size { v.push(z.step()); }
     Ok(v)
 }
 
@@ -270,6 +349,18 @@ pub struct Editor {
     grab: Option<Grab>,
     page: usize,
     pages: usize,
+    /// Several files one after another, and which one it is now.
+    each: bool,
+    nth: usize,
+    grew: (f32, f32),
+    /// Width and height, of the whole and of the cut.
+    typed: [Field; 4],
+    free: bool,
+    into: usize,
+    behind: usize,
+    paper: Picker,
+    glide: [Spring; 2],
+    moving: bool,
     pad: Vec<Vec<Spot>>,
     scroll: Scroll,
     leave: bool,
@@ -295,9 +386,9 @@ impl Editor {
     pub fn new(gpu: &Gpu, files: Vec<PathBuf>, what: &str, slice: &Slice, rest: Recipe) -> Result<Editor> {
         let first = files.first().context("There are no files")?.clone();
         let kind = kind_of(&first);
-        let win = Win::new(gpu, &format!("Edit {}", jobs::title(&files)), (1140.0, 740.0), (860.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
-        let tools = if kind == Kind::Pdf { vec![Tool::Text, Tool::Draw, Tool::Sign, Tool::Hide, Tool::Crop] } else { vec![Tool::Crop, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Hide, Tool::Meme, Tool::Caption, Tool::Frame] };
-        let start = match what { "crop" | "straighten" => Tool::Crop, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
+        let win = Win::new(gpu, &format!("{} {}", match what { "size" => "Resize", "crop" => "Crop", _ => "Edit" }, jobs::title(&files)), (1140.0, 740.0), (860.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
+        let tools = if kind == Kind::Pdf { vec![Tool::Text, Tool::Draw, Tool::Sign, Tool::Hide, Tool::Crop] } else { vec![Tool::Crop, Tool::Size, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Hide, Tool::Meme, Tool::Caption, Tool::Frame] };
+        let start = match what { "crop" | "straighten" => Tool::Crop, "size" => Tool::Size, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
         let tool = tools.iter().position(|t| *t == start).unwrap_or(0);
         let now = State { solid: kind == Kind::Pdf, ..State::default() };
         let red = SWATCHES[2];
@@ -305,7 +396,7 @@ impl Editor {
             win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
             shown: None, work: None, drawn: None, finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
             text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
-            picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, pad: vec![], scroll: Scroll::default(), leave: false,
+            picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, each: false, nth: 0, grew: (1.0, 1.0), typed: Default::default(), free: false, into: 1, behind: 0, paper: Picker::on([0.12, 0.12, 0.14]), glide: [Spring::at(0.0); 2], moving: false, pad: vec![], scroll: Scroll::default(), leave: false,
         };
         e.text.lines = true;
         e.caption.lines = true;
@@ -316,7 +407,7 @@ impl Editor {
 
     fn load(&mut self) {
         let (s, r) = channel();
-        let (f, k, p) = (self.files[0].clone(), self.kind, self.page);
+        let (f, k, p) = (self.files[self.nth].clone(), self.kind, self.page);
         later(move || {
             let _ = s.send(read(f, k, p).map_err(|e| if e.is::<gyre_tools::pdf::Locked>() { "This PDF has a password. Unlock it first".into() } else { jobs::plain(&e) }));
         });
@@ -362,6 +453,10 @@ impl Editor {
         self.top.set(&s.top);
         self.bottom.set(&s.bottom);
         self.caption.set(&s.caption);
+        if let Some(z) = &s.size {
+            self.free = z.by == By::Free;
+            self.into = INTO.iter().position(|i| i.1 == z.how).unwrap_or(1);
+        }
         self.now = s.clone();
         self.last = s;
         self.picked = None;
@@ -375,8 +470,9 @@ impl Editor {
     }
 
     fn save(&mut self) {
-        let (s, kind, full, many, shape) = (self.now.clone(), self.kind, self.full, self.files.len() > 1, SHAPES[self.shape].1);
-        let (files, slice, rest) = (self.files.clone(), self.slice.clone(), self.rest.clone());
+        let all = self.files.len() > 1 && !self.each;
+        let (s, kind, full, many, shape) = (self.now.clone(), self.kind, self.full, all, SHAPES[self.shape].1);
+        let (files, slice, rest) = (if self.each { vec![self.files[self.nth].clone()] } else { self.files.clone() }, self.slice.clone(), self.rest.clone());
         later(move || match recipe(&s, kind, full, many, shape, &store::edits_dir()) {
             Ok(mut v) => {
                 v.extend(rest.0);
@@ -384,16 +480,68 @@ impl Editor {
             }
             Err(e) => app::hand(app::Event::Tell("Not done".into(), jobs::plain(&e))),
         });
-        app::send(app::Event::Closed(self.win.hwnd.0 as isize));
+        self.next_one();
+    }
+
+    /// The next file, or the end.
+    fn next_one(&mut self) {
+        if !self.each || self.nth + 1 >= self.files.len() { return app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
+        self.nth += 1;
+        // the shape or the size goes on to the next one, everything else begins anew
+        let size = self.now.size.clone().filter(|_| self.tool() == Tool::Size);
+        if self.tool() != Tool::Crop { self.shape = 0; }
+        self.put(State { solid: self.now.solid, size, ..State::default() });
+        (self.past, self.next, self.base, self.shown, self.drawn, self.error, self.page, self.pages) = (vec![], vec![], None, None, None, None, 0, 1);
+        self.grew = (1.0, 1.0);
+        self.load();
+    }
+
+    fn film(&self) -> bool {
+        matches!(self.kind, Kind::Video | Kind::Gif)
+    }
+    fn resize(&mut self, w: u32, h: u32, by: By) {
+        let back = match BEHIND[self.behind].1 { "#" => marks::hex(from_hsv(self.paper.hsv)), b => b.into() };
+        let z = Size { w: w.clamp(1, LONGEST), h: h.clamp(1, LONGEST), by, how: INTO[self.into].1, back };
+        let src = source(&self.now, self.full, self.grew);
+        self.now.size = Some(z).filter(|z| z.of(src) != (src.0 as u32, src.1 as u32));
+    }
+    /// The same numbers again, after something about them was changed.
+    fn again(&mut self) {
+        let (w, h) = self.sized();
+        self.resize(w, h, if self.free { By::Free } else { By::Width });
+    }
+    /// How large the file will be.
+    fn sized(&self) -> (u32, u32) {
+        let src = source(&self.now, self.full, self.grew);
+        self.now.size.as_ref().map_or((src.0 as u32, src.1 as u32), |z| z.of(src))
+    }
+
+    /// Width and height as numbers that can be typed. Gives what was typed, and which of the two.
+    fn numbers(&mut self, p: &Pen, first: usize, (x, y, w): (f32, f32, f32), now: (u32, u32), ink: Rgb, paper: Rgb) -> Option<(bool, u32)> {
+        let half = (w - 24.0) / 2.0;
+        let mut out = None;
+        for (i, name) in ["Width", "Height"].iter().enumerate() {
+            let (id, fx) = (500 + (first + i) as u32 * 10, x + i as f32 * (half + 24.0));
+            p.say(name, FALLBACK, 13.5, 600.0, fx, y, half, false, ink, 0.92);
+            let f = &mut self.typed[first + i];
+            let t = if i == 0 { now.0 } else { now.1 }.to_string();
+            if self.win.ui.focus != Some(id) && f.text != t { f.set(&t); }
+            if self.win.ui.field(p, id, area(fx, y + 22.0, half, 42.0), f, "", 16.0, ink, paper) {
+                out = f.text.trim().parse::<u32>().ok().filter(|n| (1..=LONGEST).contains(n)).map(|n| (i == 0, n)).or(out);
+            }
+        }
+        p.cross(x + w / 2.0, y + 43.0, 4.0, ink, 0.7);
+        out
     }
 
     /// Look for something to hide in the picture as it is now.
     fn find(&mut self, what: &'static str) {
         let Some(b) = self.base.clone() else { return };
         let (s, r) = channel();
-        let now = State { spots: BTreeMap::new(), marks: BTreeMap::new(), frame: None, caption: String::new(), top: String::new(), bottom: String::new(), round: 0.0, look: Look::default(), ..self.now.clone() };
+        let now = State { spots: BTreeMap::new(), marks: BTreeMap::new(), frame: None, caption: String::new(), top: String::new(), bottom: String::new(), round: 0.0, look: Look::default(), size: None, ..self.now.clone() };
+        let look = (self.full, self.film());
         later(move || {
-            let all = render(&b, &now, 0, false).and_then(|p| {
+            let all = render(&b, &now, 0, false, look).and_then(|p| {
                 let img = DynamicImage::ImageRgba8(p.img);
                 let (w, h) = (img.width() as f32, img.height() as f32);
                 Ok(paint::places(&img, what)?.into_iter().map(|a| area(a.x / w, a.y / h, a.w / w, a.h / h)).collect::<Vec<_>>())
@@ -412,6 +560,20 @@ impl Editor {
         let k = match shape { 0.0 => return, s if s < 0.0 => 1.0, s => s * h / w };
         let (cw, ch) = if k > 1.0 { (1.0, 1.0 / k) } else { (k, 1.0) };
         let m = self.now.crop.mid();
+        self.now.cut(area((m.0 - cw / 2.0).clamp(0.0, 1.0 - cw), (m.1 - ch / 2.0).clamp(0.0, 1.0 - ch), cw, ch));
+    }
+
+    /// Cut to so many pixels around the middle of the cut there is.
+    fn cut_to(&mut self, wide: bool, n: u32) {
+        let (fw, fh) = if self.now.turn % 2 == 1 { (self.full.1, self.full.0) } else { self.full };
+        let (fw, fh, c, shape) = (fw as f32, fh as f32, self.now.crop, SHAPES[self.shape].1);
+        let (mut w, mut h) = (c.w * fw, c.h * fh);
+        if wide { w = n as f32 } else { h = n as f32 }
+        let shape = if shape < 0.0 { fw / fh } else { shape };
+        if shape > 0.0 { if wide { h = w / shape } else { w = h * shape } }
+        let k = if shape > 0.0 { (fw / w).min(fh / h).min(1.0) } else { 1.0 };
+        let (cw, ch) = ((w * k / fw).min(1.0), (h * k / fh).min(1.0));
+        let m = c.mid();
         self.now.cut(area((m.0 - cw / 2.0).clamp(0.0, 1.0 - cw), (m.1 - ch / 2.0).clamp(0.0, 1.0 - ch), cw, ch));
     }
 
@@ -706,7 +868,7 @@ impl Editor {
     /// The settings of the tool. Gives their height.
     fn side(&mut self, p: &Pen, x: f32, top: f32, w: f32, ink: Rgb, paper: Rgb) -> f32 {
         let mut y = top;
-        let film = matches!(self.kind, Kind::Video | Kind::Gif);
+        let film = self.film();
         let names = |v: &[(&'static str, f32)]| v.iter().map(|s| s.0).collect::<Vec<_>>();
         macro_rules! ui { () => { self.win.ui } }
         match self.tool() {
@@ -742,8 +904,83 @@ impl Editor {
                 }
                 let (fw, fh) = if self.now.turn % 2 == 1 { (self.full.1, self.full.0) } else { self.full };
                 if self.kind != Kind::Pdf && self.base.is_some() {
-                    y += p.say(&format!("{:.0} x {:.0} pixels", fw as f32 * self.now.crop.w, fh as f32 * self.now.crop.h), FALLBACK, 13.5, 500.0, x, y, w, false, ink, 0.86).1 + 12.0;
+                    let now = ((fw as f32 * self.now.crop.w).round() as u32, (fh as f32 * self.now.crop.h).round() as u32);
+                    if let Some((wide, n)) = self.numbers(p, 2, (x, y, w), now, ink, paper) { self.cut_to(wide, n); }
+                    y += 78.0;
+                    let was = State { crop: WHOLE, turn: 0, mirror: false, tilt: 0.0, round: 0.0, ..self.now.clone() };
+                    if was != self.now && ui!().button(p, 126, area(x, y, w, 36.0), "Reset", 0.0, ink, paper) {
+                        self.shape = 0;
+                        if self.now.mirror { self.now.flip(); }
+                        while self.now.turn != 0 { let s = self.size_now(); self.now.right(s.0 / s.1); }
+                        self.now.cut(WHOLE);
+                        (self.now.tilt, self.now.round) = (0.0, 0.0);
+                    }
+                    y += 48.0;
                 }
+            }
+            Tool::Size => {
+                let src = source(&self.now, self.full, self.grew);
+                let now = self.sized();
+                if self.base.is_none() { return 0.0; }
+                if let Some((wide, n)) = self.numbers(p, 0, (x, y, w), now, ink, paper) {
+                    if self.free { self.resize(if wide { n } else { now.0 }, if wide { now.1 } else { n }, By::Free) } else { self.resize(n, n, if wide { By::Width } else { By::Height }) }
+                }
+                y += 80.0;
+                p.say("Keep the ratio", FALLBACK, 14.0, 600.0, x, y + 8.0, w - 60.0, false, ink, 0.92);
+                if ui!().switch(p, 540, area(x, y, w, 36.0), !self.free, ink, paper) { self.free = !self.free; self.again(); }
+                y += 52.0;
+                let mut k = (now.0 as f32 / src.0 * 100.0).round();
+                if ui!().slide(p, 544, (x, y, w), "Scale", &format!("{k:.0}%"), &mut k, (1.0, 200.0, 1.0), ink) {
+                    if self.free { let nw = src.0 * k / 100.0; self.resize(nw.round() as u32, (nw * now.1 as f32 / now.0 as f32).round() as u32, By::Free) } else { self.resize(now.0, now.1, By::Percent(k)) }
+                }
+                y += 58.0;
+                // a tall photo is as large as a wide one, only standing
+                let stands = |r: &(&str, u32, u32, bool)| if !r.3 && src.1 > src.0 { (r.2, r.1) } else { (r.1, r.2) };
+                let mut list = vec!["As it was"];
+                list.extend(READY.iter().map(|r| r.0));
+                let at = if self.now.size.is_none() { 0 } else {
+                    READY.iter().position(|r| { let b = stands(r); if r.3 { self.free && now == b } else { !self.free && Size { w: b.0, h: b.1, by: By::Box, how: "", back: String::new() }.of(src) == now } }).map_or(list.len(), |i| i + 1)
+                };
+                if at == list.len() { list.push("Own size"); }
+                let (h, i) = ui!().choice(p, 550, (x, y, w), &list, at, ink, paper);
+                match i {
+                    Some(0) => { self.now.size = None; self.free = false; }
+                    Some(i) if i <= READY.len() => {
+                        let r = &READY[i - 1];
+                        let b = stands(r);
+                        self.free = r.3;
+                        self.resize(b.0, b.1, if r.3 { By::Free } else { By::Box });
+                    }
+                    _ => {}
+                }
+                y += h + 16.0;
+                // what happens to a picture of another shape
+                let on = ui!().flow(590, (self.free && (now.0 as f32 / now.1 as f32 - src.0 / src.1).abs() > 0.004) as i32 as f32, 240.0, 29.0).clamp(0.0, 1.0);
+                if on > 0.02 {
+                    y += p.say("To get this shape", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92 * on).1 + 6.0;
+                    let (h, i) = ui!().choice(p, 592, (x, y, w), &INTO.map(|i| i.0), self.into, ink, paper);
+                    if let Some(i) = i { self.into = i; self.again(); }
+                    y += h + 12.0;
+                    if INTO[self.into].1 == "pad" {
+                        let of: Vec<&str> = BEHIND.iter().map(|b| b.0).filter(|b| *b != "Clear" || self.kind == Kind::Image).collect();
+                        let at = of.iter().position(|n| *n == BEHIND[self.behind].0).unwrap_or(0);
+                        let (h, i) = ui!().choice(p, 610, (x, y, w), &of, at, ink, paper);
+                        if let Some(i) = i { self.behind = BEHIND.iter().position(|b| b.0 == of[i]).unwrap_or(0); self.again(); }
+                        y += h + 12.0;
+                        if BEHIND[self.behind].1 == "#" {
+                            let (dt, still) = (ui!().dt, ui!().still);
+                            let c = from_hsv(self.paper.hsv);
+                            self.paper.chase(c, dt, still);
+                            if self.paper.draw(&mut self.win.ui, p, 630, area(x, y, w, 150.0), 1.0, true).is_some() { self.again(); }
+                            y += 164.0;
+                        }
+                    }
+                }
+                let tell = if self.now.size.is_none() { format!("It is {:.0} x {:.0} pixels now.", src.0, src.1) } else { format!("From {:.0} x {:.0} to {} x {} pixels.", src.0, src.1, now.0, now.1) };
+                y += p.say(&tell, FALLBACK, 13.5, 500.0, x, y, w, true, ink, 0.9).1 + 6.0;
+                if now.0 as f32 > src.0 * 1.05 && now.1 as f32 > src.1 * 1.05 { y += p.say("Larger does not make it sharper. The Upscale slice adds detail.", FALLBACK, 13.0, 400.0, x, y, w, true, ink, 0.86).1 + 6.0; }
+                if self.kind == Kind::Video { y += p.say("Films get even numbers, because their formats need them.", FALLBACK, 13.0, 400.0, x, y, w, true, ink, 0.84).1 + 6.0; }
+                y += 8.0;
             }
             Tool::Adjust => {
                 let mut l = self.now.look;
@@ -985,7 +1222,11 @@ impl Panel for Editor {
         if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
             self.coming = None;
             match r {
-                Ok((i, full, pages)) => { (self.base, self.full, self.pages) = (Some(Arc::new(i)), full, pages); self.drawn = None; }
+                Ok((i, full, pages)) => {
+                    (self.base, self.full, self.pages) = (Some(Arc::new(i)), full, pages);
+                    self.drawn = None;
+                    if self.nth > 0 && self.shape > 0 && self.now.crop == WHOLE { self.reshape(); self.last = self.now.clone(); }
+                }
                 Err(e) => self.error = Some(e),
             }
         }
@@ -1001,7 +1242,7 @@ impl Panel for Editor {
         if let Some(r) = self.work.as_ref().and_then(|r| r.try_recv().ok()) {
             self.work = None;
             match r {
-                Ok(s) => self.shown = Some((bitmap(&gpu.d2d, &s.img)?, (s.img.width() as f32, s.img.height() as f32), s.at)),
+                Ok(s) => { self.grew = if self.drawn.as_ref().is_some_and(|d| d.1) { self.grew } else { s.grew }; self.shown = Some((bitmap(&gpu.d2d, &s.img)?, (s.img.width() as f32, s.img.height() as f32), s.at)) }
                 Err(e) => self.say(&jobs::plain(&e)),
             }
         }
@@ -1011,7 +1252,8 @@ impl Panel for Editor {
                 let (s, r) = channel();
                 let (b, now, page) = (b.clone(), self.now.clone(), self.page);
                 self.drawn = Some((now.clone(), cropping, page));
-                later(move || { let _ = s.send(render(&b, &now, page, cropping)); });
+                let look = (self.full, self.film());
+                later(move || { let _ = s.send(render(&b, &now, page, cropping, look)); });
                 self.work = Some(r);
             }
         }
@@ -1035,7 +1277,17 @@ impl Panel for Editor {
 
         // the picture
         if let Some((b, size, at)) = self.shown.clone() {
-            let a = fit(view.grow(-18.0), size);
+            let mut a = fit(view.grow(-18.0), size);
+            // a small one is shown as small as it is, and the way there glides
+            let sizing = self.tool() == Tool::Size;
+            if sizing {
+                let real = self.sized().0 as f32 / self.win.ui.scale;
+                if real < a.w { let k = (real / a.w).max(24.0 / a.w); a = area(a.mid().0 - a.w * k / 2.0, a.mid().1 - a.h * k / 2.0, a.w * k, a.h * k); }
+            }
+            let still = self.win.ui.still || !sizing || self.glide[0].x == 0.0;
+            for (s, to) in self.glide.iter_mut().zip([a.w, a.h]) { glide(s, to, self.win.ui.dt, still); }
+            if sizing && (self.glide[0].x - a.w).abs() + (self.glide[1].x - a.h).abs() > 0.2 { self.moving = true; } else { self.moving = false; }
+            let a = area(a.mid().0 - self.glide[0].x / 2.0, a.mid().1 - self.glide[1].x / 2.0, self.glide[0].x, self.glide[1].x);
             p.image(&b, a, 0.0, 1.0);
             let pa = area(a.x + at.x * a.w, a.y + at.y * a.h, at.w * a.w, at.h * a.h);
             p.veil_across(view);
@@ -1067,18 +1319,29 @@ impl Panel for Editor {
         let sw = right - 26.0;
         p.say(self.tool().name(), &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
         let many = self.files.len() > 1;
-        let foot = if many { 128.0 } else { 104.0 };
+        let foot = if many { 178.0 } else { 104.0 };
         let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - foot);
         let mut s = self.scroll.clone();
         let off = self.win.ui.scroll(&p, v, &mut s);
         s.tall = self.side(&p, x, 62.0 - off, sw, ink, paper) + 16.0;
         self.scroll = s;
         self.win.ui.end_scroll(&p);
-        if many { p.say(&format!("Goes to all {} files", self.files.len()), FALLBACK, 13.0, 500.0, x, h - 118.0, sw, false, ink, 0.86); }
+        if many {
+            if let Some(i) = self.win.ui.segments(&p, 88, x, h - 168.0, 36.0, &["All at once", "One by one"], self.each as usize, ink, paper, Some(sw)).1 {
+                self.each = i == 1;
+                if !self.each && self.nth > 0 { self.files.drain(..self.nth); self.nth = 0; }
+            }
+            let name = self.files[self.nth].file_name().unwrap_or_default().to_string_lossy();
+            let t = if self.each { format!("{} of {}, {name}", self.nth + 1, self.files.len()) } else { format!("Goes to all {} files", self.files.len()) };
+            p.say(&t, FALLBACK, 13.0, 500.0, x, h - 122.0, sw, false, ink, 0.9);
+        }
+        let last = self.nth + 1 >= self.files.len();
         let ready = self.base.is_some() && self.now != State { solid: self.now.solid, ..State::default() };
         let solid = self.win.ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
-        let mut save = self.win.ui.button(&p, 81, area(x, h - 98.0, sw, 40.0), "Save", solid, ink, paper) && ready;
-        let mut close = self.win.ui.button(&p, 83, area(x, h - 52.0, sw, 38.0), "Cancel", 0.0, ink, paper);
+        let mut save = self.win.ui.button(&p, 81, area(x, h - 98.0, sw, 40.0), if self.each && !last { "Save, then the next" } else { "Save" }, solid, ink, paper) && ready;
+        let cw = if self.each { (sw - 8.0) / 2.0 } else { sw };
+        let mut close = self.win.ui.button(&p, 83, area(x + sw - cw, h - 52.0, cw, 38.0), "Cancel", 0.0, ink, paper);
+        let skip = self.each && self.win.ui.button(&p, 85, area(x, h - 52.0, cw, 38.0), "Skip", 0.0, ink, paper);
         self.note.1 += self.win.ui.dt;
         let o = ((2.6 - self.note.1) / 0.35).clamp(0.0, 1.0);
         if o > 0.0 && !self.note.0.is_empty() {
@@ -1122,8 +1385,8 @@ impl Panel for Editor {
             }
         }
         self.win.end(gpu)?;
-        self.win.lively = self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
-        if save { self.save(); } else if close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
+        self.win.lively = self.moving || self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
+        if save { self.save(); } else if skip { self.next_one(); } else if close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
     }
 }
@@ -1146,7 +1409,7 @@ mod tests {
         s.right(1.25);
         s.flip();
         s.look.contrast = 30.0;
-        let shown = render(&img, &s, 0, false).unwrap().img;
+        let shown = render(&img, &s, 0, false, ((600, 400), false)).unwrap().img;
         let r = Recipe(recipe(&s, Kind::Image, (600, 400), false, 0.0, &d).unwrap());
         let r = Recipe::parse(&r.to_string()).unwrap();
         let out = d.join("out");
@@ -1157,6 +1420,40 @@ mod tests {
         assert_eq!(made.dimensions(), shown.dimensions(), "{r}");
         let far = made.pixels().zip(shown.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 24)).count();
         assert!(far < (made.width() * made.height()) as usize / 200, "{far} pixels differ for {r}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Every way to a new size gives the file the size the window says.
+    #[test]
+    fn a_new_size_is_the_one_that_was_shown() {
+        let d = std::env::temp_dir().join(format!("gyre-sizes-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        let f = d.join("a.png");
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(601, 403, |x, y| image::Rgb([(x / 3) as u8, (y / 2) as u8, 90])));
+        img.save(&f).unwrap();
+        let z = |w: u32, h: u32, by: By, how: &'static str| Size { w, h, by, how, back: "#102030".into() };
+        let never = gyre_tools::CancelToken::new();
+        for (z, crop, want) in [
+            (z(300, 1, By::Width, ""), WHOLE, (300, 201)),
+            (z(9, 6, By::Width, "stretch"), WHOLE, (9, 6)),
+            (z(1, 200, By::Height, ""), WHOLE, (298, 200)),
+            (z(320, 320, By::Box, ""), WHOLE, (320, 215)),
+            (z(1, 1, By::Percent(37.0), ""), WHOLE, (222, 149)),
+            (z(200, 200, By::Free, "stretch"), WHOLE, (200, 200)),
+            (z(200, 300, By::Free, "fill"), area(0.1, 0.2, 0.5, 0.6), (200, 300)),
+            (z(320, 180, By::Free, "pad"), area(0.0, 0.0, 0.5, 1.0), (320, 180)),
+        ] {
+            let s = State { size: Some(z.clone()), crop, ..State::default() };
+            let shown = render(&img, &s, 0, false, ((601, 403), false)).unwrap().img;
+            assert_eq!(shown.dimensions(), want, "{z:?}");
+            let r = Recipe(recipe(&s, Kind::Image, (601, 403), false, 0.0, &d).unwrap());
+            let r = Recipe::parse(&r.to_string()).unwrap();
+            let done = gyre_tools::run::run(&[f.clone()], &r, &d.join("out"), "", gyre_tools::Cx { say: &|_| {}, cancel: &never }).unwrap();
+            let made = image::open(&done.files[0]).unwrap().to_rgba8();
+            assert_eq!(made.dimensions(), want, "{r}");
+            let far = made.pixels().zip(shown.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 24)).count();
+            assert!(far <= (want.0 * want.1) as usize / 100, "{far} pixels differ for {r}");
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 

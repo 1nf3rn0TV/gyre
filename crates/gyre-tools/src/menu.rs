@@ -196,7 +196,12 @@ pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
             };
             let mut v: Vec<Slice> = lines(k, "tools").iter().filter_map(|l| slice(l, files, &all)).collect();
             if mixed {
-                v.retain(|s| s.label != "Together" && !s.recipe.starts_with("edit"));
+                v.retain_mut(|s| {
+                    // a window shows one kind at a time, so what does it at once takes its place
+                    s.subs.retain(|s| !s.recipe.starts_with("edit"));
+                    if s.recipe.starts_with("edit") { if let Some(f) = s.subs.first() { s.recipe = f.recipe.clone(); } }
+                    s.label != "Together" && !s.recipe.starts_with("edit")
+                });
                 let paper = files.iter().all(|f| matches!(kind_of(f), Kind::Pdf | Kind::Image | Kind::Gif) || every(kind_of(f), &ext_of(f)).contains(&"pdf"));
                 if paper && !v.iter().any(|s| s.recipe == "pdf") { v.extend(lines("mixed", "tools").iter().filter_map(|l| slice(l, files, &|_| true))); }
                 if kinds.iter().all(|k| matches!(k, Kind::Video | Kind::Gif)) && !v.iter().any(|s| s.recipe == "join") { v.push(Slice { label: "Join".into(), says: "join".into(), recipe: "join".into(), subs: vec![] }); }

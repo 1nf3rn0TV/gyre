@@ -171,11 +171,57 @@ pub fn size_for(w: u32, h: u32, how: &str, exact: bool) -> Result<(u32, u32)> {
 }
 
 fn resize(img: &DynamicImage, s: &Step) -> Result<DynamicImage> {
-    let (w, h) = size_for(img.width(), img.height(), s.arg(0), s.has("stretch"))?;
+    let how = into(s);
+    let (w, h) = size_for(img.width(), img.height(), s.arg(0), !how.is_empty())?;
     if s.has("max") && (w > img.width() || h > img.height()) {
         return Ok(img.clone());
     }
-    Ok(img.resize_exact(w, h, FilterType::Lanczos3))
+    Ok(sized(img, w, h, how, behind(s), true).0)
+}
+
+/// What a `resize` does when the new size has another shape: `stretch`, `fill` cuts the edges off, `pad` adds a background.
+/// Without one of these the picture keeps its shape and fits inside.
+pub fn into(s: &Step) -> &'static str {
+    ["stretch", "fill", "pad"].into_iter().find(|w| s.has(w)).unwrap_or("")
+}
+/// The background of `pad`: `back=blur`, `black`, `white`, `clear` or a colour such as `#f2323a`.
+pub fn behind(s: &Step) -> &str {
+    s.args.iter().find_map(|a| a.strip_prefix("back=")).unwrap_or("blur")
+}
+
+/// Bring a picture to this size. Also says where all of it is in the new one, as parts of its width and height.
+pub fn sized(img: &DynamicImage, w: u32, h: u32, how: &str, back: &str, people: bool) -> (DynamicImage, [f32; 4]) {
+    let whole = [0.0, 0.0, 1.0, 1.0];
+    let (iw, ih, shape) = (img.width() as f32, img.height() as f32, w as f32 / h as f32);
+    match how {
+        "fill" => {
+            let (x, y, cw, ch) = around(img, shape, people);
+            let (kw, kh) = (cw as f32, ch as f32);
+            (img.crop_imm(x, y, cw, ch).resize_exact(w, h, FilterType::Lanczos3), [-(x as f32) / kw, -(y as f32) / kh, iw / kw, ih / kh])
+        }
+        "pad" => {
+            let k = (w as f32 / iw).min(h as f32 / ih);
+            let (pw, ph) = (((iw * k).round() as u32).clamp(1, w), ((ih * k).round() as u32).clamp(1, h));
+            let small = img.resize_exact(pw, ph, FilterType::Lanczos3);
+            if (pw, ph) == (w, h) { return (small, whole); }
+            let (x, y) = ((w - pw) / 2, (h - ph) / 2);
+            let flat = match back { "black" => Some([0.0; 3]), "white" => Some([1.0; 3]), b => colour(b) };
+            let mut all = match flat {
+                Some(c) => RgbaImage::from_pixel(w, h, Rgba([(c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8, 255])),
+                None if back == "clear" => RgbaImage::new(w, h),
+                None => {
+                    let mut b = blurred(img, w, h, 5.0);
+                    b.pixels_mut().for_each(|p| *p = Rgba([(p[0] as f32 * 0.8) as u8, (p[1] as f32 * 0.8) as u8, (p[2] as f32 * 0.8) as u8, 255]));
+                    b
+                }
+            };
+            imageops::overlay(&mut all, &small.to_rgba8(), x as i64, y as i64);
+            let at = [x as f32 / w as f32, y as f32 / h as f32, pw as f32 / w as f32, ph as f32 / h as f32];
+            let all = DynamicImage::ImageRgba8(all);
+            (if back == "clear" { all } else { DynamicImage::ImageRgb8(all.to_rgb8()) }, at)
+        }
+        _ => (img.resize_exact(w, h, FilterType::Lanczos3), whole),
+    }
 }
 
 // ---------- cropping ----------
@@ -209,13 +255,6 @@ pub fn crop(img: &DynamicImage, how: &str) -> Result<DynamicImage> {
     Ok(img.crop_imm(x as u32, y as u32, cw.min(w as i64 - x) as u32, ch.min(h as i64 - y) as u32))
 }
 
-/// The largest middle part of this shape. A tall photo keeps a little more of its top, where faces are.
-fn cut(img: &DynamicImage, shape: f32) -> DynamicImage {
-    let (w, h) = (img.width() as f32, img.height() as f32);
-    let (cw, ch) = if w / h > shape { ((h * shape).round().max(1.0), h) } else { (w, (w / shape).round().max(1.0)) };
-    img.crop_imm(((w - cw) / 2.0) as u32, ((h - ch) * 0.42) as u32, cw as u32, ch as u32)
-}
-
 /// The faces in a picture, looked for in a small copy so it takes no time.
 fn faces(img: &DynamicImage) -> Vec<Area> {
     let k = (img.width().max(img.height()) as f32 / 900.0).max(1.0);
@@ -225,18 +264,26 @@ fn faces(img: &DynamicImage) -> Vec<Area> {
 
 /// The largest part of this shape that keeps the people in it.
 fn cut_around(img: &DynamicImage, shape: f32) -> DynamicImage {
+    let (x, y, w, h) = around(img, shape, true);
+    img.crop_imm(x, y, w, h)
+}
+/// Where that part is. Without looking for people it is the middle, a little higher in a tall photo, where faces are.
+fn around(img: &DynamicImage, shape: f32, people: bool) -> (u32, u32, u32, u32) {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let (cw, ch) = if w / h > shape { ((h * shape).round().max(1.0), h) } else { (w, (w / shape).round().max(1.0)) };
     // nothing is lost when the shape is nearly right already
-    let f = if w - cw > w * 0.04 || h - ch > h * 0.04 { faces(img) } else { vec![] };
+    let f = if people && (w - cw > w * 0.04 || h - ch > h * 0.04) { faces(img) } else { vec![] };
     let big = f.iter().map(|a| a.w).fold(0.0, f32::max);
     // small faces far behind do not count
     let f: Vec<&Area> = f.iter().filter(|a| a.w > big * 0.4).collect();
-    if f.is_empty() { return cut(img, shape); }
-    let (l, r) = (f.iter().map(|a| a.x).fold(f32::MAX, f32::min), f.iter().map(|a| a.x + a.w).fold(0.0, f32::max));
-    let (t, b) = (f.iter().map(|a| a.y).fold(f32::MAX, f32::min), f.iter().map(|a| a.y + a.h).fold(0.0, f32::max));
-    let (x, y) = (((l + r) / 2.0 - cw / 2.0).clamp(0.0, w - cw), ((t + b) / 2.0 - ch * 0.42).clamp(0.0, h - ch));
-    img.crop_imm(x as u32, y as u32, cw as u32, ch as u32)
+    let (x, y) = if f.is_empty() {
+        ((w - cw) / 2.0, (h - ch) * if people { 0.42 } else { 0.5 })
+    } else {
+        let (l, r) = (f.iter().map(|a| a.x).fold(f32::MAX, f32::min), f.iter().map(|a| a.x + a.w).fold(0.0, f32::max));
+        let (t, b) = (f.iter().map(|a| a.y).fold(f32::MAX, f32::min), f.iter().map(|a| a.y + a.h).fold(0.0, f32::max));
+        (((l + r) / 2.0 - cw / 2.0).clamp(0.0, w - cw), ((t + b) / 2.0 - ch * 0.42).clamp(0.0, h - ch))
+    };
+    (x as u32, y as u32, cw as u32, ch as u32)
 }
 
 /// A print at 300 dots per inch: `print 10x15cm`, or `print 3.5x4.5cm sheet` for as many as fit on a 10 x 15 card.
@@ -1449,6 +1496,28 @@ mod tests {
         assert!(size_for(4000, 3000, "large", false).is_err());
         assert!(size_for(4000, 3000, "90000", false).is_err());
         assert_eq!(go(&quarters(40, 20), "resize 400 max").dimensions(), (40, 20));
+    }
+
+    #[test]
+    fn another_shape_is_stretched_cut_or_padded() {
+        // left half red and blue, right half green and white, one above the other
+        let i = quarters(400, 200);
+        let at = |i: &DynamicImage, x: u32, y: u32| i.get_pixel(x, y).0;
+        assert_eq!(go(&i, "resize 100x100").dimensions(), (100, 50));
+        for how in ["stretch", "fill", "pad", "pad back=white", "pad back=clear", "pad back=#102030"] {
+            assert_eq!(go(&i, &format!("resize 100x100 {how}")).dimensions(), (100, 100), "{how}");
+        }
+        let red = at(&i, 5, 5);
+        let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 6);
+        assert!(near(at(&go(&i, "resize 100x100 stretch"), 10, 10), red));
+        assert!(near(at(&go(&i, "resize 100x100 fill"), 10, 10), red));
+        let p = go(&i, "resize 100x100 pad back=#102030");
+        assert!(near(at(&p, 10, 5), [16, 32, 48, 255]) && near(at(&p, 10, 35), red) && near(at(&p, 90, 95), [16, 32, 48, 255]));
+        assert_eq!(at(&go(&i, "resize 100x100 pad back=clear"), 10, 5)[3], 0);
+        // and it says where the picture went
+        assert_eq!(sized(&i, 100, 100, "pad", "black", true).1, [0.0, 0.25, 1.0, 0.5]);
+        assert_eq!(sized(&i, 100, 100, "fill", "", false).1, [-0.5, 0.0, 2.0, 1.0]);
+        assert_eq!(sized(&i, 80, 40, "pad", "clear", true).1, [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]

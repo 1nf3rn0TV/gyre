@@ -121,6 +121,8 @@ pub fn word(steps: &[Step]) -> String {
         let t = match (s.verb.as_str(), a) {
             ("to" | "extract" | "split", _) => continue,
             ("rotate" | "mirror" | "flip", _) => "turned".into(),
+            ("resize", a) if a.len() > 1 && a.starts_with('x') => format!("{} high", &a[1..]),
+            ("resize", a) if a.len() > 3 && a.ends_with('x') => format!("{} wide", a.trim_end_matches('x')),
             ("resize", a) => a.replace(['/', '\\', ':'], "x"),
             ("crop", "circle") => "round".into(),
             ("crop" | "cut" | "trim", _) => "cut".into(),

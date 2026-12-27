@@ -20,7 +20,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, Lossless, 200 KB, 500 KB, 1 MB, 2 MB, 5 MB, 8 MB, 25 MB, Other |
-| Resize | Half, Quarter, 1920, 1280, 1080, 512, Double, 256, 4K, Other |
+| Resize | By hand, Half, Quarter, 1920, 1280, 1080, 512, Double, 256, 4K |
 | Rotate | Right, Half turn, Left, Mirror, Flip, Straighten |
 | Crop | By hand, Square, Circle, Round corners, 4:5, 9:16, 16:9, 21:9, 4:3, 3:2, Trim edges |
 | Frame | By hand, Soft, Dark, Glow, Blurred, White, Clear, Window, Polaroid, Border |
@@ -49,7 +49,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 256 KB, 1 MB, 5 MB, 8 MB, 10 MB, 15 MB, Other |
-| Resize | Half, 800, 480, 320, 128, Other |
+| Resize | By hand, Half, 800, 480, 320, 128 |
 | Rotate | Right, Half turn, Left, Mirror, Flip |
 | Crop | By hand, Square, Circle, 16:9, 9:16, 4:3, Black bars |
 | Trim | By hand, First 3 s, Last 3 s, Cut out, Two halves, Parts of 5 s |
@@ -81,7 +81,7 @@ MP4, MOV, MKV, WebM, AVI and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 8 MB, 10 MB, 25 MB, 50 MB, 100 MB, Other |
-| Resize | 4K, 1440p, 1080p, 720p, 540p, 480p, 360p, Half, Other |
+| Resize | By hand, 4K, 1440p, 1080p, 720p, 540p, 480p, 360p, Half |
 | Rotate | Right, Half turn, Left, Mirror, Flip |
 | Crop | By hand, 9:16, Square, 4:5, 16:9, 4:3, 21:9, Black bars |
 | Trim | By hand, First 10 s, First 30 s, Last 10 s, Last 30 s, Cut out, Two halves, Parts of 30 s, Parts of 1 min, Other parts |
