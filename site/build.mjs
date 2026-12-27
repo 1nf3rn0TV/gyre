@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { falls, home, notFound, shell, skinsPage, workshopPage } from './src/pages.mjs';
+import { falls, home, notFound, shell, SITE, skinsPage, workshopPage } from './src/pages.mjs';
 import { docsPages } from './src/docs.mjs';
 import { messages, newsPage, notes } from './src/news.mjs';
 
@@ -24,6 +24,7 @@ async function make() {
   cpSync('media', 'dist/media', { recursive: true });
 
   cpSync('fonts', 'dist/fonts', { recursive: true });
+  if (process.env.GYRE_ZIP) cpSync(process.env.GYRE_ZIP, 'dist/files/gyre-windows-x64.zip');
 
   const skins = JSON.parse(readFileSync('data/skins.json', 'utf8'));
   const bare = skins.filter((s) => !existsSync(`media/skins/${s.id}.webp`)).map((s) => s.id);
@@ -65,7 +66,7 @@ async function make() {
     const depth = path.split('/').length - 1;
     const root = page.root ?? (depth ? '../'.repeat(depth) : './');
     mkdirSync(dirname(join('dist', path)), { recursive: true });
-    writeFileSync(join('dist', path), shell({ ...page, path: path.replace(/index\.html$/, ''), root, stamp, css, scripts: scriptsFor(page.kind) }));
+    writeFileSync(join('dist', path), shell({ ...page, path: path.replace(/index\.html$/, ''), root, stamp, css, scripts: scriptsFor(page.kind) }).replaceAll('https://1nf3rn0tv.github.io/gyre/', SITE));
     if (!page.hidden) urls.push(path.replace(/index\.html$/, ''));
   };
   put('index.html', home(skins, shop));
@@ -77,7 +78,6 @@ async function make() {
   put('404.html', notFound());
   writeFileSync('dist/data/search.json', JSON.stringify(search));
 
-  const { SITE } = await import('./src/pages.mjs');
   writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
   writeFileSync('dist/.nojekyll', '');
   links(pages.length + 5);
