@@ -112,7 +112,11 @@ impl Page {
                     }
                     bx += bw + 8.0;
                 }
-                y += 66.0;
+                y += 56.0;
+                if let Some(t) = crate::update::words() {
+                    y += s.p.say(&t, FALLBACK, 14.0, 600.0, x, y, w, true, s.ink, 1.0).1 + 8.0;
+                }
+                y += 14.0;
                 y += s.title("Links", x, y, w, 21.0) + 10.0;
                 for (i, (name, to)) in [("Website", ""), ("Help", "docs/"), ("Everyone whose work is in Gyre", "docs/credits/"), ("Privacy", "docs/privacy/")].into_iter().enumerate() {
                     if s.button(id + 40 + i as u32 * 5, area(x, y, 280.0, 38.0), name, 0.0) { shell::open(&format!("https://1nf3rn0tv.github.io/gyre/{to}")); }

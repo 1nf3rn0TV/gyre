@@ -274,6 +274,15 @@ impl Studio {
         })
     }
 
+    /// Be the setup: the welcome, with a place to install to.
+    pub fn as_setup(&mut self) {
+        self.welcome = Some(welcome::Welcome::setup());
+        let _ = unsafe { SetWindowTextW(self.hwnd, windows::core::w!("Gyre Setup")) };
+    }
+    pub fn setup_failed(&mut self, why: String) {
+        if let Some(w) = &mut self.welcome { w.failed = Some(why); }
+    }
+
     pub fn appear(&self) {
         unsafe {
             let _ = ShowWindow(self.hwnd, if IsIconic(self.hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
@@ -797,8 +806,10 @@ impl Studio {
         let full = area(X + slide, 92.0, w - X * 2.0, h - 92.0 - 18.0);
         match (&mut self.welcome, self.tab) {
             (Some(hi), _) => {
-                if let welcome::Act::Done = hi.paint(&mut sheet(&mut self.ui), area(X + slide, 44.0, COL, h - 44.0 - 32.0)) {
-                    self.todo.push(Todo::Welcome(false));
+                match hi.paint(&mut sheet(&mut self.ui), area(X + slide, 44.0, COL, h - 44.0 - 32.0)) {
+                    welcome::Act::Done => self.todo.push(Todo::Welcome(false)),
+                    welcome::Act::Install(p) => app::send(app::Event::Install(Box::new(p))),
+                    welcome::Act::None => {}
                 }
             }
             (_, WHEEL) => {
@@ -1102,7 +1113,7 @@ impl Studio {
         self.wait(gpu, settings);
         self.tab = pose.tab;
         self.kind = pose.kind;
-        self.welcome = pose.welcome.map(|s| { let mut w = welcome::Welcome::new(); w.step = s; w });
+        self.welcome = pose.welcome.map(|s| { let mut w = if pose.setup { welcome::Welcome::setup() } else { welcome::Welcome::new() }; w.step = s; w });
         if let Some(h) = pose.group.as_deref().and_then(Helper::by_id) {
             self.modules.show(h);
         } else if let Some(g) = &pose.group {
@@ -1147,6 +1158,7 @@ pub struct Pose {
     pub tab: usize,
     pub kind: usize,
     pub welcome: Option<usize>,
+    pub setup: bool,
     /// A module, or a group of settings.
     pub group: Option<String>,
     pub desktop: bool,

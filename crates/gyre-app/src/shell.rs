@@ -187,6 +187,11 @@ pub fn reg_set(path: &str, name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn reg_set_number(path: &str, name: &str, value: u32) -> Result<()> {
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, Wide::new(path).ptr(), Wide::new(name).ptr(), REG_DWORD.0, Some(&value as *const u32 as _), 4).ok()? };
+    Ok(())
+}
+
 pub fn reg_get(path: &str, name: &str) -> Option<String> {
     reg_read(HKEY_CURRENT_USER, path, name)
 }
@@ -226,14 +231,26 @@ pub fn in_menu() -> bool {
     reg_get(&format!(r"{MENU}\command"), "") == Some(menu_command(&exe()))
 }
 
+/// Whether some Gyre is in the menu, not just this one.
+pub fn menu_of_something() -> bool {
+    reg_get(&format!(r"{MENU}\command"), "").is_some()
+}
+pub fn starts_something() -> bool {
+    reg_get(RUN, "Gyre").is_some()
+}
+
 pub fn set_menu(on: bool) -> Result<()> {
+    set_menu_of(&exe(), on)
+}
+
+/// The setup does this for the Gyre it installs.
+pub fn set_menu_of(e: &str, on: bool) -> Result<()> {
     if on {
-        let e = exe();
         reg_set(MENU, "", &tr("Open in Gyre"))?;
         reg_set(MENU, "Icon", &format!("\"{e}\",0"))?;
         // one entry for the whole selection, up to 100 files
         reg_set(MENU, "MultiSelectModel", "Player")?;
-        reg_set(&format!(r"{MENU}\command"), "", &menu_command(&e))?;
+        reg_set(&format!(r"{MENU}\command"), "", &menu_command(e))?;
     } else {
         let gone = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, Wide::new(MENU).ptr()) };
         if gone != ERROR_FILE_NOT_FOUND {
@@ -249,8 +266,12 @@ pub fn at_start() -> bool {
 }
 
 pub fn set_at_start(on: bool) -> Result<()> {
+    set_at_start_of(&exe(), on)
+}
+
+pub fn set_at_start_of(e: &str, on: bool) -> Result<()> {
     if on {
-        return reg_set(RUN, "Gyre", &run_command(&exe()));
+        return reg_set(RUN, "Gyre", &run_command(e));
     }
     let gone = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, Wide::new(RUN).ptr(), w!("Gyre")) };
     if gone != ERROR_FILE_NOT_FOUND {

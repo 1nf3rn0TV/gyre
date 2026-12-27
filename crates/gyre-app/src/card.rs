@@ -8,7 +8,8 @@ use crate::shell;
 use crate::surface::Surface;
 use crate::text::{rgba, Text};
 use crate::words::tr;
-use crate::{app, desk};
+use crate::notes::Note;
+use crate::{app, desk, update};
 use anyhow::Result;
 use gyre_wheel::{Spring, Wheel};
 use std::sync::Arc;
@@ -29,8 +30,10 @@ pub enum About {
     Work(Arc<Job>),
     /// A few words, for a moment.
     Say(String, String),
-    /// A new version is here and waits for a yes.
-    Update(String),
+    /// The new version, from "it is here" to "it is ready".
+    Update,
+    /// The maker of Gyre has something to say.
+    Message(Box<Note>),
 }
 
 /// What it says now.
@@ -98,7 +101,14 @@ impl Card {
         let end = |title: String, note: String, button| Face { title, note, button, ended: true, fraction: 1.0, waits: false };
         match &self.about {
             About::Say(a, b) => end(a.clone(), b.clone(), "Close"),
-            About::Update(v) => Face { waits: true, ..end(format!("Gyre {v}"), "is ready to install".into(), "Restart") },
+            About::Message(n) => Face { waits: true, ..end(n.title.clone(), n.start(), "Read") },
+            About::Update => match update::state() {
+                update::State::Ready(v, _) => Face { waits: true, ..end(format!("Gyre {v}"), "is ready".into(), "Restart") },
+                update::State::Getting(v, f) => Face { title: format!("Gyre {v}"), note: format!("{}, {:.0}%", tr("getting it"), f * 100.0), button: "Hide", ended: false, fraction: f, waits: true },
+                update::State::Found(v) => Face { waits: true, ..end(format!("Gyre {v}"), "is here".into(), "Get it") },
+                update::State::Failed(e) => end("No update".into(), e, "Close"),
+                _ => end("Gyre".into(), "is up to date".into(), "Close"),
+            },
             About::Work(job) => match job.look(|s| (s.fraction, s.waiting, s.end.clone())) {
                 (_, true, None) => Face { title: job.title.clone(), note: format!("{}, waits for its turn", job.says), button: "Cancel", ended: false, fraction: 0.0, waits: true },
                 (f, _, None) => Face { title: job.title.clone(), note: format!("{}, {:.0}%", tr(&job.says), f * 100.0), button: "Cancel", ended: false, fraction: f, waits: true },
@@ -115,6 +125,13 @@ impl Card {
 
     pub fn click(&mut self) {
         if !self.over(self.button()) {
+            // beside the button: what is new in it, or simply go away
+            match &self.about {
+                About::Update => app::send(app::Event::News),
+                About::Message(n) => { app::send(app::Event::Read(n.clone())); self.leaving = true; }
+                About::Work(job) if job.look(|s| s.end.is_none()) => {}
+                _ => self.leaving = true,
+            }
             return;
         }
         self.press.v = -9.0;
@@ -136,15 +153,29 @@ impl Card {
                 }
             },
             About::Say(..) => self.leaving = true,
-            About::Update(_) => {
+            About::Message(n) => {
+                app::send(app::Event::Read(n.clone()));
                 self.leaving = true;
-                app::send(app::Event::Restart);
             }
+            About::Update => match update::state() {
+                update::State::Ready(..) => app::send(app::Event::Restart(false)),
+                update::State::Found(_) => update::take(),
+                _ => self.leaving = true,
+            },
         }
     }
 
-    /// Pressed with the right button, or anywhere beside the button: go away. Work goes on.
+    pub fn is_update(&self) -> bool {
+        matches!(self.about, About::Update)
+    }
+    /// Nothing is lost when this card goes: the next start shows it again.
+    pub fn can_go(&self) -> bool {
+        matches!(self.about, About::Update | About::Message(_))
+    }
+
+    /// Pressed with the right button: go away. Work goes on.
     pub fn dismiss(&mut self) {
+        if let About::Message(n) = &self.about { crate::notes::was_read(&n.id); }
         self.leaving = true;
     }
 
@@ -237,7 +268,8 @@ impl Card {
             let x = (PAD + H + 4.0) * s;
             let room = b.left - x - 12.0 * s;
             let font = &skin.page.font;
-            let t = text.line(&tr(&face.title), font, 15.5 * s, 600.0, room, false)?;
+            let own = matches!(self.about, About::Message(_));
+            let t = text.line(&if own { face.title.clone() } else { tr(&face.title).to_string() }, font, 15.5 * s, 600.0, room, false)?;
             let n = text.line(&tr(&face.note), crate::text::FALLBACK, 13.5 * s, 400.0, room, false)?;
             let top = (PAD + H / 2.0) * s - (t.h + n.h + 2.0 * s) / 2.0;
             t.draw(&gpu.d2d, x + shift, top, ink, 1.0);

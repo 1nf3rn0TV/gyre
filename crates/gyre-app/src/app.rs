@@ -19,8 +19,11 @@ use crate::facts::Facts;
 use crate::float::Float;
 use crate::formats::Formats;
 use crate::phone::Phone;
+use crate::news::News;
+use crate::notes::{self, Note};
+use crate::setup::{self, Plan};
 use crate::shelf::Shelf;
-use crate::{ask, desk, hook, options, shell};
+use crate::{ask, desk, hook, options, shell, update};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
 use gyre_tools::menu::{self, Slice};
@@ -42,6 +45,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotK
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MAIN: PCWSTR = w!("GyreMain");
+/// The setup and the removal are no Gyre anyone could hand files to.
+const ALONE: PCWSTR = w!("GyreAlone");
 const WHEEL: PCWSTR = w!("GyreWheel");
 const CARD: PCWSTR = w!("GyreCard");
 /// Marks messages from a second Gyre: its files, or "show yourself".
@@ -94,8 +99,21 @@ pub enum Event {
     LookForUpdate,
     /// Show what is new in this version.
     News,
-    /// Install the new version.
-    Restart,
+    /// The new version was found, or is ready.
+    Update,
+    /// Go over to the new version. True when nobody asked: then only while Gyre has nothing to do.
+    Restart(bool),
+    /// A message from the maker, as a card.
+    Message(Box<Note>),
+    /// The same in a window.
+    Read(Box<Note>),
+    /// The setup has every answer.
+    Install(Box<Plan>),
+    /// A card was pressed with the right button.
+    CardAway(isize),
+    /// Results are pulled out of a card.
+    CardPull(isize),
+    Quit,
     Paused,
 }
 
@@ -155,6 +173,7 @@ pub struct App {
     panels: Vec<Box<dyn Panel>>,
     waiting: Vec<PathBuf>,
     waited: Option<Instant>,
+    alone: bool,
 }
 
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -192,6 +211,11 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     LRESULT(0)
 }
 
+thread_local! {
+    /// Where the button went down on a card.
+    static DOWN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+}
+
 /// Explorer says this when it restarts. Tray icons have to be added again.
 fn taskbar_made() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -202,8 +226,26 @@ unsafe extern "system" fn quiet_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
     match m {
         WM_NCHITTEST => LRESULT(HTCLIENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_LBUTTONDOWN => {
+            DOWN.set(Some(crate::overlay::cursor()));
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE if wp.0 & 1 != 0 => {
+            let at = crate::overlay::cursor();
+            if DOWN.get().is_some_and(|d| (d.0 - at.0).abs() + (d.1 - at.1).abs() > 10) {
+                DOWN.set(None);
+                send(Event::CardPull(h.0 as isize));
+            }
+            LRESULT(0)
+        }
         WM_LBUTTONUP => {
-            send(Event::CardClick(h.0 as isize));
+            if DOWN.take().is_some() {
+                send(Event::CardClick(h.0 as isize));
+            }
+            LRESULT(0)
+        }
+        WM_RBUTTONUP => {
+            send(Event::CardAway(h.0 as isize));
             LRESULT(0)
         }
         _ => DefWindowProcW(h, m, wp, lp),
@@ -269,26 +311,32 @@ pub fn wear(gpu: &Gpu, settings: &mut Settings) -> Result<Dressed> {
 }
 
 impl App {
-    fn new() -> Result<App> {
+    /// `alone` is the setup or the removal: only a window, nothing that stays.
+    fn new(alone: bool) -> Result<App> {
         let gpu = Gpu::new()?;
         let mut settings = Settings::load();
         let dress = wear(&gpu, &mut settings)?;
-        class(MAIN, Some(main_proc))?;
+        let name = if alone { ALONE } else { MAIN };
+        class(name, Some(main_proc))?;
         class(WHEEL, Some(quiet_proc))?;
         class(CARD, Some(quiet_proc))?;
-        let main = unsafe { CreateWindowExW(Default::default(), MAIN, w!("Gyre"), WS_POPUP, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)? };
+        let main = unsafe { CreateWindowExW(Default::default(), name, w!("Gyre"), WS_POPUP, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)? };
         HOME.store(main.0 as isize, Relaxed);
         let overlay = Overlay::new(&gpu, floating(WHEEL)?)?;
+        if alone {
+            return Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone });
+        }
         drops::register(main.0 as usize, overlay.hwnd.0 as usize).map_err(anyhow::Error::msg)?;
         hook::install(main.0 as usize);
         shell::tray(main, settings.paused);
         shell::follow_exe();
         crate::watch::start();
+        update::start();
         std::thread::spawn(|| {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
         });
-        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None };
+        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone };
         app.apply();
         Ok(app)
     }
@@ -376,6 +424,7 @@ impl App {
                         unsafe { DestroyWindow(h)? };
                     }
                 }
+                if self.alone { send(Event::Quit); }
                 self.panels.retain_mut(|p| p.win().hwnd.0 as isize != h);
             }
             Event::Dropped(h, files) => match self.panel(h) {
@@ -418,8 +467,46 @@ impl App {
                 self.studio()?;
                 if let Some(s) = &mut self.studio { s.go(r); }
             }
-            Event::LookForUpdate | Event::News => {}
-            Event::Restart => {}
+            Event::LookForUpdate => {
+                std::thread::spawn(|| update::look(true));
+            }
+            Event::Update => {
+                if !self.cards.iter().any(Card::is_update) { self.card(About::Update)?; }
+            }
+            Event::News => {
+                let (new, old) = update::whats_new("");
+                self.news(new, old, false)?;
+            }
+            Event::Message(n) => self.card(About::Message(n))?,
+            Event::Read(n) => {
+                notes::was_read(&n.id);
+                self.news(vec![*n], notes::releases(), false)?;
+            }
+            Event::Restart(calm) => {
+                if calm && !self.at_rest() { return Ok(()); }
+                match update::install() {
+                    Ok(exe) => {
+                        if let Some(exe) = exe { std::process::Command::new(exe).arg("--again").spawn()?; }
+                        unsafe { DestroyWindow(self.main)? };
+                    }
+                    Err(e) => self.tell("No update", &jobs::plain(&e))?,
+                }
+            }
+            Event::Install(p) => {
+                self.settings.save()?;
+                match setup::put(&p).and_then(|exe| setup::start(&exe, &p.modules)) {
+                    Ok(()) => unsafe { DestroyWindow(self.main)? },
+                    Err(e) => if let Some(s) = &mut self.studio { s.setup_failed(jobs::plain(&e)); },
+                }
+            }
+            Event::Quit => unsafe { DestroyWindow(self.main)? },
+            Event::CardAway(h) => {
+                if let Some(c) = self.cards.iter_mut().find(|c| c.hwnd.0 as isize == h) { c.dismiss(); }
+            }
+            Event::CardPull(h) => {
+                let files = self.cards.iter().find(|c| c.hwnd.0 as isize == h).map(Card::results).unwrap_or_default();
+                if !files.is_empty() { send(Event::DragOut(h, files)); }
+            }
             Event::Paused => shell::tray(self.main, self.settings.paused),
             Event::CardClick(h) => {
                 if let Some(c) = self.cards.iter_mut().find(|c| c.hwnd.0 as isize == h) {
@@ -637,6 +724,45 @@ impl App {
         Ok(())
     }
 
+    /// Nothing is open and nothing is being worked on.
+    fn at_rest(&self) -> bool {
+        self.overlay.on == On::Hidden && self.panels.is_empty() && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy()
+    }
+
+    fn news(&mut self, new: Vec<Note>, old: Vec<Note>, calm: bool) -> Result<()> {
+        for p in &mut self.panels {
+            if let Some(n) = p.news() {
+                n.say(new, old);
+                p.win().show();
+                p.win().stir();
+                return Ok(());
+            }
+        }
+        let mut p = News::new(&self.gpu, new, old, calm)?;
+        if !calm { return self.open(p); }
+        // it came by itself, so whoever is typing goes on typing
+        p.frame(&self.gpu, &self.text, &self.dress)?;
+        unsafe { let _ = ShowWindow(p.win().hwnd, SW_SHOWNOACTIVATE); }
+        self.panels.push(Box::new(p));
+        Ok(())
+    }
+
+    /// After an update: say what is new, once.
+    fn greet(&mut self) -> Result<()> {
+        // 0.1.0 did not write down its version yet
+        let had = store::home().join("settings.toml").exists();
+        let seen = if self.settings.seen.is_empty() && had { "0.1.0".into() } else { std::mem::replace(&mut self.settings.seen, update::HERE.into()) };
+        self.settings.seen = update::HERE.into();
+        if had && seen != update::HERE {
+            self.settings.save()?;
+            if notes::version(&seen) < notes::version(update::HERE) {
+                let (new, old) = update::whats_new(&seen);
+                self.news(new, old, true)?;
+            }
+        }
+        Ok(())
+    }
+
     fn shelf(&mut self, files: Vec<PathBuf>) -> Result<()> {
         for p in &mut self.panels {
             if let Some(s) = p.shelf() {
@@ -784,12 +910,62 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
         return Ok(());
     }
     unsafe { OleInitialize(None)? };
-    let mut app = App::new().context("Gyre could not start")?;
+    let mut app = App::new(false).context("Gyre could not start")?;
+    if let Err(e) = app.greet() {
+        log(&format!("{e:#}"));
+    }
     if !files.is_empty() {
         send(Event::Files(files));
     } else if !quiet {
         send(Event::Show);
     }
+    app.turn()?;
+    // a new version that waits is put in place on the way out
+    if matches!(update::state(), update::State::Ready(..)) {
+        update::on_the_way_out();
+    }
+    Ok(())
+}
+
+pub enum Alone {
+    Setup,
+    Leave,
+}
+
+/// The setup, or the window that takes Gyre off this PC. Neither has a wheel, an icon by the clock or updates.
+pub fn run_alone(what: Alone) -> Result<()> {
+    unsafe { OleInitialize(None)? };
+    let mut app = App::new(true).context("The setup could not start")?;
+    match what {
+        Alone::Setup => {
+            app.settings.seen = update::HERE.into();
+            let mut s = Studio::new(&app.gpu, &app.text, &app.settings, &app.dress, true, None)?;
+            s.as_setup();
+            app.studio = Some(s);
+            app.draw_studio();
+            if let Some(s) = &app.studio { s.appear(); }
+        }
+        Alone::Leave => {
+            let p = crate::leave::Leave::new(&app.gpu)?;
+            app.open(p)?;
+        }
+    }
+    app.turn()
+}
+
+/// The first start after the setup, which knows which modules to fetch.
+pub fn run_new(ids: &str) -> Result<()> {
+    send(Event::Tell("Gyre is ready".into(), "Drag a file and press Shift".into()));
+    for h in setup::modules(ids)? {
+        send(Event::Watch(jobs::fetch(h, None)));
+    }
+    run(vec![], true)
+}
+
+impl App {
+    /// Everything that happens, until quit.
+    fn turn(&mut self) -> Result<()> {
+    let app = self;
     loop {
         // a drag out of a window runs inside Windows until it ends
         let drag = EVENTS.with(|q| {
@@ -798,7 +974,7 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
             q.remove(i)
         });
         if let Some(Event::DragOut(h, files)) = drag {
-            APP.with(|a| a.set(&mut app));
+            APP.with(|a| a.set(app));
             unsafe { SetTimer(Some(app.main), 7, 8, None) };
             let r = desk::drag_out(HWND(h as _), &files);
             let _ = unsafe { KillTimer(Some(app.main), 7) };
@@ -826,7 +1002,7 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
                 return Ok(());
             }
         }
-        let here: *mut App = &mut app;
+        let here: *mut App = app;
         let mut m = MSG::default();
         while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
             if m.message == WM_QUIT {
@@ -840,6 +1016,7 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
             }
             APP.with(|a| a.set(std::ptr::null_mut()));
         }
+    }
     }
 }
 

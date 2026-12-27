@@ -428,3 +428,69 @@ pub fn system_colours() -> ([f32; 3], [f32; 3]) {
     };
     (c(COLOR_WINDOWTEXT), c(COLOR_WINDOW))
 }
+
+/// How long nobody has touched the mouse or the keyboard.
+pub fn away() -> std::time::Duration {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let ok = unsafe { GetLastInputInfo(&mut i) }.as_bool();
+    std::time::Duration::from_millis(if ok { unsafe { GetTickCount() }.wrapping_sub(i.dwTime) as u64 } else { 0 })
+}
+
+/// What this PC really has, also when this Gyre was made for the other kind.
+pub fn processor() -> &'static str {
+    use windows::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_ARM64};
+    use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
+    let (mut here, mut real) = (IMAGE_FILE_MACHINE::default(), IMAGE_FILE_MACHINE::default());
+    let ok = unsafe { IsWow64Process2(GetCurrentProcess(), &mut here, Some(&mut real)) }.is_ok();
+    if ok && real == IMAGE_FILE_MACHINE_ARM64 { "arm64" } else { "x64" }
+}
+
+/// Whose signature is in this file. None when it has none, or one that Windows does not trust.
+pub fn signer(file: &Path) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE};
+    use windows::Win32::Security::WinTrust::*;
+    let name = crate::text::Wide::new(file);
+    let mut info = WINTRUST_FILE_INFO { cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32, pcwszFilePath: name.ptr(), ..Default::default() };
+    let mut data = WINTRUST_DATA {
+        cbStruct: size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &mut info },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        ..Default::default()
+    };
+    let mut what = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    unsafe {
+        let good = WinVerifyTrust(HWND::default(), &mut what, &mut data as *mut _ as _) == 0;
+        let mut out = None;
+        if good {
+            let p = WTHelperProvDataFromStateData(data.hWVTStateData);
+            let s = if p.is_null() { std::ptr::null_mut() } else { WTHelperGetProvSignerFromChain(p, 0, false, 0) };
+            if !s.is_null() && (*s).csCertChain > 0 && !(*s).pasCertChain.is_null() {
+                let mut buf = [0u16; 256];
+                let n = CertGetNameStringW((*(*s).pasCertChain).pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, Some(&mut buf));
+                out = Some(String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1)])).filter(|t| !t.is_empty());
+            }
+        }
+        data.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(HWND::default(), &mut what, &mut data as *mut _ as _);
+        out
+    }
+}
+
+#[cfg(test)]
+mod signed {
+    #[test]
+    fn a_signature_is_found_where_there_is_one() {
+        // a file of Edge carries its signature inside; ours has none
+        let edge = std::path::Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe");
+        if edge.exists() {
+            assert_eq!(super::signer(edge).as_deref(), Some("Microsoft Corporation"));
+        }
+        assert_eq!(super::signer(&std::env::current_exe().unwrap()), None);
+        assert!(["x64", "arm64"].contains(&super::processor()));
+    }
+}

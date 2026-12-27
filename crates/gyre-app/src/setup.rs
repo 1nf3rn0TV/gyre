@@ -1,0 +1,239 @@
+//! Putting Gyre on a PC, and taking it off again. The setup is Gyre itself: when its file has "setup" in its name it
+//! shows the welcome, with a place to install to. So there is one program to build and to sign, and the modules and
+//! their settings look the same here as later in the app.
+
+use crate::app::log;
+use crate::text::Wide;
+use crate::{shell, store};
+use anyhow::{anyhow, bail, Context, Result};
+use gyre_tools::helper::Helper;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use windows::core::{w, Interface, HSTRING};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Where Windows lists what can be removed.
+const LISTED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Gyre";
+
+pub fn is_setup() -> bool {
+    std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("setup")))
+}
+
+/// The folder Gyre is installed in, when it was installed by this setup.
+pub fn installed() -> Option<PathBuf> {
+    shell::reg_get(LISTED, "InstallLocation").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// Where to install when nothing else was said. No admin rights are needed there.
+pub fn usual() -> PathBuf {
+    installed().unwrap_or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Programs").join("Gyre"))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub to: PathBuf,
+    pub desktop: bool,
+    pub at_start: bool,
+    pub in_menu: bool,
+    pub modules: Vec<Helper>,
+}
+
+impl Plan {
+    pub fn new() -> Plan {
+        let there = installed().is_some();
+        Plan { to: usual(), desktop: there && shortcut(true).is_some_and(|p| p.exists()), at_start: !there || shell::starts_something(), in_menu: !there || shell::menu_of_something(), modules: vec![] }
+    }
+
+    /// `/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /NOSTART /NOMENU`
+    pub fn read(args: &[String]) -> Result<Plan> {
+        let mut p = Plan::new();
+        for a in args {
+            let (k, v) = a.split_once('=').unwrap_or((a, ""));
+            match k.trim_start_matches(['/', '-']).to_lowercase().as_str() {
+                "s" | "silent" | "verysilent" | "quiet" => {}
+                "d" | "dir" => p.to = Some(PathBuf::from(v)).filter(|d| d.is_absolute()).context("/DIR wants a whole path, such as C:\\Tools\\Gyre")?,
+                "modules" => p.modules = modules(v)?,
+                "desktop" => p.desktop = true,
+                "nostart" => p.at_start = false,
+                "nomenu" => p.in_menu = false,
+                o => bail!("The setup does not know {o}"),
+            }
+        }
+        Ok(p)
+    }
+}
+
+pub fn modules(list: &str) -> Result<Vec<Helper>> {
+    list.split([',', ' ']).filter(|m| !m.is_empty()).map(|m| Helper::ALL.into_iter().find(|h| h.id() == m).with_context(|| format!("There is no module {m}"))).collect()
+}
+
+/// Ask a running Gyre to close, and wait for it.
+pub fn close_running() -> Result<()> {
+    for i in 0..60 {
+        let Ok(h) = (unsafe { FindWindowW(w!("GyreMain"), None) }) else { return Ok(()) };
+        if i == 0 {
+            let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    bail!("Gyre is still running. Quit it from its icon next to the clock, then try again")
+}
+
+/// Do it. Answers with the installed exe.
+pub fn put(p: &Plan) -> Result<PathBuf> {
+    let me = std::env::current_exe()?;
+    close_running()?;
+    std::fs::create_dir_all(&p.to).map_err(|_| cannot(&p.to))?;
+    let exe = p.to.join("gyre.exe");
+    let next = p.to.join("gyre.new");
+    std::fs::copy(&me, &next).map_err(|_| cannot(&p.to))?;
+    if exe.exists() {
+        let old = p.to.join("gyre.old");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(&exe, &old).map_err(|_| cannot(&p.to))?;
+    }
+    std::fs::rename(&next, &exe).map_err(|_| cannot(&p.to))?;
+    let text = exe.display().to_string();
+    if let Some(l) = shortcut(false) {
+        link(&l, &exe)?;
+    }
+    if let Some(l) = shortcut(true) {
+        if p.desktop { link(&l, &exe)? } else { let _ = std::fs::remove_file(l); }
+    }
+    for (k, v) in [
+        ("DisplayName", "Gyre".into()),
+        ("DisplayVersion", env!("CARGO_PKG_VERSION").to_string()),
+        ("Publisher", "Yume".into()),
+        ("DisplayIcon", text.clone()),
+        ("InstallLocation", p.to.display().to_string()),
+        ("UninstallString", format!("\"{text}\" --uninstall")),
+        ("QuietUninstallString", format!("\"{text}\" --uninstall /S")),
+        ("URLInfoAbout", "https://1nf3rn0tv.github.io/gyre/".into()),
+        ("HelpLink", "https://1nf3rn0tv.github.io/gyre/docs/".into()),
+        ("URLUpdateInfo", crate::update::PAGE.into()),
+    ] {
+        shell::reg_set(LISTED, k, &v)?;
+    }
+    for (k, v) in [("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", (std::fs::metadata(&exe)?.len() / 1024) as u32)] {
+        shell::reg_set_number(LISTED, k, v)?;
+    }
+    shell::set_menu_of(&text, p.in_menu)?;
+    shell::set_at_start_of(&text, p.at_start)?;
+    Ok(exe)
+}
+
+fn cannot(d: &Path) -> anyhow::Error {
+    anyhow!("Gyre cannot write to {}. Pick a folder of your own, or take the MSI, which can ask for admin rights", d.display())
+}
+
+/// Start what was installed, and let it fetch the modules.
+pub fn start(exe: &Path, modules: &[Helper]) -> Result<()> {
+    let ids: Vec<&str> = modules.iter().map(|h| h.id()).collect();
+    std::process::Command::new(exe).arg("--installed").arg(ids.join(",")).current_dir(exe.parent().context("no folder")?).spawn()?;
+    Ok(())
+}
+
+/// Without a window, for WinGet and people with many PCs.
+pub fn quiet(args: &[String]) -> Result<()> {
+    let p = Plan::read(args)?;
+    let exe = put(&p)?;
+    start(&exe, &p.modules)
+}
+
+/// After an update the list of Windows names the new version.
+pub fn is_now(version: &str) {
+    let here = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    if installed().is_some() && installed() == here {
+        let _ = shell::reg_set(LISTED, "DisplayVersion", version);
+    }
+}
+
+fn shortcut(desktop: bool) -> Option<PathBuf> {
+    let id = if desktop { &FOLDERID_Desktop } else { &FOLDERID_Programs };
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        Some(PathBuf::from(s?).join("Gyre.lnk"))
+    }
+}
+
+fn link(at: &Path, exe: &Path) -> Result<()> {
+    let _com = shell::Com::new();
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        l.SetPath(Wide::new(exe).ptr())?;
+        l.SetWorkingDirectory(Wide::new(exe.parent().unwrap_or(exe)).ptr())?;
+        l.SetDescription(w!("Drag a file and press Shift"))?;
+        std::fs::create_dir_all(at.parent().context("no folder")?)?;
+        l.cast::<IPersistFile>()?.Save(&HSTRING::from(at), true)?;
+    }
+    Ok(())
+}
+
+/// How much the modules and pictures of the skins take, in bytes.
+pub fn weight(d: &Path) -> u64 {
+    std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| if e.path().is_dir() { weight(&e.path()) } else { e.metadata().map_or(0, |m| m.len()) }).sum()
+}
+
+/// Take Gyre off this PC. Everything it added to Windows goes; settings and skins stay when `keep`.
+pub fn leave(keep: bool) -> Result<()> {
+    close_running()?;
+    shell::remove()?;
+    for l in [shortcut(false), shortcut(true)].into_iter().flatten() {
+        let _ = std::fs::remove_file(l);
+    }
+    // only folders that are named after Gyre and belong to it
+    let mut gone = vec![store::modules_dir(), store::cache_dir(), store::home().join("updates")];
+    if !keep {
+        gone.push(store::skins_dir());
+        for f in ["settings.toml", "problems.txt"] {
+            let _ = std::fs::remove_file(store::home().join(f));
+        }
+    }
+    for d in gone {
+        if d.is_dir() {
+            if let Err(e) = std::fs::remove_dir_all(&d) {
+                log(&format!("{} stays: {e}", d.display()));
+            }
+        }
+    }
+    // these are only empty when nothing of value is left in them
+    for d in [store::home(), store::modules_dir().parent().unwrap_or(Path::new("")).to_path_buf()] {
+        let _ = std::fs::remove_dir(d);
+    }
+    let dir = installed();
+    shell::reg_remove(LISTED)?;
+    if let Some(d) = dir {
+        // an exe that runs can be moved, so its folder can go. Windows clears the temporary folder by itself
+        let exe = d.join("gyre.exe");
+        let away = std::env::temp_dir().join(format!("gyre-removed-{}.exe", std::process::id()));
+        if std::fs::rename(&exe, away).is_err() {
+            let _ = std::fs::remove_file(&exe);
+        }
+        for f in ["gyre.old", "gyre.new"] {
+            let _ = std::fs::remove_file(d.join(f));
+        }
+        let _ = std::env::set_current_dir(std::env::temp_dir());
+        let _ = std::fs::remove_dir(d);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quiet_setup_reads_its_wishes() {
+        let a = |t: &str| t.split(' ').map(String::from).collect::<Vec<_>>();
+        let p = Plan::read(&a(r"/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /NOSTART /NOMENU")).unwrap();
+        assert_eq!(p, Plan { to: r"C:\Tools\Gyre".into(), desktop: true, at_start: false, in_menu: false, modules: vec![Helper::Ffmpeg, Helper::Upscale] });
+        for bad in ["/S /DIR=here", "/S /MODULES=ffmpeg,virus", "/S /FORMAT"] {
+            assert!(Plan::read(&a(bad)).is_err(), "{bad}");
+        }
+    }
+}

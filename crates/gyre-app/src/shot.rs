@@ -161,6 +161,7 @@ pub fn studio(args: &[String]) -> Result<()> {
         tab: if has("--settings") { crate::studio::TABS.len() - 1 } else { arg(args, "--tab").and_then(|t| crate::studio::TABS.iter().position(|n| n.eq_ignore_ascii_case(t))).unwrap_or(0) },
         kind: arg(args, "--kind").and_then(|v| v.parse().ok()).unwrap_or(0),
         welcome: arg(args, "--welcome").and_then(|v| v.parse().ok()),
+        setup: has("--setup"),
         group: arg(args, "--group").map(String::from),
         hands: arg(args, "--do").map(|d| hands(d, 1.0)).transpose()?.unwrap_or_default(),
         desktop: has("--desktop-on"),
@@ -239,6 +240,14 @@ pub fn panel(args: &[String]) -> Result<()> {
         "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),
         "phone" => Box::new(crate::phone::Phone::new(&gpu, files)?),
         "shelf" => { let mut s = crate::shelf::Shelf::new(&gpu, false)?; s.add(files); Box::new(s) }
+        // `gyre --shot-panel out.png news note.md`
+        "news" => {
+            use crate::notes::Note;
+            let read = |v: &str, d: &str| -> Result<Note> { Ok(Note::read(v, true, d, &std::fs::read_to_string(files.first().context("which note?")?)?)) };
+            let old = |v: &str, d: &str| Note { id: v.into(), title: format!("Gyre {v}"), text: String::new(), picture: String::new(), button: None, ..read(v, d).unwrap_or_default() };
+            Box::new(crate::news::News::new(&gpu, vec![read("0.2.0", "27 December 2026")?], vec![old("0.1.0", "26 December 2026")], false)?)
+        }
+        "leave" => Box::new(crate::leave::Leave::new(&gpu)?),
         n => anyhow::bail!("there is no window called {n}"),
     };
     let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));

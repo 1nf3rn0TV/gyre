@@ -1,0 +1,346 @@
+//! Keeps Gyre up to date. It asks GitHub for the newest release, fetches it, checks it and puts it in place of
+//! this one. Nothing about the person or the PC is sent.
+
+use crate::app::{hand, Event};
+use crate::notes::{self, version, Note};
+use crate::shell;
+use crate::{desk, store};
+use anyhow::{anyhow, bail, Context, Result};
+use gyre_tools::{net, prefs, CancelToken, Cx};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::Duration;
+
+pub const HERE: &str = env!("CARGO_PKG_VERSION");
+const RELEASE: &str = "https://github.com/1nf3rn0TV/gyre/releases/latest/download/update.json";
+const NEWS: &str = "https://1nf3rn0tv.github.io/gyre/news.json";
+pub const PAGE: &str = "https://github.com/1nf3rn0TV/gyre/releases/latest";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Quiet,
+    Looking,
+    /// There is nothing newer.
+    Newest,
+    /// A newer one is there, and waits for a yes.
+    Found(String),
+    Getting(String, f32),
+    /// It is on this PC and was tried: the next start is the new one.
+    Ready(String, PathBuf),
+    Failed(String),
+}
+
+static NOW: Mutex<State> = Mutex::new(State::Quiet);
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+pub fn state() -> State {
+    NOW.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+fn set(s: State) {
+    *NOW.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    crate::app::wake();
+}
+
+/// In words, for the settings.
+pub fn words() -> Option<String> {
+    Some(match state() {
+        State::Quiet => return None,
+        State::Looking => "Looking for a newer version".into(),
+        State::Newest => "This is the newest version".into(),
+        State::Found(v) => format!("Gyre {v} is here"),
+        State::Getting(v, f) => format!("Fetching Gyre {v}, {:.0}%", f * 100.0),
+        State::Ready(v, _) => format!("Gyre {v} is ready"),
+        State::Failed(e) => format!("No update: {e}"),
+    })
+}
+
+fn dir() -> PathBuf {
+    store::home().join("updates")
+}
+
+/// Look now and then, for as long as Gyre runs.
+pub fn start() {
+    std::thread::spawn(|| {
+        clean();
+        // tests with a folder in place of the web do not wait for hours
+        let quick = local("/").is_some();
+        std::thread::sleep(Duration::from_secs(if quick { 2 } else { 12 }));
+        loop {
+            if prefs::get("app.updates") != "off" {
+                look(false);
+            }
+            for _ in 0..60 {
+                std::thread::sleep(Duration::from_secs(if quick { 5 } else { 60 }));
+                // the new one takes over when nobody is looking
+                if matches!(state(), State::Ready(..)) && prefs::get("app.updates") == "auto" && (quick || desk::away() > Duration::from_secs(240)) {
+                    hand(Event::Restart(true));
+                }
+            }
+        }
+    });
+}
+
+/// What an earlier version left behind.
+fn clean() {
+    if let Ok(exe) = std::env::current_exe() {
+        for old in ["old", "new"] {
+            let _ = std::fs::remove_file(exe.with_extension(old));
+        }
+    }
+    for f in std::fs::read_dir(dir()).into_iter().flatten().flatten().map(|f| f.path()) {
+        let name = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        if name.strip_prefix("gyre-").is_some_and(|v| version(v) <= version(HERE)) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// Look for a newer version and for messages. `asked` when a person pressed the button.
+pub fn look(asked: bool) {
+    if BUSY.swap(true, Relaxed) {
+        return;
+    }
+    if !matches!(state(), State::Ready(..)) {
+        if asked {
+            set(State::Looking);
+        }
+        if let Err(e) = newer(asked) {
+            let e = crate::jobs::plain(&e);
+            crate::app::log(&format!("no update: {e}"));
+            set(if asked { State::Failed(e) } else { State::Quiet });
+        }
+    }
+    if let Err(e) = messages() {
+        crate::app::log(&format!("no messages: {e:#}"));
+    }
+    BUSY.store(false, Relaxed);
+}
+
+/// Fetch the version that was found.
+pub fn take() {
+    std::thread::spawn(|| {
+        if !BUSY.swap(true, Relaxed) {
+            if let Err(e) = newer(true) {
+                set(State::Failed(crate::jobs::plain(&e)));
+            }
+            BUSY.store(false, Relaxed);
+        }
+    });
+}
+
+/// A small file from the web. While Gyre is built, it can come from a folder instead.
+fn ask(url: &str) -> Result<Value> {
+    let bytes = match local(url) {
+        Some(p) => std::fs::read(p)?,
+        None => net::get(url, "", 2 << 20)?,
+    };
+    serde_json::from_slice(&bytes).context("The answer could not be read")
+}
+
+fn local(url: &str) -> Option<PathBuf> {
+    let d = cfg!(debug_assertions).then(|| std::env::var_os("GYRE_UPDATES")).flatten()?;
+    Some(PathBuf::from(d).join(url.rsplit('/').next()?))
+}
+
+pub struct Newest {
+    pub version: String,
+    url: String,
+    sha: String,
+}
+
+/// `{"version": "0.2.0", "notes": [...], "files": {"x64": {"exe": {"url", "sha256"}, "msi": {...}}, "arm64": {...}}}`
+fn read(v: &Value, msi: bool) -> Result<Newest> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from).with_context(|| format!("The answer has no {k}"));
+    let f = v.get("files").and_then(|f| f.get(desk::processor())).and_then(|f| f.get(if msi { "msi" } else { "exe" })).context("There is no file for this PC")?;
+    let n = Newest { version: text(v, "version")?, url: text(f, "url")?, sha: text(f, "sha256")? };
+    if !n.url.starts_with("https://github.com/1nf3rn0TV/gyre/releases/download/") || n.sha.len() != 64 {
+        bail!("The answer points somewhere else");
+    }
+    Ok(n)
+}
+
+fn newer(asked: bool) -> Result<()> {
+    let v = ask(RELEASE)?;
+    notes::learn(notes::list(v.get("notes").unwrap_or(&Value::Null), true));
+    let msi = from_msi();
+    let n = read(&v, msi)?;
+    if version(&n.version) <= version(HERE) {
+        set(if asked { State::Newest } else { State::Quiet });
+        return Ok(());
+    }
+    if !asked && prefs::get("app.updates") == "ask" {
+        if state() != State::Found(n.version.clone()) {
+            set(State::Found(n.version.clone()));
+            hand(Event::Update);
+        }
+        return Ok(());
+    }
+    let to = dir().join(format!("gyre-{}.{}", n.version, if msi { "msi" } else { "exe" }));
+    std::fs::create_dir_all(dir())?;
+    if !net::hash_file(&to).is_ok_and(|h| h.eq_ignore_ascii_case(&n.sha)) {
+        let never = CancelToken::new();
+        let say = |f: f32| set(State::Getting(n.version.clone(), f));
+        match local(&n.url) {
+            Some(p) => {
+                std::fs::copy(p, &to)?;
+                if !net::hash_file(&to)?.eq_ignore_ascii_case(&n.sha) {
+                    bail!("The download did not arrive as it should. Nothing was kept.");
+                }
+            }
+            None => net::download(&n.url, &to, &n.sha, Cx { say: &say, cancel: &never })?,
+        }
+    }
+    trust(&to)?;
+    if !msi {
+        runs(&to, &n.version)?;
+    }
+    set(State::Ready(n.version, to));
+    hand(Event::Update);
+    Ok(())
+}
+
+fn messages() -> Result<()> {
+    if !prefs::on("app.news") {
+        return Ok(());
+    }
+    let all = notes::list(&ask(NEWS)?, false);
+    if prefs::get("app.read").is_empty() {
+        // someone who starts with Gyre today does not need the messages of last year. Something has to be written
+        // down even when there are none yet, or the first one would be missed
+        notes::was_read(&all.iter().map(|n| n.id.clone()).max().unwrap_or_default().max("0".into()));
+    }
+    let new = notes::unread(&all).into_iter().max_by(|a, b| a.id.cmp(&b.id));
+    notes::learn(all);
+    // it counts as read when it was opened or closed, so it comes back when Gyre restarts before that
+    static SHOWN: Mutex<String> = Mutex::new(String::new());
+    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = new.filter(|n| n.id > *shown) {
+        *shown = n.id.clone();
+        hand(Event::Message(Box::new(n)));
+    }
+    Ok(())
+}
+
+/// Once Gyre is signed, only a Gyre with the same signature can follow it.
+fn trust(new: &Path) -> Result<()> {
+    if let Some(mine) = std::env::current_exe().ok().and_then(|p| desk::signer(&p)) {
+        if desk::signer(new).as_ref() != Some(&mine) {
+            let _ = std::fs::remove_file(new);
+            bail!("The new version is not signed like this one, so it was thrown away");
+        }
+    }
+    Ok(())
+}
+
+/// The new one has to say its name before it takes over. This finds a broken file, and one for another kind of PC.
+fn runs(new: &Path, v: &str) -> Result<()> {
+    let out = gyre_engines::tools::hidden_command(new).arg("--version").output().context("The new version does not start on this PC")?;
+    if String::from_utf8_lossy(&out.stdout).trim() != format!("Gyre {v}") {
+        bail!("The new version does not start on this PC");
+    }
+    Ok(())
+}
+
+/// Installed by Windows Installer, which wants to do updates itself.
+fn from_msi() -> bool {
+    let Some(d) = shell::reg_machine(r"Software\Gyre", "Folder") else { return false };
+    std::env::current_exe().is_ok_and(|e| e.parent().is_some_and(|p| p == Path::new(d.trim_end_matches('\\'))))
+}
+
+/// Put the new one in place. Answers with what to start, unless something else will start it.
+pub fn install() -> Result<Option<PathBuf>> {
+    let State::Ready(v, file) = state() else { bail!("There is no new version yet") };
+    let exe = std::env::current_exe()?;
+    if from_msi() {
+        // this exe is about to be replaced, so a copy of it waits for the end
+        let helper = dir().join("helper.exe");
+        std::fs::copy(&exe, &helper)?;
+        std::process::Command::new(helper).arg("--after-msi").arg(&file).arg(&exe).spawn()?;
+        return Ok(None);
+    }
+    swap(&exe, &file).map_err(|e| anyhow!("Gyre could not write to its folder. Get the new version from the website. ({e})"))?;
+    crate::setup::is_now(&v);
+    set(State::Quiet);
+    Ok(Some(exe))
+}
+
+/// Gyre is closing anyway, so its next start can be the new one.
+pub fn on_the_way_out() {
+    if !from_msi() {
+        if let Err(e) = install() {
+            crate::app::log(&format!("no update: {e:#}"));
+        }
+    }
+}
+
+/// A running exe can be renamed, but not written to.
+fn swap(exe: &Path, new: &Path) -> std::io::Result<()> {
+    let (old, next) = (exe.with_extension("old"), exe.with_extension("new"));
+    let _ = std::fs::remove_file(&old);
+    std::fs::copy(new, &next)?;
+    std::fs::rename(exe, &old)?;
+    std::fs::rename(&next, exe).inspect_err(|_| {
+        let _ = std::fs::rename(&old, exe);
+    })
+}
+
+/// The copy that waits for Windows Installer: `--after-msi <msi> <exe>`.
+pub fn after_msi(args: &[String]) -> Result<()> {
+    let [msi, exe] = args else { bail!("--after-msi <msi> <exe>") };
+    // the Gyre that started this has to be gone first
+    std::thread::sleep(Duration::from_millis(1500));
+    let done = std::process::Command::new("msiexec.exe").arg("/i").arg(msi).args(["/passive", "/norestart"]).status()?;
+    std::process::Command::new(exe).arg("--again").spawn()?;
+    if !done.success() {
+        bail!("Windows Installer answered {done}");
+    }
+    Ok(())
+}
+
+/// The notes to show whole, and those to list below: everything after the version this person knew, or only the newest.
+pub fn whats_new(seen: &str) -> (Vec<Note>, Vec<Note>) {
+    let mut v = notes::releases();
+    let known = version(if seen.is_empty() { HERE } else { seen });
+    let n = v.iter().filter(|n| version(&n.id) > known).count().max(1);
+    let older = v.split_off(n.min(v.len()));
+    (v, older)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_update_is_only_taken_from_the_releases_of_gyre() {
+        let make = |url: &str, sha: &str| serde_json::json!({"version": "9.0.0", "files": {desk::processor(): {"exe": {"url": url, "sha256": sha}}}});
+        let sha = "0".repeat(64);
+        let good = "https://github.com/1nf3rn0TV/gyre/releases/download/v9.0.0/Gyre-Setup-x64.exe";
+        assert_eq!(read(&make(good, &sha), false).unwrap().version, "9.0.0");
+        assert!(read(&make(good, "abc"), false).is_err());
+        assert!(read(&make(good, &sha), true).is_err(), "there is no msi in it");
+        for bad in ["http://github.com/1nf3rn0TV/gyre/releases/download/a.exe", "https://github.com/someone/gyre/releases/download/a.exe", "https://example.org/a.exe"] {
+            assert!(read(&make(bad, &sha), false).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_new_one_takes_the_place_of_the_old_one() {
+        let t = gyre_tools::Temp::new().unwrap();
+        let (exe, new) = (t.0.join("gyre.exe"), t.0.join("gyre-9.exe"));
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::write(&new, "new").unwrap();
+        swap(&exe, &new).unwrap();
+        assert_eq!((std::fs::read(&exe).unwrap(), std::fs::read(exe.with_extension("old")).unwrap()), (b"new".to_vec(), b"old".to_vec()));
+        // and once more, over the leftovers of the first time
+        std::fs::write(&new, "newer").unwrap();
+        swap(&exe, &new).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
+        assert!(!exe.with_extension("new").exists());
+        // when it cannot work, the old one stays
+        std::fs::remove_file(&new).unwrap();
+        assert!(swap(&exe, &new).is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
+    }
+}

@@ -353,8 +353,15 @@ impl Win {
     pub fn begin<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb) -> Result<(Pen<'a>, f32, f32)> {
         self.begin_on(gpu, text, ink, paper, 1.0)
     }
+    /// The same with a wheel behind everything.
+    pub fn begin_over<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
+        self.start(gpu, text, ink, paper, 1.0, peek)
+    }
     /// The same on see-through ground.
     pub fn begin_on<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, solid: f32) -> Result<(Pen<'a>, f32, f32)> {
+        self.start(gpu, text, ink, paper, solid, None)
+    }
+    fn start<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, solid: f32, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
         self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
         self.ui.last = Instant::now();
         self.time += self.ui.dt;
@@ -371,6 +378,11 @@ impl Win {
         let s = self.ui.scale;
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
+        if let Some(k) = peek {
+            let at = (c.size.0 as f32 - k.from_right, k.top);
+            let f = crate::gpu::Frame::new(&k.dress.skin, k.wheel, at, c.size, k.radius, self.time + 9.0, crate::gpu::Behind::Desktop);
+            gpu.draw(c, &k.dress.ps, &f, None, None);
+        }
         unsafe {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
@@ -388,6 +400,15 @@ impl Win {
         self.ui.heard();
         Ok(())
     }
+}
+
+/// A wheel that looks in from the corner of a window. In pixels.
+pub struct Peek<'a> {
+    pub dress: &'a Dressed,
+    pub wheel: &'a gyre_wheel::Wheel,
+    pub radius: f32,
+    pub from_right: f32,
+    pub top: f32,
 }
 
 impl Drop for Win {
@@ -421,6 +442,9 @@ pub trait Panel {
     fn files(&mut self, _files: Vec<std::path::PathBuf>) {}
     /// The shelf takes more files while it is open.
     fn shelf(&mut self) -> Option<&mut crate::shelf::Shelf> {
+        None
+    }
+    fn news(&mut self) -> Option<&mut crate::news::News> {
         None
     }
 }

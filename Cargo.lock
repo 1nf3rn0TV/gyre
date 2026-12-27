@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "gyre-engines",
@@ -1048,6 +1048,7 @@ dependencies = [
  "gyre-tools",
  "gyre-wheel",
  "image",
+ "pulldown-cmark",
  "serde_json",
  "toml",
  "windows",
@@ -1061,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-engines"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "gyre-formats",
@@ -1071,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-formats"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1080,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-skin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "naga",
  "thiserror 2.0.24",
@@ -1089,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-tools"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -1143,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gyre-skin",
  "serde_json",
@@ -1151,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-wheel"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "half"

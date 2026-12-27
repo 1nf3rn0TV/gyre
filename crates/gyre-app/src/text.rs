@@ -108,6 +108,43 @@ impl Text {
     }
 }
 
+/// A link in a text: where it goes, and the places it stands, as x, y, width and height.
+pub type Link = (String, Vec<[f32; 4]>);
+
+impl Text {
+    /// Wrapped text with bold words, code and links in it.
+    pub fn rich(&self, spans: &[crate::notes::Span], font: &str, size: f32, weight: f32, width: f32) -> Result<(Line, Vec<Link>)> {
+        let whole: String = spans.iter().map(|s| s.text.as_str()).collect();
+        let line = self.line(&whole, font, size, weight, width, true)?;
+        let mut links: Vec<Link> = vec![];
+        let mut at = 0;
+        for s in spans {
+            let r = DWRITE_TEXT_RANGE { startPosition: at, length: s.text.encode_utf16().count() as u32 };
+            at += r.length;
+            unsafe {
+                if s.bold { line.layout.SetFontWeight(DWRITE_FONT_WEIGHT(650), r)?; }
+                if s.slant { line.layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r)?; }
+                if s.code { line.layout.SetFontFamilyName(&self.family("Cascadia Mono, Consolas"), r)?; }
+                if let Some(to) = &s.link {
+                    line.layout.SetUnderline(true, r)?;
+                    links.push((to.clone(), vec![[r.startPosition as f32, r.length as f32, 0.0, 0.0]]));
+                }
+            }
+        }
+        // places are only known once every word has its shape
+        for (_, rects) in &mut links {
+            let (from, n) = (rects[0][0] as u32, rects[0][1] as u32);
+            let mut found = [DWRITE_HIT_TEST_METRICS::default(); 12];
+            let mut count = 0;
+            unsafe { line.layout.HitTestTextRange(from, n, 0.0, 0.0, Some(&mut found), &mut count)? };
+            *rects = found[..count as usize].iter().map(|m| [m.left, m.top, m.width, m.height]).collect();
+        }
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe { line.layout.GetMetrics(&mut m)? };
+        Ok((Line { w: m.width, h: m.height, ..line }, links))
+    }
+}
+
 impl Line {
     /// Wrapped text, each row centred.
     pub fn centred(self) -> Line {

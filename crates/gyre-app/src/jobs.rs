@@ -103,6 +103,7 @@ pub fn quick(title: &str, says: &str, files: Vec<PathBuf>, f: impl FnOnce(&Job) 
 
 fn begin(job: Job, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
     let job = Arc::new(job);
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&job));
     let mine = job.clone();
     std::thread::spawn(move || {
         let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mine))).unwrap_or_else(|_| Err(anyhow!("Something went wrong inside Gyre")));
@@ -263,6 +264,15 @@ impl Place {
 }
 
 // ---------- one after the other ----------
+
+/// Work that has not ended, whatever shows it.
+static OPEN: Mutex<Vec<std::sync::Weak<Job>>> = Mutex::new(Vec::new());
+
+pub fn busy() -> bool {
+    let mut v = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|j| j.upgrade().is_some_and(|j| j.look(|s| s.end.is_none())));
+    !v.is_empty()
+}
 
 static BUSY: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 

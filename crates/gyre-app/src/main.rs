@@ -36,6 +36,11 @@ mod timeline;
 mod ui;
 mod watch;
 mod words;
+mod leave;
+mod news;
+mod notes;
+mod setup;
+mod update;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,9 +51,20 @@ fn main() {
         }
         return;
     }
+    if args.first().is_some_and(|a| a == "--version") {
+        println!("Gyre {}", update::HERE);
+        return;
+    }
     options::start();
     gyre_tools::helper::set_dir(store::modules_dir());
     let r = match args.first().map(String::as_str) {
+        // the setup is this same program under another name
+        None if setup::is_setup() => app::run_alone(app::Alone::Setup),
+        Some(a) if setup::is_setup() && a.starts_with('/') => setup::quiet(&args),
+        Some("--uninstall") if args.iter().any(|a| a == "/S") => setup::leave(true),
+        Some("--uninstall") => app::run_alone(app::Alone::Leave),
+        Some("--installed") => app::run_new(args.get(1).map_or("", String::as_str)),
+        Some("--after-msi") => update::after_msi(&args[1..]),
         Some("--compile-skin") => {
             compile::serve();
             Ok(())

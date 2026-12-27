@@ -7,6 +7,7 @@ const KEYS: &[(&str, &str)] = &[("shift", "Shift"), ("ctrl", "Ctrl"), ("alt", "A
 pub static GENERAL: &[Opt] = &[
     pick("app.language", "Language", "", "auto", &[("auto", "Like Windows"), ("en", "English"), ("fr", "Français")]),
     pick("app.updates", "Updates", "Gyre asks GitHub for the newest version. Nothing about you is sent", "auto", &[("auto", "Automatic"), ("ask", "Tell me first"), ("off", "Off")]),
+    switch("app.news", "Messages from the maker", "A small card now and then, with news about Gyre", "yes"),
     switch("app.sounds", "Sounds", "A soft tick on every slice, and a tone when work is done", "no"),
 ];
 pub static OPENING: &[Opt] = &[

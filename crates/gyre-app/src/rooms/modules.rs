@@ -5,7 +5,7 @@ use crate::app::{send, Event};
 use crate::jobs::{self, Job};
 use crate::text::FALLBACK;
 use crate::ui::*;
-use crate::{shell, store};
+use crate::shell;
 use gyre_tools::frames;
 use gyre_tools::helper::{self, Helper, Model};
 use gyre_tools::prefs;
@@ -77,7 +77,7 @@ impl Modules {
 
     pub fn paint(&mut self, s: &mut Sheet, a: Area) {
         self.look();
-        let (ink, paper) = (s.ink, s.paper);
+        let ink = s.ink;
         // ----- the list -----
         let view = area(a.x - 10.0, a.y, LIST + 10.0, a.h);
         let off = s.ui.scroll(s.p, view, &mut self.list);

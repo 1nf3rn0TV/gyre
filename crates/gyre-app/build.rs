@@ -15,6 +15,12 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("baked.bin");
     std::fs::write(out, std::fs::read("baked.bin").unwrap_or_default()).unwrap();
 
+    // what is new in this version, for the window that says so
+    let notes = format!("../../.github/releases/v{}.md", env!("CARGO_PKG_VERSION"));
+    println!("cargo:rerun-if-changed={notes}");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("notes.md");
+    std::fs::write(out, std::fs::read(&notes).unwrap_or_default()).unwrap();
+
     println!("cargo:rerun-if-changed=../../assets/gyre.ico");
     println!("cargo:rerun-if-changed=gyre.manifest");
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
