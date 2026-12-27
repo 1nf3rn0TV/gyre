@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- For every person on a PC, in Program Files. Made with WiX 3.14, see release.yml:
+
+     msiexec /i Gyre-x64.msi                                   with a small window
+     msiexec /i Gyre-x64.msi /qn INSTALLFOLDER=D:\Tools\Gyre   without one, somewhere else
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*" Name="Gyre" Language="1033" Version="$(var.Version)" Manufacturer="Yume" UpgradeCode="6B3F9A52-1C0E-4D7B-9A7E-52F1D0C4E8A3">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="Drag a file and press Shift" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer Gyre is already on this PC." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="gyre.ico" SourceFile="$(var.Assets)\gyre.ico" />
+    <Property Id="ARPPRODUCTICON" Value="gyre.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://1nf3rn0tv.github.io/gyre/" />
+    <Property Id="ARPHELPLINK" Value="https://1nf3rn0tv.github.io/gyre/docs/" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- the next version goes where this one is -->
+    <Property Id="BEFORE"><RegistrySearch Id="Before" Root="HKLM" Key="Software\Gyre" Name="Folder" Type="raw" Win64="yes" /></Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[BEFORE]" After="AppSearch" Sequence="both">BEFORE AND NOT INSTALLFOLDER</SetProperty>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder"><Directory Id="INSTALLFOLDER" Name="Gyre" /></Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="Gyre" Level="1">
+      <Component Directory="INSTALLFOLDER" Win64="yes" Guid="7E0C7C1B-6F43-4B0D-8F0E-3B1E0B6B7A11">
+        <File Id="GyreExe" Name="gyre.exe" Source="$(var.Files)\gyre.exe" KeyPath="yes" />
+        <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Gyre" Description="Drag a file and press Shift" WorkingDirectory="INSTALLFOLDER" Icon="gyre.ico" Advertise="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Gyre" Name="Folder" Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+      <Component Directory="INSTALLFOLDER" Win64="yes" Guid="B7A3C6C7-5C58-4D3B-9E52-0C8F6D2A9F42"><File Name="LICENSE" Source="$(var.Files)\LICENSE" KeyPath="yes" /></Component>
+      <Component Directory="INSTALLFOLDER" Win64="yes" Guid="0F2D9B6E-8E1A-4C55-A0B4-6D4C3E7F1B93"><File Name="LICENCES.txt" Source="$(var.Files)\LICENCES.txt" KeyPath="yes" /></Component>
+    </Feature>
+
+    <util:CloseApplication Id="Running" Target="gyre.exe" CloseMessage="yes" RebootPrompt="no" Timeout="6" />
+
+    <!-- Gyre takes its own entry out of the right click menu and out of the start of Windows -->
+    <CustomAction Id="Tidy" FileKey="GyreExe" ExeCommand="--remove" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="Begin" FileKey="GyreExe" ExeCommand="" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Tidy" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <!-- an update starts Gyre again by itself -->
+      <Custom Action="Begin" After="InstallFinalize">NOT Installed AND NOT WIX_UPGRADE_DETECTED AND UILevel &gt; 2</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

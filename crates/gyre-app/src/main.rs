@@ -87,6 +87,11 @@ fn main() {
     };
     if let Err(e) = r {
         eprintln!("{e:#}");
+        // a person started this, and there is no other window that could say it
+        let alone = matches!(args.first().map(String::as_str), None | Some("--uninstall" | "--after-msi" | "--open" | "--again"));
+        if alone && !cfg!(debug_assertions) && !args.iter().any(|a| a == "/S") {
+            shell::say(&jobs::plain(&e));
+        }
         std::process::exit(1);
     }
 }

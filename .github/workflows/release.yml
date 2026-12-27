@@ -1,40 +1,61 @@
-# A tag such as v0.1.0 is tested, built, signed once signing is set up, and put in a draft release.
-# Nothing is public until a person has looked at the draft and published it.
+# A push to main with a new version in Cargo.toml, and what is new in .github/releases/v<version>.md, becomes a
+# release: tested, built for both kinds of PC, installed and removed once on each, signed when signing is set up,
+# and put out. Every Gyre then updates itself. `python tools/release.py new 0.3.0 "Title"` prepares both files.
+#
+# A branch that starts with try/ goes through all of it, but nothing is put out.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main, "try/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  test:
-    uses: ./.github/workflows/test.yml
+concurrency:
+  group: release-${{ github.ref }}
 
-  build:
-    needs: test
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.plan.outputs.version }}
+      title: ${{ steps.plan.outputs.title }}
+      build: ${{ steps.plan.outputs.new == 'true' || github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+      publish: ${{ steps.plan.outputs.new == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The tag matches the version and has notes
+      - id: plan
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $version, the tag says $GITHUB_REF_NAME"; exit 1; }
-          # SignPath Foundation wants its policy named on every download page
-          grep -q "Code signing policy" ".github/releases/$GITHUB_REF_NAME.md"
+          python3 tools/release.py plan | tee -a "$GITHUB_OUTPUT"
+          # words that were never written stop it here, not after an hour
+          if grep -q '^new=true' "$GITHUB_OUTPUT"; then python3 tools/release.py text >> "$GITHUB_STEP_SUMMARY"; fi
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/test.yml
+
+  x64:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # no cache here: a release is built from the source alone
       - name: Build, prepare the skins, build again with them inside
         run: |
+          rustup update stable --no-self-update && rustup default stable
           cargo build --release --locked -p gyre-app
           target/release/gyre.exe --bake crates/gyre-app/baked.bin
           test -s crates/gyre-app/baked.bin
@@ -44,57 +65,169 @@ jobs:
           cmp target/again.bin crates/gyre-app/baked.bin
       - name: Collect the files
         run: |
-          mkdir dist
-          cp target/release/gyre.exe LICENSE dist/
-          python tools/licences.py dist/LICENCES.txt
+          mkdir -p out/x64
+          cp target/release/gyre.exe out/x64/
+          cp crates/gyre-app/baked.bin out/
+          python tools/licences.py out/LICENCES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: x64
+          path: out
+          if-no-files-found: error
+
+  arm64:
+    needs: x64
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: x64
+          path: x64
+      - name: Build with the same skins inside
+        run: |
+          cp x64/baked.bin crates/gyre-app/baked.bin
+          rustup update stable --no-self-update && rustup default stable
+          rustc -vV | grep 'host: aarch64-pc-windows-msvc'
+          cargo build --release --locked -p gyre-app
+          mkdir -p out/arm64 && cp target/release/gyre.exe out/arm64/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64
+          path: out
+          if-no-files-found: error
+
+  msi:
+    needs: [plan, x64, arm64]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+          merge-multiple: true
+      - name: Make the MSIs
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir out
+          for a in x64 arm64; do
+            mkdir -p "out/$a" "files/$a"
+            cp "built/$a/gyre.exe" "out/$a/"
+            cp "built/$a/gyre.exe" LICENSE built/LICENCES.txt "files/$a/"
+            "$WIX/bin/candle" -nologo -arch $a "-dVersion=$VERSION" "-dFiles=files/$a" -dAssets=assets -ext WixUtilExtension -out "files/$a.wixobj" tools/installer/gyre.wxs
+            "$WIX/bin/light" -nologo -spdb -ext WixUtilExtension -out "out/Gyre-$a.msi" "files/$a.wixobj"
+          done
+          cp LICENSE built/LICENCES.txt out/
+          ls -lR out
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gyre
-          path: dist
+          path: out
           if-no-files-found: error
 
+  install:
+    name: Install and remove on ${{ matrix.cpu }}
+    needs: [plan, msi]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cpu: x64, on: windows-latest }
+          - { cpu: arm64, on: windows-11-arm }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gyre
+          path: gyre
+      - shell: pwsh
+        run: tools/installer/try.ps1 -Folder gyre -Cpu ${{ matrix.cpu }} -Version ${{ needs.plan.outputs.version }}
+
   release:
-    needs: build
+    needs: [plan, test, msi, install]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 355
     permissions:
       contents: write
       id-token: write
       attestations: write
       actions: read
+    env:
+      SIGNED: ${{ vars.SIGNPATH_ORGANIZATION != '' && '--signed' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-tags: true
+          fetch-depth: 0
       - name: Take the built files
-        if: vars.SIGNPATH_ORGANIZATION == ''
+        if: vars.SIGNPATH_ORGANIZATION == '' || needs.plan.outputs.publish != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gyre
-          path: dist
+          path: built
+      # a person has to approve this at SignPath, and has almost six hours for it
       - name: Have the built files signed
-        if: vars.SIGNPATH_ORGANIZATION != ''
+        if: vars.SIGNPATH_ORGANIZATION != '' && needs.plan.outputs.publish == 'true'
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION }}
           project-slug: gyre
           signing-policy-slug: release-signing
-          github-artifact-id: ${{ needs.build.outputs.artifact }}
-          output-artifact-directory: dist
+          github-artifact-id: ${{ needs.msi.outputs.artifact }}
+          output-artifact-directory: built
+          wait-for-completion-timeout-in-seconds: 20000
       - name: Pack
         run: |
-          test -s dist/gyre.exe && test -s dist/LICENSE && test -s dist/LICENCES.txt
-          (cd dist && zip -X -9 ../gyre-windows-x64.zip gyre.exe LICENSE LICENCES.txt)
-          sha256sum gyre-windows-x64.zip > SHA256SUMS
-          cat SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+          mkdir dist
+          for a in x64 arm64; do
+            test -s "built/$a/gyre.exe" && test -s "built/Gyre-$a.msi"
+            cp "built/$a/gyre.exe" "dist/Gyre-Setup-$a.exe"
+            cp "built/Gyre-$a.msi" dist/
+            (cd "built/$a" && cp ../LICENSE ../LICENCES.txt . && zip -X -9 "../../dist/gyre-windows-$a.zip" gyre.exe LICENSE LICENCES.txt)
+          done
+          cp built/LICENCES.txt dist/
+          python3 tools/release.py feed dist
+          python3 tools/release.py text $SIGNED > notes.md
+          (cd dist/winget && zip -X -9 ../../winget.zip *.yaml)
+          rm -r dist/winget
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          subject-path: gyre-windows-x64.zip
-      - name: Make the draft
+          name: release
+          path: |
+            dist
+            notes.md
+            winget.zip
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          subject-path: dist/*
+      # GitHub shows it to nobody until every file is there
+      - name: Put it out
+        if: needs.plan.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" gyre-windows-x64.zip SHA256SUMS dist/LICENCES.txt \
-            --draft --verify-tag --title "Gyre ${GITHUB_REF_NAME#v}" --notes-file ".github/releases/$GITHUB_REF_NAME.md"
+          VERSION: ${{ needs.plan.outputs.version }}
+          TITLE: ${{ needs.plan.outputs.title }}
+        run: gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md --latest

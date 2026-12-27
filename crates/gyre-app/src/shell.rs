@@ -281,6 +281,11 @@ pub fn set_at_start_of(e: &str, on: bool) -> Result<()> {
 }
 
 /// Takes everything Gyre added to Windows out again. Settings and skins stay until their folder is deleted.
+/// The plain window of Windows, for when Gyre cannot open one of its own.
+pub fn say(text: &str) {
+    unsafe { MessageBoxW(None, Wide::new(&*crate::words::tr(text)).ptr(), w!("Gyre"), MB_OK | MB_ICONINFORMATION) };
+}
+
 pub fn remove() -> Result<()> {
     set_menu(false)?;
     set_at_start(false)

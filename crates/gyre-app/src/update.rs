@@ -73,8 +73,9 @@ pub fn start() {
             }
             for _ in 0..60 {
                 std::thread::sleep(Duration::from_secs(if quick { 5 } else { 60 }));
-                // the new one takes over when nobody is looking
-                if matches!(state(), State::Ready(..)) && prefs::get("app.updates") == "auto" && (quick || desk::away() > Duration::from_secs(240)) {
+                // the new one takes over when nobody is looking. Windows Installer would ask for admin rights, so
+                // that one waits for a click
+                if matches!(state(), State::Ready(..)) && !from_msi() && prefs::get("app.updates") == "auto" && (quick || desk::away() > Duration::from_secs(240)) {
                     hand(Event::Restart(true));
                 }
             }
