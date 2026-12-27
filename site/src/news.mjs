@@ -38,10 +38,27 @@ export function notes() {
 export const messages = (all) => all.filter((n) => !n.release).map((n) => ({ id: n.id, date: n.date, text: n.raw }));
 
 const picture = (p) => (p.startsWith('https://') ? p : `{root}news/${p}`);
+/** Width and height of a picture in `news/`, so the page keeps its place while it loads. */
+function sized(p) {
+  const file = `${NEWS}/${p}`;
+  if (p.startsWith('https://') || !existsSync(file)) return '';
+  const b = readFileSync(file), at = b.indexOf('VP8');
+  let size = null;
+  if (b.toString('latin1', 1, 4) === 'PNG') size = [b.readUInt32BE(16), b.readUInt32BE(20)];
+  else if (b.toString('latin1', 0, 3) === 'GIF') size = [b.readUInt16LE(6), b.readUInt16LE(8)];
+  else if (at === 12 && b[15] === 0x58) size = [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  else if (at === 12 && b[15] === 0x4c) { const n = b.readUInt32LE(21); size = [1 + (n & 0x3fff), 1 + ((n >> 14) & 0x3fff)]; }
+  else if (at === 12) size = [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  else if (b[0] === 0xff && b[1] === 0xd8) {
+    // a JPG names its size in the first "start of frame" part
+    for (let i = 2; i < b.length - 9; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[i + 1])) { size = [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; break; }
+  }
+  return size ? ` width="${size[0]}" height="${size[1]}"` : '';
+}
 const md = new Marked({
   renderer: {
     heading({ tokens }) { return `<h3>${this.parser.parseInline(tokens)}</h3>\n`; },
-    image({ href, text }) { return `<img src="${safe(picture(href))}" alt="${safe(text)}" loading="lazy">`; },
+    image({ href, text }) { return `<img src="${safe(picture(href))}" alt="${safe(text)}"${sized(href)} loading="lazy">`; },
     link({ href, tokens }) { return `<a href="${safe(href)}">${this.parser.parseInline(tokens)}</a>`; },
   },
 });
@@ -54,11 +71,11 @@ export const newsPage = (all, falls) => ({
   body: `
 <section class="page-head wrap"><h1 class="falls">${falls('What\'s new')}</h1><p class="lead rise" style="--d:.35s">Gyre updates itself and shows you the same words.</p></section>
 <section class="news wrap">
-${all.map((n) => {
+${all.map((n, i) => {
     const [label, to] = (n.button ?? '').split('|').map((s) => s.trim());
     return `<article class="new rise" id="${n.release ? `v${n.id}` : n.id}">
 <div class="new-when"><time datetime="${n.date}">${day(n.date)}</time>${n.release ? `<a href="${REPO}/releases/tag/v${n.id}">Gyre ${n.id}</a>` : '<span>A message</span>'}</div>
-<div class="new-what"><h2>${safe(n.title)}</h2>${n.picture ? `<img class="new-picture" src="${safe(picture(n.picture))}" alt="" loading="lazy">` : ''}<div class="text">${md.parse(n.text)}</div>${label && /^https:\/\//.test(to ?? '') ? `<p class="keys-row"><a class="push" href="${safe(to)}">${safe(label)}</a></p>` : ''}</div>
+<div class="new-what"><h2>${safe(n.title)}</h2>${n.picture ? `<img class="new-picture" src="${safe(picture(n.picture))}" alt=""${sized(n.picture)}${i ? ' loading="lazy"' : ''}>` : ''}<div class="text">${md.parse(n.text)}</div>${label && /^https:\/\//.test(to ?? '') ? `<p class="keys-row"><a class="push" href="${safe(to)}">${safe(label)}</a></p>` : ''}</div>
 </article>`;
   }).join('\n')}
 </section>`,

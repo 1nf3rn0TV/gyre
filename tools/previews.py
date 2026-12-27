@@ -199,6 +199,7 @@ def wheel(paper):
             show = ease((t - a + 0.5) / 0.3) * (1 - ease((t - b - 0.25) / 0.35))
             if show > 0: kx = down if a <= t < b else up; im.alpha_composite(faded(kx, show), (int(cx - kx.width / 2), 632))
     export(record("--film", (W, H), s, frames, paint, "wheel"), webp(f"{ROOT}/docs/images/gyre.webp", (1000, 562)), mp4(f"{ROOT}/site/media/gyre.mp4", W))
+    still(f"{ROOT}/site/media/gyre.mp4", 5.8, f"{ROOT}/site/media/gyre.webp", W)
 
 
 def skins(paper):
@@ -237,6 +238,7 @@ def studio(paper):
     def paint(t, im): x, y = path(pts, t); im.alpha_composite(arr, (int(x - 3), int(y - 2)))
     m = record("--film-studio", size, s, frames, paint, "studio", real=True)
     export(m, webp(f"{ROOT}/docs/images/studio.webp", (760, 472), 54, 25), mp4(f"{ROOT}/site/media/studio.mp4", 1224, 21))
+    still(f"{ROOT}/site/media/studio.mp4", 0.8, f"{ROOT}/site/media/studio.webp", 1280)
 
 
 def smooth(paper):
