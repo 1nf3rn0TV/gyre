@@ -332,6 +332,12 @@ impl Overlay {
         self.slices = menu::wheel(Page::ALL[page], &self.files);
         // every device has its place in the ring
         for s in self.slices.iter_mut().filter(|s| s.recipe == "send") { s.subs = crate::devices::ring(); }
+        // and so has every cloud folder of this PC
+        for s in self.slices.iter_mut().filter(|s| matches!(s.recipe.as_str(), "copy-to" | "move-to")) {
+            let verb = s.recipe.clone();
+            s.subs.extend(crate::clouds::all().iter().map(|c| Slice { label: c.name.clone(), says: format!("to {}", c.name), recipe: format!("{verb} {}", c.id), subs: vec![] }));
+            s.subs.truncate(gyre_wheel::MAX_SLICES);
+        }
         self.labels = self.slices.iter().map(|s| tr(&s.label).into_owned()).collect();
         self.wheel.switch(self.slices.len());
         self.wheel.offer(self.slices.iter().map(|s| s.subs.len()));

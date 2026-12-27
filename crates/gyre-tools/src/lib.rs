@@ -11,6 +11,7 @@ pub mod frames;
 pub mod helper;
 pub mod kind;
 pub mod layout;
+pub mod lend;
 pub mod link;
 pub mod load;
 pub mod mail;

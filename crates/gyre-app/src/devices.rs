@@ -5,7 +5,7 @@ use crate::text::FALLBACK;
 use crate::ui::*;
 use crate::{app, desk, shell, store};
 use anyhow::{bail, Result};
-pub use gyre_devices::{Device, Devices, Is, Parcel, Reach, Way};
+pub use gyre_devices::{free, harmless, Device, Devices, Is, Parcel, Reach, Way};
 use gyre_devices::{News, Set};
 use gyre_tools::menu::Slice;
 use gyre_tools::prefs;

@@ -102,6 +102,11 @@ pub static LOADS: &[Opt] = &[
 ];
 /// What the page for downloads remembers.
 static LOADED: &[Opt] = &[pick("load.kind", "", "", "film", &[]), pick("load.most", "", "", "0", &[]), pick("load.film", "", "", "mp4", &[]), pick("load.song", "", "", "mp3", &[]), pick("load.bits", "", "", "best", &[])];
+/// What the window for the phone remembers.
+static LENT: &[Opt] = &[
+    pick("lend.way", "", "", "wifi", &[("wifi", ""), ("pc", ""), ("host", ""), ("cloud", "")]), pick("lend.host", "", "", "auto", &[("auto", "")]), pick("lend.keep", "", "", "1440", &[]),
+    Opt { key: "lend.cloud", name: "", says: "", how: How::Text(""), usual: "" }, pick("lend.days", "", "", "7", &[]),
+];
 /// How this PC talks to the other devices of a person.
 pub static DEVICES: &[Opt] = &[
     pick("dev.reach", "Find my devices", "Near means only in the same network, and nothing goes to any server", "far", &[("far", "Everywhere"), ("near", "Near"), ("off", "Off")]),
@@ -119,7 +124,7 @@ pub static PICTURES: &[Opt] = &[
 ];
 
 /// Every group, with its title.
-pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED)];
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED), ("", LENT)];
 
 type Group = (&'static str, &'static [Opt]);
 static MORE: OnceLock<&'static [Group]> = OnceLock::new();

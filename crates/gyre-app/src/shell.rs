@@ -418,6 +418,7 @@ pub enum Pick {
     Float,
     Load,
     Send,
+    Phone,
     Codes,
     Undo,
     Quit,
@@ -451,6 +452,7 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
         let _ = add(9, "New sticky note", false);
         let _ = add(12, "Download what I copied", false);
         let _ = add(13, "Send what I copied", false);
+        let _ = add(14, "Connect a phone", false);
         let _ = add(11, "Float what I copied", false);
         let _ = add(10, "Read a QR code on the screen", false);
         let _ = line();
@@ -481,6 +483,7 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
             11 => Some(Pick::Float),
             12 => Some(Pick::Load),
             13 => Some(Pick::Send),
+            14 => Some(Pick::Phone),
             6 => Some(Pick::Quit),
             _ => None,
         }

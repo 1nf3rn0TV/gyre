@@ -176,7 +176,7 @@ pub fn import(from: &Path) -> Result<usize> {
     if let Some(w) = t.get_mut("watch").and_then(Value::as_array_mut) {
         w.retain(|v| !runs(v));
     }
-    let names: Vec<String> = z.file_names().map(String::from).collect();
+    let names: Vec<String> = z.file_names().flatten().map(|n| n.into_owned()).collect();
     let mut n = 0;
     for id in names.iter().filter_map(|n| n.strip_prefix("skins/")?.strip_suffix("/skin.toml")).filter(|i| gyre_skin::slug(i) == **i) {
         let mut read = |f: &str| -> Result<String> {

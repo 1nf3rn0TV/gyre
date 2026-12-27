@@ -35,7 +35,7 @@ pub fn known(name: &str) -> Option<PathBuf> {
         "downloads" => &FOLDERID_Downloads,
         "documents" => &FOLDERID_Documents,
         "pictures" => &FOLDERID_Pictures,
-        _ => return None,
+        cloud => return crate::clouds::find(cloud),
     };
     unsafe { taken(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?) }
 }

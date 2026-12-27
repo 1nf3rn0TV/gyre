@@ -288,7 +288,7 @@ fn hide(p: &Path) {
 fn hide(_: &Path) {}
 
 /// A name in this folder that is not taken.
-fn free(dir: &Path, name: &str) -> PathBuf {
+pub fn free(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     if !p.exists() { return p; }
     let (a, b) = match name.rsplit_once('.').filter(|p| !p.0.is_empty()) { Some((a, b)) => (a, format!(".{b}")), None => (name, String::new()) };

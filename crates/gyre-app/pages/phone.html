@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="{lang}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0809">
+<title>Gyre</title>
+<link rel="icon" href="{home}/icon">
+<link rel="apple-touch-icon" href="{home}/icon">
+<style nonce="{nonce}">
+:root{color-scheme:dark;--ink:#f7eef0;--soft:#cdbec1;--field:#1c1415;--red:#f2323a;--ease:cubic-bezier(.22,.8,.2,1)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:680px;padding:28px 18px calc(48px + env(safe-area-inset-bottom));background:#0c0809;color:var(--ink);font:17px/1.45 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+section:not([hidden])+section:not([hidden]){margin-top:46px}
+p{margin:0;overflow-wrap:anywhere}
+.soft{color:var(--soft);font-size:15px}
+.key{display:block;width:100%;text-align:center;padding:16px;border:0;border-radius:99px;background:var(--ink);color:#0c0809;font:650 17px/1.2 system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:transform .35s var(--ease),opacity .35s var(--ease)}
+.key:active{transform:scale(.97)}
+.key.quiet{background:var(--field);color:var(--ink)}
+.key[disabled]{opacity:.45}
+.key.said{opacity:1}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=file]:focus-visible+.key,.key:focus-visible,textarea:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+textarea{display:block;width:100%;min-height:92px;margin:22px 0 10px;padding:14px 16px;border:1px solid #4b3b3f;border-radius:18px;background:var(--field);color:var(--ink);font:inherit;resize:vertical}
+textarea::placeholder{color:#a99a9d;opacity:1}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:26px}
+li{display:grid;gap:12px;animation:in .6s var(--ease) both}
+li img,li video{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:16px;background:var(--field)}
+li audio{width:100%}
+.gap{height:20px}
+#gone{margin-top:28px}
+#sent{display:grid;gap:16px;margin-top:20px}
+.one{animation:in .5s var(--ease) both}
+.one div{display:flex;justify-content:space-between;gap:14px;font-size:15px}
+.one div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.one div span:last-child{flex:none;color:var(--soft)}
+.bar{height:4px;margin-top:8px;border-radius:4px;background:var(--field);overflow:hidden}
+.bar i{display:block;width:100%;height:100%;border-radius:4px;background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+[hidden]{display:none!important}
+@keyframes in{from{opacity:0;transform:translateY(14px)}}
+</style>
+<main>
+<section id="take" hidden>
+<h1 id="head"></h1>
+<p class="soft" id="hint"></p>
+<p class="gap"></p>
+<input type="file" id="pick" multiple>
+<label class="key" for="pick" id="choose"></label>
+<div id="sent" aria-live="polite"></div>
+<textarea id="words" maxlength="200000"></textarea>
+<button class="key quiet" id="say" disabled></button>
+</section>
+<section id="have" hidden>
+<h1 id="from"></h1>
+<p class="gap"></p>
+<p class="soft" id="wait" hidden></p>
+<ul id="list"></ul>
+<p class="gap"></p>
+<a class="key quiet" id="all" hidden></a>
+</section>
+<p class="soft" id="gone" hidden></p>
+</main>
+<script nonce="{nonce}">
+const T = {words}, home = location.pathname.replace(/\/+$/, ''), $ = i => document.getElementById(i);
+const make = (tag, set, ...kids) => { const e = Object.assign(document.createElement(tag), set); e.append(...kids); return e; };
+const much = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1000 && i < 4) { n /= 1024; i++; } return (i && n < 100 ? n.toFixed(1) : Math.round(n)) + ' ' + u[i]; };
+const rest = ms => new Promise(r => setTimeout(r, ms));
+document.title = 'Gyre';
+$('head').textContent = T.head; $('hint').textContent = T.hint; $('choose').textContent = T.choose; $('words').placeholder = T.words; $('words').setAttribute('aria-label', T.words);
+$('say').textContent = T.say; $('from').textContent = T.from; $('wait').textContent = T.wait; $('all').textContent = T.all; $('gone').textContent = T.gone;
+
+// what the PC offers. It can get longer while this page is open
+let shown = 0, first = true;
+async function look() {
+  try {
+    const l = await (await fetch(home + '/list', { cache: 'no-store' })).json();
+    $('gone').hidden = true;
+    // whoever came for files finds them on top
+    if (first && l.files.length) $('take').before($('have'));
+    first = false;
+    $('take').hidden = !l.takes;
+    $('have').hidden = !l.files.length && l.ready;
+    $('wait').hidden = l.ready;
+    $('all').hidden = l.files.length < 2;
+    $('all').href = home + '/all';
+    for (; shown < l.files.length; shown++) {
+      const f = l.files[shown], src = home + '/' + shown, row = make('li', {});
+      if (f.kind == 'image') row.append(make('a', { href: src }, make('img', { src: src + '/small', alt: '', loading: 'lazy' })));
+      if (f.kind == 'video') row.append(make('video', { src, controls: true, playsInline: true, preload: 'metadata', poster: src + '/small' }));
+      if (f.kind == 'audio') row.append(make('audio', { src, controls: true }));
+      row.append(make('p', {}, f.name, make('span', { className: 'soft', textContent: '  ' + much(f.size) })), make('a', { className: 'key', href: src + '/save', textContent: T.save }));
+      $('list').append(row);
+    }
+  } catch { $('gone').hidden = false; }
+}
+(async () => { for (;;) { if (!document.hidden) await look(); await rest(2500); } })();
+
+// a piece at a time, so a lost connection costs a moment and not the whole film
+const PIECE = 8 << 20;
+function post(path, body, on) {
+  return new Promise((yes, no) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', home + path);
+    x.timeout = 120000;
+    x.upload.onprogress = e => on && on(e.loaded);
+    x.onload = () => { let a = {}; try { a = JSON.parse(x.responseText); } catch {} yes([x.status, a]); };
+    x.onerror = x.ontimeout = () => no(new Error());
+    x.send(body);
+  });
+}
+async function send(files) {
+  const rows = files.map(f => {
+    const at = make('span', { textContent: much(f.size) }), bar = make('i', {});
+    $('sent').append(make('div', { className: 'one' }, make('div', {}, make('span', { textContent: f.name }), at), make('div', { className: 'bar' }, bar)));
+    const to = v => bar.style.transform = 'scaleX(' + v + ')';
+    return { f, at, to };
+  });
+  const stop = t => rows.forEach(r => { if (!r.done) r.at.textContent = t; });
+  let id;
+  for (let i = 0; ; i++) {
+    try {
+      const [s, a] = await post('/plan', JSON.stringify(files.map(f => [f.name, f.size, f.lastModified || 0])));
+      if (s != 200) return stop(a.why || T.no);
+      id = a.id;
+      break;
+    } catch { if (i > 5) return stop(T.lost); await rest(1500); }
+  }
+  let lock;
+  try { lock = await navigator.wakeLock.request('screen'); } catch {}
+  for (const [i, r] of rows.entries()) {
+    let at = 0, bad = 0;
+    while (at < r.f.size || !r.done) {
+      try {
+        const from = at, [s, a] = await post('/in/' + id + '/' + i + '/' + at, r.f.slice(at, at + PIECE), n => { const v = Math.min(1, (from + n) / (r.f.size || 1)); r.to(v); r.at.textContent = Math.floor(v * 100) + '%'; });
+        if (s == 200 || s == 409) { at = a.at; if (s == 200 && a.done) r.done = true; bad = s == 200 ? 0 : bad + 1; if (bad > 20) return stop(T.no); continue; }
+        return stop(a.why || T.no);
+      } catch { if (++bad > 40) return stop(T.lost); r.at.textContent = T.lost; await rest(1500); }
+    }
+    r.to(1);
+    r.at.textContent = T.sent;
+  }
+  if (lock) lock.release();
+}
+let line = Promise.resolve();
+$('pick').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) line = line.then(() => send(f)); };
+$('words').oninput = () => { $('say').classList.remove('said'); $('say').disabled = !$('words').value.trim(); $('say').textContent = T.say; };
+$('say').onclick = async () => {
+  try { const [s] = await post('/text', $('words').value); if (s != 200) throw 0; $('words').value = ''; $('say').textContent = T.said; $('say').disabled = true; $('say').classList.add('said'); } catch { $('say').textContent = T.lost; }
+};
+</script>
+</html>

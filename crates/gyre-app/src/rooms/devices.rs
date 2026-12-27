@@ -202,6 +202,9 @@ impl Devices {
         let sw = s.wide("Settings");
         let mut sx = right - sw - if alone { 0.0 } else { bw + 8.0 };
         if s.button(360_008, area(sx, a.y + 4.0, sw, 40.0), "Settings", 0.0) { app::send(app::Event::Room(crate::studio::Room::Settings("Devices"))); }
+        let pw = s.wide("Phone");
+        sx -= pw + 8.0;
+        if s.button(360_014, area(sx, a.y + 4.0, pw, 40.0), "Phone", 0.0) { app::send(app::Event::Go("phone".into())); }
         if account.is_some() && !alone {
             let aw = s.wide("Account");
             sx -= aw + 8.0;

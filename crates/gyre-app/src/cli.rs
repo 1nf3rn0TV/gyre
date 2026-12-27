@@ -32,6 +32,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre play <link or file>               a film in a window on top of everything
   gyre devices                           the devices linked with this PC
   gyre send <device> <files or words>    straight to that device
+  gyre phone [files]                     a code for the camera of your phone
   gyre --version
 
 Files can be written as *.png, and a folder stands for the files in it.
@@ -55,7 +56,7 @@ How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "phone" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -401,6 +402,11 @@ pub fn main(args: &[String]) -> i32 {
                     let f = files(&w.files, false, true)?;
                     std::process::Command::new(exe).arg("--do").arg(format!("send {id}")).args(f).spawn()?;
                 }
+                Ok(true)
+            }
+            "phone" => {
+                let exe = std::env::current_exe()?;
+                if w.files.is_empty() { std::process::Command::new(exe).arg("--go").arg("phone").spawn()?; } else { std::process::Command::new(exe).arg("--do").arg("phone").args(files(&w.files, false, true)?).spawn()?; }
                 Ok(true)
             }
             "--version" | "version" => { line(&format!("Gyre {}", crate::update::HERE)); Ok(true) }

@@ -55,7 +55,42 @@ pub fn post(url: &str, headers: &[(&str, String)], body: &str) -> Result<(u32, S
     Ok((status, text))
 }
 
+/// Send a file the way a form in a browser does, with a few words before it. Reads the short answer.
+pub fn upload(url: &str, field: &str, file: &Path, more: &[(&str, String)], cx: crate::Cx) -> Result<(u32, String)> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy().replace(['"', '\\', '\r', '\n'], "_");
+    let line = format!("----gyre{:016x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64));
+    let mut first: String = more.iter().map(|(k, v)| format!("--{line}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")).collect();
+    first += &format!("--{line}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+    let last = format!("\r\n--{line}--\r\n");
+    let mut from = std::fs::File::open(file)?;
+    let len = from.metadata()?.len();
+    let all = first.len() as u64 + len + last.len() as u64;
+    let a = talk("POST", url, &format!("Content-Type: multipart/form-data; boundary={line}\r\nContent-Length: {all}\r\n"), None, Some(&mut |put| {
+        put(first.as_bytes())?;
+        let (mut b, mut sent) = (vec![0u8; 1 << 17], 0u64);
+        while sent < len {
+            cx.go_on()?;
+            let n = from.read(&mut b)?;
+            if n == 0 { bail!("The file became shorter while it was read"); }
+            put(&b[..n])?;
+            sent += n as u64;
+            (cx.say)(sent as f32 / len.max(1) as f32);
+        }
+        put(last.as_bytes())
+    }))?;
+    let (status, mut text) = (a.status, vec![]);
+    std::io::Read::take(a, 1 << 20).read_to_end(&mut text)?;
+    Ok((status, String::from_utf8_lossy(&text).into_owned()))
+}
+
 fn call(verb: &str, url: &str, head: &str, body: Option<&[u8]>) -> Result<Answer> {
+    talk(verb, url, head, body, None)
+}
+
+/// Writes the body bit by bit, with what it is given.
+type Writer<'a> = &'a mut dyn FnMut(&dyn Fn(&[u8]) -> Result<()>) -> Result<()>;
+
+fn talk(verb: &str, url: &str, head: &str, body: Option<&[u8]>, slow: Option<Writer>) -> Result<Answer> {
     // a test may talk to a server on this PC
     let near = url.strip_prefix("http://127.0.0.1:").filter(|_| cfg!(debug_assertions));
     let rest = near.or_else(|| url.strip_prefix("https://")).ok_or_else(|| anyhow!("Gyre only talks to https addresses"))?;
@@ -67,11 +102,23 @@ fn call(verb: &str, url: &str, head: &str, body: Option<&[u8]>) -> Result<Answer
         let connection = ok(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
         let request = ok(WinHttpOpenRequest(connection.0, &HSTRING::from(verb), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), safe))?;
         let wide: Vec<u16> = head.encode_utf16().collect();
+        let lost = || anyhow!("Gyre could not reach {host}. Is this PC online?");
+        let sent = slow.is_some();
+        if let Some(write) = slow {
+            // how long it is stands in the head, because the number here ends at 4 GB
+            WinHttpSetTimeouts(session.0, 10_000, 10_000, 60_000, 180_000)?;
+            WinHttpSendRequest(request.0, Some(&wide), None, 0, 0, 0).map_err(|_| lost())?;
+            write(&|b| {
+                let mut n = 0;
+                WinHttpWriteData(request.0, Some(b.as_ptr() as _), b.len() as u32, &mut n).map_err(|_| lost())
+            })?;
+            WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(|_| lost())?;
+        }
         let go = || -> windows::core::Result<()> {
             WinHttpSendRequest(request.0, if wide.is_empty() { None } else { Some(&wide) }, body.map(|b| b.as_ptr() as _), body.map_or(0, |b| b.len() as u32), body.map_or(0, |b| b.len() as u32), 0)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())
         };
-        go().map_err(|_| anyhow!("Gyre could not reach {host}. Is this PC online?"))?;
+        if !sent { go().map_err(|_| lost())?; }
         let number = |what: u32| {
             let (mut v, mut n) = (0u32, 4u32);
             WinHttpQueryHeaders(request.0, what | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut v as *mut _ as _), &mut n, std::ptr::null_mut()).ok().map(|_| v)

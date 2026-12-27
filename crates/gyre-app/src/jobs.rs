@@ -543,7 +543,7 @@ mod tests {
         std::fs::write(d.join("b.txt"), "b".repeat(9000)).unwrap();
         let end = go(Page::Actions, &[d.join("pack"), d.join("b.txt")], "Zip").unwrap();
         let mut z = zip::ZipArchive::new(std::fs::File::open(&end.files[0]).unwrap()).unwrap();
-        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
         assert!(names.contains(&"pack/été/a.txt".to_string()) && names.contains(&"b.txt".to_string()), "{names:?}");
         std::fs::remove_dir_all(d).unwrap();
     }

@@ -29,6 +29,8 @@ pub enum Helper {
     CudaSpeech,
     /// Films behind links.
     Links,
+    /// Links that lead to this PC.
+    Tunnel,
 }
 
 /// Something is missing that Gyre can fetch. The app turns this into a question.
@@ -425,6 +427,22 @@ static LINKS: Info = Info {
     models: &[],
     opts: prefs::LINKS,
 };
+static TUNNEL: Info = Info {
+    name: "cloudflared",
+    does: "Makes a link to files on this PC that opens anywhere. Nothing is uploaded, and the link ends when you close its window",
+    mb: 54,
+    home: "https://github.com/cloudflare/cloudflared",
+    licence: "Apache-2.0",
+    folder: "tunnel",
+    main: "cloudflared.exe",
+    parts: &[
+        // there is no own one for ARM, Windows runs this one there as well
+        Part::File("https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe", "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264", "cloudflared.exe"),
+        Part::File("https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.2/LICENSE", "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd", "LICENSE.txt"),
+    ],
+    models: &[],
+    opts: &[],
+};
 const SEVEN_FILES: &[(&str, &str)] = &[("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), ("License.txt", "License.txt")];
 
 static CUDA: Info = Info {
@@ -485,7 +503,7 @@ static CUDA_SPEECH: Info = Info {
 };
 
 impl Helper {
-    pub const ALL: [Helper; 15] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Cuda, Helper::CudaSpeech];
+    pub const ALL: [Helper; 16] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Tunnel, Helper::Cuda, Helper::CudaSpeech];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -504,6 +522,7 @@ impl Helper {
             Helper::Cuda => &CUDA,
             Helper::CudaSpeech => &CUDA_SPEECH,
             Helper::Links => &LINKS,
+            Helper::Tunnel => &TUNNEL,
         }
     }
     /// What it is for, in the words of the pages.
@@ -524,6 +543,7 @@ impl Helper {
             Helper::Cuda => "NVIDIA for pictures and films",
             Helper::CudaSpeech => "NVIDIA for speech",
             Helper::Links => "Films from links",
+            Helper::Tunnel => "Links to this PC",
         }
     }
     /// Those that make sense on this PC.

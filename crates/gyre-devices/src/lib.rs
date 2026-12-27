@@ -13,7 +13,8 @@ mod wire;
 
 pub use circle::Card;
 pub use mail::{number, Account, Web};
-pub use post::{Is, Parcel};
+pub use post::{free, Is, Parcel};
+pub use wire::safe as harmless;
 
 use anyhow::{anyhow, bail, Context, Result};
 use circle::{tidy, Circle};

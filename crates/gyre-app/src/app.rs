@@ -100,6 +100,8 @@ pub enum Event {
     Float(Source),
     /// Something came from another device, or a parcel ended.
     Parcel(Arc<crate::devices::Parcel>, bool),
+    /// Words from the phone.
+    Words(String),
     /// Another device signed in with the same mail and waits for a yes.
     Joins(gyre_devices::Card),
     /// Open the menu of this window.
@@ -378,6 +380,11 @@ impl App {
         std::thread::spawn(|| {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
+            crate::clouds::look();
+            loop {
+                crate::clouds::tidy();
+                std::thread::sleep(std::time::Duration::from_secs(1800));
+            }
         });
         let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, what: String::new(), alone, peek: None };
         app.apply();
@@ -436,6 +443,7 @@ impl App {
                 "load" => self.load_copied()?,
                 "send" => self.send_copied()?,
                 "devices" => send(Event::Room(Room::Devices)),
+                "phone" => { let p = Phone::new(&self.gpu, vec![])?; self.open(p)?; }
                 w if w.starts_with("tell ") => self.tell_device(&w[5..])?,
                 "downloads" => send(Event::Room(Room::Downloads(String::new()))),
                 w if w.starts_with("load ") => send(Event::Room(Room::Downloads(w[5..].into()))),
@@ -476,6 +484,7 @@ impl App {
                 Some(shell::Pick::Float) => self.float_copied()?,
                 Some(shell::Pick::Load) => self.load_copied()?,
                 Some(shell::Pick::Send) => self.send_copied()?,
+                Some(shell::Pick::Phone) => send(Event::Go("phone".into())),
                 Some(shell::Pick::Undo) => match jobs::undo_last() {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
@@ -535,6 +544,10 @@ impl App {
                 }
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
+            Event::Words(t) => {
+                shell::copy_text(&t)?;
+                self.tell("Ready to paste", "from your phone")?;
+            }
             Event::Joins(c) => {
                 let w = give::LetIn::new(&self.gpu, c)?;
                 self.beside(w)?;
