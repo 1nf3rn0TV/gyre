@@ -8,7 +8,13 @@ Give each PC a name you will recognise. For two computers on the same network ch
 2. Compare the names and approve only the device you expect. Your own paired devices can receive files without another prompt.
 3. Choose **Send to** and the destination. Check Downloads on the receiving PC. Keep both computers awake during the transfer.
 
-Mail sign-in requires the Gyre sign-in service. Until it is available, use a code. A new device on an existing account also needs approval from an existing device.
+## Sign in with your mail
+
+1. Set **Find my devices** to **Everywhere**. Open **Devices**, type your mail address and choose **Send code**.
+2. Type the six digits from the mail. They work once, for ten minutes. Look in the spam folder if nothing arrives.
+3. Do the same on your other PC. It shows up on the first one and waits for your yes.
+
+The sign-in only helps your devices find each other. The [privacy page](privacy.md) says what the service keeps.
 
 ## Connect a phone
 

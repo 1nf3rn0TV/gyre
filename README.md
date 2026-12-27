@@ -101,15 +101,28 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
 <h3>Get it</h3>
 </div>
 
-Choose the x64 or ARM64 files on the [release page](https://github.com/1nf3rn0TV/gyre/releases). Setup lets you choose modules. For a portable copy, unpack the zip and start `gyre.exe`. The MSI installs for everyone.
+<div align="center">
 
-This guide covers 0.2.0. If GitHub still lists 0.1.0, the website preview is a separate unsigned x64 build. [Check your download](docs/signing.md). Gyre needs 64-bit Windows 10 version 1903 or later and Direct3D 11.
+| Download | For |
+|---|---|
+| **[Gyre-Setup-x64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-x64.exe)** | Almost every PC. Lets you pick what to add. No admin rights needed. |
+| [Gyre-Setup-arm64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-arm64.exe) | Windows on ARM, such as Snapdragon laptops. |
+| [Gyre-x64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-x64.msi) or [Gyre-arm64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-arm64.msi) | Everyone who uses a PC, in Program Files. |
+| [gyre-windows-x64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-x64.zip) or [gyre-windows-arm64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-arm64.zip) | Nothing to install: unpack and start `gyre.exe`. |
+
+</div>
+
+Gyre needs 64-bit Windows 10 version 1903 or later and Direct3D 11. It updates itself, and you can turn that off.
+
+Releases are not signed yet, so Windows may show a blue "Windows protected your PC" window. [Check your download](https://gyre.rip/docs/signing/), then choose *More info* and *Run anyway*.
+
+[First steps](https://gyre.rip/docs/) &nbsp;&nbsp; [What is new](https://gyre.rip/news/) &nbsp;&nbsp; [All releases](https://github.com/1nf3rn0TV/gyre/releases) &nbsp;&nbsp; [Problems and fixes](https://gyre.rip/docs/problems/)
 
 ### Try it
 
-- Resize a photo, add a frame or join PDFs. Save a [recipe](docs/recipes.md) and use it in a [watched folder](docs/watched-folders.md).
-- Add [modules](docs/modules.md) for smooth motion, speech and translation. Paste a media link into [Downloads](docs/downloads.md).
-- Connect [another PC or a phone](docs/devices.md). Use the [keyboard](docs/keyboard.md) or switch [languages](docs/languages.md).
+- Resize a photo, add a frame or join PDFs. Save a [recipe](https://gyre.rip/docs/recipes/) and use it in a [watched folder](https://gyre.rip/docs/watched-folders/).
+- Add [modules](https://gyre.rip/docs/modules/) for smooth motion, speech and translation. Paste a media link into [Downloads](https://gyre.rip/docs/downloads/).
+- Sign in with your mail to connect [another PC, or use a phone](https://gyre.rip/docs/devices/). Use the [keyboard](https://gyre.rip/docs/keyboard/) or switch [languages](https://gyre.rip/docs/languages/).
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -150,7 +163,7 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 - [Change a skin](https://gyre.rip/docs/change-a-skin/)
 - [Let an AI write a skin](https://gyre.rip/docs/ai/)
 - [Making a Gyre skin](https://gyre.rip/docs/make-a-skin/), the full manual
-- [Share skins](https://gyre.rip/docs/share/) in the free workshop.
+- [Share skins](https://gyre.rip/docs/share/) in the free [workshop](https://gyre.rip/workshop/)
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -161,7 +174,7 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 
 <table>
   <tr><td><strong>Saving</strong></td><td>Conversions normally make a copy. Watched folders can also move or replace originals.</td></tr>
-  <tr><td><strong>Local conversion</strong></td><td>No account needed to convert. See <a href="docs/privacy.md">what goes online</a> for updates, downloads and sharing.</td></tr>
+  <tr><td><strong>Local conversion</strong></td><td>No account needed to convert. See <a href="https://gyre.rip/docs/privacy/">what goes online</a> for updates, downloads and sharing.</td></tr>
   <tr><td><strong>Long jobs step aside</strong></td><td>They move to a card in the corner with a Cancel button, so you can keep working.</td></tr>
   <tr><td><strong>Right click too</strong></td><td>Turn on <em>Open in Gyre</em> in Settings and the wheel opens without dragging.</td></tr>
   <tr><td><strong>Ready when you are</strong></td><td>Gyre can start with Windows. This is off until you turn it on.</td></tr>

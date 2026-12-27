@@ -4,7 +4,7 @@ This page says who makes the releases, how they are built, and how you can check
 
 ## Where releases come from
 
-The portable 0.2.0 preview offered directly on the website is a local unsigned build. The checks below apply to official GitHub releases built by GitHub Actions. The build is described in [`.github/workflows/release.yml`](https://github.com/1nf3rn0TV/gyre/blob/main/.github/workflows/release.yml).
+GitHub Actions builds every release from the source in this repository. The website links to the same files. The build is described in [`.github/workflows/release.yml`](https://github.com/1nf3rn0TV/gyre/blob/main/.github/workflows/release.yml).
 
 ## Check a download
 
