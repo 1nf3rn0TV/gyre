@@ -177,6 +177,7 @@ pub struct Devices {
 }
 
 async fn endpoint(key: SecretKey, alpns: &[&[u8]], set: &Set) -> Result<Endpoint> {
+    if set.reach == Reach::Off { bail!("Devices are turned off in the settings"); }
     #[cfg(test)]
     let win = std::env::var("GYRE_WIN").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(48 << 10) << 10;
     #[cfg(not(test))]
@@ -273,6 +274,17 @@ impl Devices {
     pub fn set(&self, new: Set) {
         let old = std::mem::replace(&mut *self.inner.set.lock(), new.clone());
         if (old.reach, &old.relay) == (new.reach, &new.relay) { return; }
+        // A displayed code has a second endpoint, separate from the one below.
+        if let Some(i) = self.inner.invite.lock().take() {
+            i.stop.cancel();
+            *i.asks.lock() = None;
+            i.said.lock().get_or_insert_with(|| Err("The connection ended".into()));
+        }
+        if old.reach != Reach::Everywhere && new.reach == Reach::Everywhere && self.account().is_some() {
+            *self.inner.asked.lock() = None;
+            self.refresh();
+            self.inner.join();
+        }
         let me = self.inner.clone();
         self.inner.rt.spawn(async move {
             me.lines.lock().clear();

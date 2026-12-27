@@ -46,6 +46,45 @@ fn names(o: &One) -> Vec<String> { o.d.list().into_iter().map(|d| d.name).collec
 fn id(o: &One) -> String { o.d.me().id }
 
 #[test]
+fn near_and_off_keep_a_signed_in_device_off_the_mail_server() {
+    let a = one("NoServer");
+    let d = &a.d;
+    let (sent, requests) = channel();
+    let web: Web = Arc::new(move |url, _, _| {
+        sent.send(url.to_string()).unwrap();
+        Ok((200, r#"{"ticket":"ok"}"#.into()))
+    });
+    d.inner.circle.lock().mail = Some(circle::Mail { address: "a@example.org".into(), waits: false, on: vec![] });
+    for reach in [Reach::Near, Reach::Off] {
+        // Simulate opening a saved account without starting real network endpoints.
+        d.inner.set.lock().reach = reach;
+        d.server("https://example.org", web.clone());
+        d.refresh();
+        assert!(d.inner.ask("me", serde_json::json!({})).is_err());
+        assert!(d.mail("a@example.org", "en").is_err());
+        assert!(d.sign_out().is_err());
+        assert!(d.account().is_some());
+        assert!(requests.try_recv().is_err());
+    }
+    d.inner.set.lock().reach = Reach::Everywhere;
+    assert_eq!(d.mail("a@example.org", "en").unwrap(), "ok");
+    assert_eq!(requests.try_recv().unwrap(), "https://example.org/v1/code");
+    clean([a]);
+}
+
+#[test]
+fn turning_devices_off_retires_the_displayed_code() {
+    let a = one("RetireCode");
+    a.d.inner.set.lock().reach = Reach::Near;
+    let code = a.d.invite(true).unwrap();
+    a.d.set(Set { reach: Reach::Off, ..set(&a.home) });
+    assert!(a.d.inviting().is_none() && code.stop.is_cancelled());
+    assert!(code.said().is_some_and(|r| r.is_err()));
+    assert!(a.d.invite(true).is_err());
+    clean([a]);
+}
+
+#[test]
 fn files_go_from_one_to_the_other() {
     let (a, b) = (one("Desk"), one("Laptop"));
     link(&a, &b, true);

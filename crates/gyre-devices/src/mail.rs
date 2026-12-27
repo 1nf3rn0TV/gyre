@@ -44,7 +44,7 @@ impl Devices {
     pub fn server(&self, base: &str, web: Web) {
         *self.inner.web.lock() = Some((base.trim_end_matches('/').into(), web));
         let me = self.inner.clone();
-        if me.account().is_none() { return; }
+        if me.set.lock().reach != Reach::Everywhere || me.account().is_none() { return; }
         self.refresh();
         me.join();
     }
@@ -52,7 +52,6 @@ impl Devices {
 
     /// Ask for a mail with a code. Gives the ticket that belongs to it. Blocks.
     pub fn mail(&self, address: &str, lang: &str) -> Result<String> {
-        if self.inner.set.lock().reach != Reach::Everywhere { bail!("Signing in needs the internet. Set Find my devices to Everywhere first"); }
         let v = self.inner.ask("code", json!({"mail": address.trim(), "lang": lang}))?;
         Ok(v["ticket"].as_str().context("The server gave a strange answer")?.into())
     }
@@ -145,7 +144,7 @@ impl Devices {
     /// Ask the server whether somebody waits. Returns at once.
     pub fn refresh(&self) {
         let me = self.inner.clone();
-        if me.account().is_none() { return; }
+        if me.set.lock().reach != Reach::Everywhere || me.account().is_none() { return; }
         self.inner.rt.spawn_blocking(move || me.look_in(Duration::from_secs(20)));
     }
 }
@@ -172,6 +171,8 @@ impl Inner {
         let text = body.to_string();
         let (key, id) = { let c = self.circle.lock(); (c.key.clone(), c.me.id.clone()) };
         for _ in 0..2 {
+            // This also covers a saved account, a changed device name and a retry after the clock was off.
+            if self.set.lock().reach != Reach::Everywhere { bail!("Signing in needs the internet. Set Find my devices to Everywhere first"); }
             let at = millis() + self.clock.load(Relaxed);
             let sig = circle::sign(&key, format!("gyre ask\n{what}\n{at}\n{text}").as_bytes());
             let (status, b) = web(&format!("{base}/v1/{what}"), &[("gyre-id", id.clone()), ("gyre-at", at.to_string()), ("gyre-sig", sig)], &text).map_err(|_| anyhow!("The sign-in server does not answer. A code works without it"))?;
@@ -195,6 +196,7 @@ impl Inner {
 
     /// Hear from the server who waits, but not more often than this.
     fn look_in(self: &Arc<Self>, every: Duration) {
+        if self.set.lock().reach != Reach::Everywhere { return; }
         {
             let mut l = self.asked.lock();
             if l.is_some_and(|t| t.elapsed() < every) { return; }
@@ -252,6 +254,7 @@ impl Inner {
         self.rt.spawn(async move {
             let mut n = 0u32;
             loop {
+                if me.set.lock().reach != Reach::Everywhere { break; }
                 let Some(a) = me.account().filter(|a| a.waits) else { break };
                 for o in a.on {
                     let me = me.clone();
