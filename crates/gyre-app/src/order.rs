@@ -86,7 +86,7 @@ impl Panel for Order {
             let n = (i + 1).to_string();
             let nw = p.wide(&n, 14.0, 700.0);
             p.say(&n, FALLBACK, 14.0, 700.0, a.x + 13.0, a.y + H - 38.0, nw + 4.0, false, ink, 1.0);
-            p.say(&l.file.file_name().unwrap_or_default().to_string_lossy(), FALLBACK, 13.0, 500.0, a.x + 21.0 + nw, a.y + H - 37.0, W - 34.0 - nw, false, ink, 0.86);
+            p.name(&l.file.file_name().unwrap_or_default().to_string_lossy(), FALLBACK, 13.0, 500.0, a.x + 21.0 + nw, a.y + H - 37.0, W - 34.0 - nw, false, ink, 0.86);
         });
 
         let y = h - 58.0;

@@ -274,7 +274,7 @@ impl Card {
             let x = (PAD + H + 4.0) * s;
             let room = b.left - x - 12.0 * s;
             let font = &skin.page.font;
-            let own = matches!(self.about, About::Message(_));
+            let own = match &self.about { About::Message(_) => true, About::Work(j) => face.title == j.title && !j.files.is_empty(), _ => false };
             let t = text.line(&if own { face.title.clone() } else { tr(&face.title).to_string() }, font, 15.5 * s, 600.0, room, false)?;
             let n = text.line(&tr(&face.note), crate::text::FALLBACK, 13.5 * s, 400.0, room, false)?;
             let top = (PAD + H / 2.0) * s - (t.h + n.h + 2.0 * s) / 2.0;

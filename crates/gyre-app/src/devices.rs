@@ -108,7 +108,7 @@ pub fn all(e: &Devices) -> Vec<Device> {
 pub fn ring() -> Vec<Slice> {
     let all = gyre_devices::linked(&store::home());
     if all.is_empty() { return vec![]; }
-    let mut v: Vec<Slice> = all.iter().take(11).map(|(c, _)| Slice { label: c.name.clone(), says: format!("to {}", c.name), recipe: format!("send {}", c.id), subs: vec![] }).collect();
+    let mut v: Vec<Slice> = all.iter().take(11).map(|(c, _)| Slice { label: c.name.clone(), says: format!("{} {}", crate::words::sense("to", "device"), c.name), recipe: format!("send {}", c.id), subs: vec![] }).collect();
     v.push(Slice { label: "All".into(), says: "pick a device".into(), recipe: "send".into(), subs: vec![] });
     v
 }
@@ -155,6 +155,7 @@ fn time(s: f64) -> String {
 pub fn says(p: &Parcel) -> (String, String) {
     let (n, all) = (&p.name, gyre_tools::size(p.total()));
     let much = if p.count() > 1 { format!("{} files, {all}", p.count()) } else { all.clone() };
+    let way = if p.out { crate::words::sense("To", "device") } else { crate::words::sense("From", "device") };
     let why = |t: String| if p.why().is_empty() { t } else { p.why() };
     let words = match p.is() {
         Is::Waits if p.out => format!("Waits until {n} is there"),
@@ -166,11 +167,11 @@ pub fn says(p: &Parcel) -> (String, String) {
             let have = p.have.load(Relaxed);
             let v = p.speed();
             let side = if v > 1000.0 { format!("{}/s, {} left", gyre_tools::size(v as u64), time(p.total().saturating_sub(have) as f64 / v)) } else { String::new() };
-            return (format!("{} {n}, {:.0}% of {all}", if p.out { "To" } else { "From" }, (p.at() * 100.0).floor()), side);
+            return (format!("{way} {n}, {:.0}% of {all}", (p.at() * 100.0).floor()), side);
         }
         Is::Paused => format!("To {n}, paused at {:.0}%", (p.at() * 100.0).floor()),
-        Is::Done if !p.text.is_empty() => format!("{} {n}", if p.out { "To" } else { "From" }),
-        Is::Done => format!("{} {n}, {much}", if p.out { "To" } else { "From" }),
+        Is::Done if !p.text.is_empty() => format!("{way} {n}"),
+        Is::Done => format!("{way} {n}, {much}"),
         Is::Refused => why(if p.out { format!("{n} did not take it") } else { "You did not take it".into() }),
         Is::Stopped => if p.out { "You stopped it".into() } else { "Stopped".into() },
         Is::Failed => why("It did not work".into()),
@@ -208,7 +209,7 @@ pub fn card(p: Arc<Parcel>) -> Arc<Job> {
 }
 
 fn finished(p: &Parcel) -> Finished {
-    Finished { title: if p.out { "Sent".into() } else { "Received".into() }, note: format!("{} {}", if p.out { "to" } else { "from" }, p.name), files: p.files() }
+    Finished { title: if p.out { "Sent".into() } else { "Received".into() }, note: format!("{} {}", if p.out { crate::words::sense("to", "device") } else { crate::words::sense("from", "device") }, p.name), files: p.files() }
 }
 
 /// Something came or ended. What a person has to know ends up in a card.
@@ -217,7 +218,7 @@ pub fn news(p: Arc<Parcel>, over: bool, watched: bool) -> Option<app::Event> {
     if !over { return Some(app::Event::Watch(card(p))); }
     if p.is() != Is::Done || p.out && watched { return None; }
     if p.text.is_empty() { return Some(app::Event::Watch(jobs::quick(&title(&p), "", vec![], move |_| Ok(finished(&p))))); }
-    if p.out { return Some(app::Event::Tell("Sent".into(), format!("to {}", p.name))); }
+    if p.out { return Some(app::Event::Tell("Sent".into(), format!("{} {}", crate::words::sense("to", "device"), p.name))); }
     // words from my own devices are ready to paste, those of others wait on the page
     if p.mine && shell::copy_text(&p.text).is_ok() { return Some(app::Event::Tell("Ready to paste".into(), format!("from {}", p.name))); }
     Some(app::Event::Tell(title(&p), format!("from {}", p.name)))

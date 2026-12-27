@@ -94,8 +94,8 @@ impl Panel for Give {
         let mut close = ui.key(VK_ESCAPE);
         let mut y = 20.0;
         y += p.say("Send to", &page.font, 26.0, 600.0, x, y, room, false, ink, 1.0).1 + 2.0;
-        let t = if self.bytes > 0 { format!("{}, {}", self.title, gyre_tools::size(self.bytes)) } else { self.title.clone() };
-        y += p.say(&t, FALLBACK, 13.5, 400.0, x, y, room, false, ink, 0.86).1 + 16.0;
+        let t = if self.bytes > 0 { format!("{}, {}", self.title, crate::words::tr(&gyre_tools::size(self.bytes))) } else { self.title.clone() };
+        y += p.name(&t, FALLBACK, 13.5, 400.0, x, y, room, false, ink, 0.86).1 + 16.0;
         let list = devices::engine().map(|e| devices::all(&e)).unwrap_or_default();
         let mut add = false;
         if list.is_empty() {
@@ -115,7 +115,7 @@ impl Panel for Give {
                 ui.card(&p, area(r.x + k, r.y + k / 2.0, r.w - k * 2.0, r.h - k), 16.0, ink, paper, g);
                 let there = ui.flow(id + 3, devices::here(d.way) as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
                 devices::face(&p, (&d.kind, d.way), area(r.x + 9.0, r.y + 8.0, 44.0, 44.0), ink, paper, there);
-                p.say(&d.name, FALLBACK, 15.0, 600.0, r.x + 68.0, r.y + 11.0, r.w - 84.0, false, ink, 1.0);
+                p.name(&d.name, FALLBACK, 15.0, 600.0, r.x + 68.0, r.y + 11.0, r.w - 84.0, false, ink, 1.0);
                 p.say(devices::way(d.way), FALLBACK, 13.0, 400.0, r.x + 68.0, r.y + 32.0, r.w - 84.0, false, ink, 0.86);
                 if click {
                     go(&d.id, self.what.clone(), true);
@@ -186,7 +186,7 @@ impl Panel for Take {
         for t in tops.iter().take(if tops.len() > 4 { 3 } else { 4 }) { ty += p.say(t, FALLBACK, 14.0, 500.0, tx, ty, x + room - tx, false, ink, 1.0).1 + 4.0; }
         if tops.len() > 4 { ty += p.say(&format!("and {} more", tops.len() - 3), FALLBACK, 14.0, 400.0, tx, ty, x + room - tx, false, ink, 0.86).1 + 4.0; }
         y = ty.max(if tx > x { y + 88.0 } else { y }) + 14.0;
-        y += p.say(&format!("It goes to {}", devices::folder().display()), FALLBACK, 13.0, 400.0, x, y, room, true, ink, 0.86).1 + 18.0;
+        y += p.say(&format!("Goes into {}", devices::folder().display()), FALLBACK, 13.0, 400.0, x, y, room, true, ink, 0.86).1 + 18.0;
         let yes = ui.button(&p, 1, area(x, y, 130.0, 44.0), "Take it", 1.0, ink, paper) || ui.key(VK_RETURN);
         let no = ui.button(&p, 4, area(x + 140.0, y, 110.0, 44.0), "No", 0.0, ink, paper) || ui.key(VK_ESCAPE);
         y += 44.0 + 24.0;
@@ -227,7 +227,7 @@ impl Panel for LetIn {
         let (x, room) = (28.0, w - 56.0);
         let mut y = 24.0;
         devices::face(&p, (&self.card.kind, devices::Way::Unknown), area(x, y, 60.0, 60.0), ink, paper, 1.0);
-        p.say(&self.card.name, &page.font, 22.0, 600.0, x + 76.0, y + 5.0, room - 76.0, false, ink, 1.0);
+        p.name(&self.card.name, &page.font, 22.0, 600.0, x + 76.0, y + 5.0, room - 76.0, false, ink, 1.0);
         p.say("signed in with your mail", FALLBACK, 14.0, 400.0, x + 76.0, y + 35.0, room - 76.0, false, ink, 0.88);
         y += 78.0;
         y += p.say("Is it yours, and does it show this number?", FALLBACK, 14.5, 400.0, x, y, room, true, ink, 0.92).1 + 10.0;

@@ -293,7 +293,7 @@ impl Panel for Phone {
         let iw = w - x * 2.0;
         let mut y = 20.0;
         y += p.say("Phone", &page.font, 26.0, 600.0, x, y, iw, false, ink, 1.0).1 + 1.0;
-        y += p.say(&self.title, FALLBACK, 13.5, 400.0, x, y, iw, false, ink, 0.88).1 + 14.0;
+        y += p.name(&self.title, FALLBACK, 13.5, 400.0, x, y, iw, false, ink, 0.88).1 + 14.0;
         let ways: Vec<&str> = WAYS[..self.ways()].iter().map(|w| w.0).collect();
         let (h, i) = ui!().choice(&p, 700, (x, y, iw), &ways, self.way, ink, paper);
         if let Some(i) = i {

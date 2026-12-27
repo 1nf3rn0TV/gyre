@@ -73,10 +73,9 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
     let mut frame = Frame::new(skin, w, k.at, c.size, r, k.time, k.behind);
     let mut lines = Vec::new();
     for (i, l) in k.labels.iter().take(w.count).enumerate() {
-        let line = text.line(l, font, size * small(w.count), weight, r * 2.0, false)?;
         let (x, y, show, heat) = w.label(i, skin.shape.label_radius, skin.shape.open_turn);
         let chord = if n > 2.0 { 2.0 * (std::f32::consts::PI / n).sin() * skin.shape.label_radius } else { 0.8 };
-        let fit = (room(x, y, chord * 0.84, 0.56).clamp(0.2, 0.8) * r / line.w).min(1.0);
+        let (line, fit) = text.label(l, font, size * small(w.count), weight, r * 2.0, room(x, y, chord * 0.84, 0.56).clamp(0.2, 0.8) * r)?;
         frame.slice[i][1] = line.w * fit * 0.5 / r;
         lines.push((line, x, y, show, heat, fit));
     }
@@ -84,9 +83,8 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         // the ring is about twice as far out, so its slices have a little more room than their angle says
         let chord = 2.0 * (std::f32::consts::PI / w.fan.sides() as f32 / 2.0).sin() * 1.38;
         for (i, l) in k.ring.iter().take(w.fan.count).enumerate() {
-            let line = text.line(l, font, size * small(w.fan.sides()), weight, r * 2.0, false)?;
             let (x, y, show, heat) = w.fan_label(i, skin.shape.label_radius, skin.shape.open_turn);
-            let fit = (room(x, y, chord * 0.84, 0.43).clamp(0.2, 0.6) * r / line.w).min(1.0);
+            let (line, fit) = text.label(l, font, size * small(w.fan.sides()), weight, r * 2.0, room(x, y, chord * 0.84, 0.43).clamp(0.2, 0.6) * r)?;
             frame.slice[i][3] = line.w * fit * 0.5 / r;
             lines.push((line, x, y, show, heat, fit));
         }

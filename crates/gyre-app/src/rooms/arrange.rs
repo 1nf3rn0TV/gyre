@@ -128,7 +128,7 @@ impl Arrange {
                 let (over, _, click) = s.ui.touch(id + 1, r);
                 let g = s.ui.flow(id + 2, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                 s.ui.card(s.p, r, 14.0, ink, paper, g);
-                s.p.say(&o.label, FALLBACK, 14.5, 600.0, r.x + 14.0, r.y + 8.0, r.w - 70.0, false, ink, 1.0);
+                s.p.name(&o.label, FALLBACK, 14.5, 600.0, r.x + 14.0, r.y + 8.0, r.w - 70.0, false, ink, 1.0);
                 s.p.say(&o.recipe, FALLBACK, 13.0, 400.0, r.x + 14.0, r.y + 29.0, r.w - 70.0, false, ink, 0.84);
                 s.p.cross(x.x + 17.0, x.y + 17.0, 4.5, ink, 0.9);
                 if out {
@@ -357,8 +357,8 @@ impl Watched {
             s.ui.card(s.p, row, 14.0, s.ink, s.paper, g);
             let name = r.folder.file_name().unwrap_or(r.folder.as_os_str()).to_string_lossy().into_owned();
             let wide = s.p.wide(&name, 15.0, 600.0).min(w * 0.45);
-            s.p.say(&name, FALLBACK, 15.0, 600.0, row.x + 16.0, y + 9.0, wide + 4.0, false, s.ink, 1.0);
-            s.p.say(&r.folder.parent().map_or(String::new(), |p| p.display().to_string()), FALLBACK, 13.0, 400.0, row.x + 28.0 + wide, y + 11.0, w - wide - 160.0, false, s.ink, 0.72);
+            s.p.name(&name, FALLBACK, 15.0, 600.0, row.x + 16.0, y + 9.0, wide + 4.0, false, s.ink, 1.0);
+            s.p.name(&r.folder.parent().map_or(String::new(), |p| p.display().to_string()), FALLBACK, 13.0, 400.0, row.x + 28.0 + wide, y + 11.0, w - wide - 160.0, false, s.ink, 0.72);
             s.p.say(&says(r), FALLBACK, 13.5, 400.0, row.x + 16.0, y + 33.0, w - 150.0, false, s.ink, 0.84);
             if told {
                 let line = match (there, t.failed.first()) {

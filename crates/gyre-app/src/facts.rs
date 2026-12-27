@@ -83,9 +83,9 @@ impl Panel for Facts {
                 tx += 100.0;
             }
             let name = o.file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let nh = p.say(&name, &page.font, 21.0, 600.0, tx, y + 6.0, w - tx - x, true, ink, 1.0).1;
+            let nh = p.name(&name, &page.font, 21.0, 600.0, tx, y + 6.0, w - tx - x, true, ink, 1.0).1;
             let dir = o.file.parent().map(|d| d.display().to_string()).unwrap_or_default();
-            let dh = p.say(&dir, FALLBACK, 13.0, 400.0, tx, y + 10.0 + nh, w - tx - x, true, ink, 0.84).1;
+            let dh = p.name(&dir, FALLBACK, 13.0, 400.0, tx, y + 10.0 + nh, w - tx - x, true, ink, 0.84).1;
             y += (nh + dh + 22.0).max(if tx > x { 100.0 } else { 0.0 });
             match &o.rows {
                 None => y += p.say("Reading the file", FALLBACK, 14.0, 400.0, x, y, w - x * 2.0, false, ink, 0.84).1 + 8.0,

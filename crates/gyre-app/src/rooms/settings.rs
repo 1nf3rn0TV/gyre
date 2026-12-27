@@ -120,7 +120,7 @@ impl Page {
                         let (over, _, click) = s.ui.touch(id + 400 + i as u32 * 2, a);
                         let g = s.ui.flow(id + 401 + i as u32 * 2, over as i32 as f32, 300.0, 30.0);
                         s.p.fill(a, 11.0, s.ink, 0.10 * g);
-                        s.p.say(&f.file_stem().unwrap_or_default().to_string_lossy(), FALLBACK, 14.5, 500.0, x, y + 9.0, w, false, s.ink, 0.96);
+                        s.p.name(&f.file_stem().unwrap_or_default().to_string_lossy(), FALLBACK, 14.5, 500.0, x, y + 9.0, w, false, s.ink, 0.96);
                         if click { send(Event::Note(Some(f.clone()))); }
                         y += 38.0;
                     }

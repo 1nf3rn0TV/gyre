@@ -323,8 +323,18 @@ impl Pen<'_> {
     }
     #[allow(clippy::too_many_arguments)]
     pub fn say(&self, t: &str, font: &str, size: f32, weight: f32, x: f32, y: f32, width: f32, wrap: bool, c: Rgb, o: f32) -> (f32, f32) {
+        self.name(&tr(t), font, size, weight, x, y, width, wrap, c, o)
+    }
+    /// Words that are not Gyre's, such as the name of a file or a device: they stay the same in every language.
+    #[allow(clippy::too_many_arguments)]
+    pub fn name(&self, t: &str, font: &str, size: f32, weight: f32, x: f32, y: f32, width: f32, wrap: bool, c: Rgb, o: f32) -> (f32, f32) {
         let s = self.s;
-        match self.text.line(&tr(t), font, size * s, weight, width * s, wrap) {
+        // a title never breaks inside a word: other languages have longer ones, so it gets a little smaller
+        let fit = if !wrap || font == FALLBACK { 1.0 } else {
+            let most = t.split_whitespace().filter_map(|w| self.text.line(w, font, size * s, weight, 1e5, false).ok()).map(|l| l.w).fold(1.0, f32::max);
+            (width * s / (most + 1.0)).clamp(0.5, 1.0)
+        };
+        match self.text.line(t, font, size * fit * s, weight, width * s, wrap) {
             Ok(l) => {
                 l.draw(self.d, (x * s).round(), (y * s).round(), c, o);
                 (l.w / s, l.h / s)

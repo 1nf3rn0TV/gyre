@@ -153,7 +153,7 @@ impl Panel for Ask {
         let x = 28.0;
         let mut y = 22.0;
         y += p.say(&self.title, &page.font, 25.0, 600.0, x, y, w - x * 2.0, true, ink, 1.0).1 + 2.0;
-        y += p.say(&self.about, FALLBACK, 13.5, 400.0, x, y, w - x * 2.0, false, ink, 0.86).1 + 18.0;
+        y += p.name(&self.about, FALLBACK, 13.5, 400.0, x, y, w - x * 2.0, false, ink, 0.86).1 + 18.0;
         self.shake = (self.shake - ui.dt * 2.6).max(0.0);
         let off = if ui.still { 0.0 } else { (self.shake * 26.0).sin() * 7.0 * self.shake };
         if self.kind == Kind::Sure {

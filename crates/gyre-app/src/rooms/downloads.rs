@@ -373,7 +373,7 @@ impl Downloads {
                         if let Some((b, _)) = &img { s.p.zoomed(b, pic, 12.0, o, 1.0); }
                     }
                     let high = s.p.text.line(&l.title, FALLBACK, 17.0 * s.p.s, 600.0, tw * s.p.s, true).map_or(22.0, |t| t.h / s.p.s);
-                    let th = s.p.say(&l.title, FALLBACK, 17.0, 600.0, tx, y + 16.0, tw, high < 50.0, ink, there).1;
+                    let th = s.p.name(&l.title, FALLBACK, 17.0, 600.0, tx, y + 16.0, tw, high < 50.0, ink, there).1;
                     let facts: Vec<String> = [l.by.clone(), if !l.list.is_empty() { format!("{} films", l.list.len()) } else if l.live { "Live".into() } else if l.seconds > 0.0 { time(l.seconds) } else if !l.picture.is_empty() { "A picture".into() } else { String::new() }, l.site.clone()].into_iter().filter(|t| !t.is_empty()).collect();
                     s.p.say(&facts.join(", "), FALLBACK, 13.5, 400.0, tx, y + 20.0 + th, tw, false, ink, 0.86 * there);
                     let (mut bx, by) = (tx, y + 91.0);
@@ -409,7 +409,7 @@ impl Downloads {
                             s.p.line((cx - 1.5, cy + 3.5), (cx + 5.0, cy - 3.5), 2.0, paper, t);
                             let long = if e.seconds > 0.0 { time(e.seconds) } else { String::new() };
                             let lw = s.p.wide(&long, 13.5, 400.0);
-                            s.p.say(&e.title, FALLBACK, 14.0, 500.0, r.x + 42.0, r.y + 7.5, r.w - 70.0 - lw, false, ink, 0.6 + 0.4 * t);
+                            s.p.name(&e.title, FALLBACK, 14.0, 500.0, r.x + 42.0, r.y + 7.5, r.w - 70.0 - lw, false, ink, 0.6 + 0.4 * t);
                             s.p.say(&long, FALLBACK, 13.5, 400.0, r.x + r.w - 14.0 - lw, r.y + 8.0, lw + 4.0, false, ink, 0.6 + 0.26 * t);
                             if click { self.ticks[i] = !on; }
                         }
@@ -643,7 +643,7 @@ impl Downloads {
         // ----- the words -----
         let bar = s.ui.flow(id + 14, !matches!(st.is, Is::Done | Is::Failed) as i32 as f32, 200.0, 27.0).clamp(0.0, 1.0);
         let up = 7.0 * bar;
-        s.p.say(&l.title(), FALLBACK, 14.5, 600.0, tx, r.y + 21.0 - up, tw, false, ink, 1.0);
+        s.p.name(&l.title(), FALLBACK, 14.5, 600.0, tx, r.y + 21.0 - up, tw, false, ink, 1.0);
         let mut side = vec![];
         if st.is == Is::Runs {
             if st.now.speed > 1000.0 { side.push(format!("{}/s", gyre_tools::size(st.now.speed as u64))); }

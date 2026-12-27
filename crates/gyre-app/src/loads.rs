@@ -289,7 +289,7 @@ fn work(l: &Arc<Load>) {
 }
 
 fn finished(l: &Load) -> Finished {
-    Finished { title: "Downloaded".into(), note: format!("to {}", l.to.file_name().unwrap_or(l.to.as_os_str()).to_string_lossy()), files: l.look(|s| s.files.clone()) }
+    Finished { title: "Downloaded".into(), note: format!("{} {}", crate::words::sense("to", "folder"), l.to.file_name().unwrap_or(l.to.as_os_str()).to_string_lossy()), files: l.look(|s| s.files.clone()) }
 }
 
 fn in_front() -> bool {

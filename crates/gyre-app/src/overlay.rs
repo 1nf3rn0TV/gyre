@@ -642,7 +642,7 @@ impl Overlay {
             }
             _ => {}
         }
-        let name = tr(&jobs::title(&self.files)).into_owned();
+        let name = jobs::title(&self.files);
         let page = tr(Page::ALL[self.page].name());
         let (bold, plain) = match self.wheel.phase {
             Phase::Open => (name, match self.picked() {

@@ -157,7 +157,7 @@ impl Panel for Shelf {
                 }
                 let name = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
                 let tx = x + 54.0;
-                p.say(&name, FALLBACK, 14.0, 600.0, tx, y + 10.0, w - tx - 58.0, false, ink, 1.0);
+                p.name(&name, FALLBACK, 14.0, 600.0, tx, y + 10.0, w - tx - 58.0, false, ink, 1.0);
                 let about = if f.is_dir() { "Folder".into() } else { gyre_tools::size(f.metadata().map_or(0, |m| m.len())) };
                 p.say(&about, FALLBACK, 13.0, 400.0, tx, y + 31.0, w - tx - 58.0, false, ink, 0.84);
                 p.cross(cross.x + 16.0, cross.y + 16.0, 5.0, ink, g);
@@ -184,7 +184,7 @@ impl Panel for Shelf {
         if !self.recent && !self.files.is_empty() {
             let some = if self.picked.is_empty() { self.files.clone() } else { self.picked.clone() };
             let label = if self.picked.is_empty() { "Open the wheel for all".to_string() } else { format!("Open the wheel for {}", some.len()) };
-            let cw = p.wide("Clear", 13.5, 600.0) + 32.0;
+            let cw = p.wide("Clear all", 13.5, 600.0) + 32.0;
             let b = area(x, h - 54.0, w - x * 2.0 - cw - 8.0, 40.0);
             if ui.button(&p, 1, b, &label, 1.0, ink, paper) {
                 wheel = Some(some.clone());
@@ -192,7 +192,7 @@ impl Panel for Shelf {
             if b.has(ui.input.at) && ui.input.hit {
                 self.grip = Some((ui.input.at, some));
             }
-            clear = ui.button(&p, 3, area(w - x - cw, h - 54.0, cw, 40.0), "Clear", 0.0, ink, paper);
+            clear = ui.button(&p, 3, area(w - x - cw, h - 54.0, cw, 40.0), "Clear all", 0.0, ink, paper);
         }
         if let Some((t, age)) = &mut self.note {
             *age += ui.dt;

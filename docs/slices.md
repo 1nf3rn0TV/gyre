@@ -315,7 +315,7 @@ SRT, VTT, ASS, LRC and more.
 
 | Tools | On the outer ring |
 |---|---|
-| Shift | +0.5 s, +1 s, +2 s, +5 s, -0.5 s, -1 s, -2 s, -5 s, Other, 25 to 24 fps, 24 to 25 fps |
+| Shift time | +0.5 s, +1 s, +2 s, +5 s, -0.5 s, -1 s, -2 s, -5 s, Other, 25 to 24 fps, 24 to 25 fps |
 | Clean |  |
 | Mend |  |
 | Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |

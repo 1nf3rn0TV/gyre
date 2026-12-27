@@ -240,6 +240,18 @@ pub fn labels(kind: &str, page: Page) -> Vec<&'static str> {
     table().iter().find(|t| t.0 .0 == kind && t.0 .1 == page.key()).map(|t| t.1.iter().map(|l| l.label).collect()).unwrap_or_default()
 }
 
+/// Every word the wheel can show: names of slices and what stands in the middle.
+pub fn texts() -> Vec<&'static str> {
+    fn add(v: &mut Vec<&'static str>, l: &Line) {
+        v.push(l.label);
+        v.extend(l.says);
+        l.subs.iter().for_each(|s| add(v, s));
+    }
+    let mut v = vec![];
+    table().values().flatten().for_each(|l| add(&mut v, l));
+    v
+}
+
 /// Kinds that have a wheel of their own to arrange.
 pub fn kinds() -> Vec<&'static str> {
     let mut v: Vec<&str> = table().keys().filter(|k| k.1 == "tools" && k.0 != "mixed").map(|k| k.0).collect();

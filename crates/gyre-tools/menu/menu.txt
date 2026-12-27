@@ -811,7 +811,7 @@ SBV = to sbv
 TTML = to ttml
 
 [subs tools]
-Shift = shift 1
+Shift time = shift 1
 > +0.5 s = shift 0.5
 > +1 s = shift 1
 > +2 s = shift 2

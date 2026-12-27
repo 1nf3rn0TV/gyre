@@ -101,7 +101,7 @@ impl Panel for Tagger {
         let mut y = 22.0 - off;
         let top = y;
         let name = jobs::title(&self.files);
-        y += p.say(&name, &page.font, 24.0, 600.0, x, y, w - x * 2.0, false, ink, 1.0).1 + 16.0;
+        y += p.name(&name, &page.font, 24.0, 600.0, x, y, w - x * 2.0, false, ink, 1.0).1 + 16.0;
         let mut pick = false;
         if self.covers {
             let side = 132.0;

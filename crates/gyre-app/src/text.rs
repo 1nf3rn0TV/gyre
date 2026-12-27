@@ -148,6 +148,27 @@ impl Text {
     }
 }
 
+impl Text {
+    /// A word on a slice that has this much room, and how much smaller it has to be. Several words may stand in two lines.
+    pub fn label(&self, text: &str, font: &str, size: f32, weight: f32, width: f32, room: f32) -> Result<(Line, f32)> {
+        let one = self.line(text, font, size, weight, width, false)?;
+        let fit = (room / one.w).min(1.0);
+        // the break that leaves the shorter longest line
+        let longest = |i: usize| text[..i].chars().count().max(text[i + 1..].chars().count());
+        let Some(at) = text.match_indices(' ').map(|m| m.0).min_by_key(|i| longest(*i)).filter(|_| fit < 0.92) else { return Ok((one, fit)) };
+        let mut two = self.line(&format!("{}\n{}", &text[..at], &text[at + 1..]), font, size, weight, width, false)?;
+        let small = (room / two.w).min(1.0);
+        if small < fit * 1.12 { return Ok((one, fit)); }
+        unsafe {
+            two.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            two.layout.SetMaxWidth(two.w)?;
+            two.layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * 1.08, size * 0.86)?;
+        }
+        two.h = size * 2.16;
+        Ok((two, small))
+    }
+}
+
 /// A link in a text: where it goes, and the places it stands, as x, y, width and height.
 pub type Link = (String, Vec<[f32; 4]>);
 

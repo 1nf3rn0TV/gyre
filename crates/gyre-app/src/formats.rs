@@ -51,7 +51,7 @@ impl Panel for Formats {
         let x = 28.0;
         let mut y = 20.0;
         y += p.say("Convert to", &page.font, 26.0, 600.0, x, y, w - x * 2.0, false, ink, 1.0).1 + 1.0;
-        y += p.say(&self.title, FALLBACK, 13.5, 400.0, x, y, w - x * 2.0, false, ink, 0.86).1 + 14.0;
+        y += p.name(&self.title, FALLBACK, 13.5, 400.0, x, y, w - x * 2.0, false, ink, 0.86).1 + 14.0;
         if ui.field(&p, 10, area(x, y, w - x * 2.0, 44.0), &mut self.find, "Search, such as HEIC or book", 15.0, ink, paper) {
             self.scroll.to = 0.0;
         }

@@ -436,7 +436,7 @@ impl Devices {
         let it = match (&asks, &self.link) { (Some(c), _) => Some((c.clone(), self.mine, false)), (_, Link::Found(f)) => Some((f.card.clone(), f.mine, false)), (_, Link::Linking(_, c)) => Some((c.clone(), true, true)), _ => None };
         if let Some((card, mine, waits)) = it {
             mates::face(s.p, (&card.kind, Way::Unknown), area(x, a.y + 24.0, 60.0, 60.0), ink, paper, 1.0);
-            s.p.say(&card.name, FALLBACK, 19.0, 600.0, x + 76.0, a.y + 28.0, w - 76.0, false, ink, 1.0);
+            s.p.name(&card.name, FALLBACK, 19.0, 600.0, x + 76.0, a.y + 28.0, w - 76.0, false, ink, 1.0);
             s.p.say(if waits { "Say yes there as well" } else if mine { "Is this your own device?" } else { "Is this your friend's device?" }, FALLBACK, 13.5, 400.0, x + 76.0, a.y + 56.0, w - 76.0, false, ink, 0.9);
             if waits { bar(s, area(x, a.y + 112.0, w.min(260.0), 5.0), None, clock); return; }
             s.p.say(if mine { "It can send files here without asking, and sees your other devices." } else { "It sees this PC, and you are asked before it sends anything." }, FALLBACK, 13.5, 400.0, x, a.y + 104.0, w, true, ink, 0.92);
@@ -511,7 +511,7 @@ impl Devices {
         let there = s.ui.flow(id + 3, mates::here(d.way) as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
         mates::face(s.p, (&d.kind, d.way), area(r.x + 14.0, r.y + 14.0, 52.0, 52.0), ink, paper, there);
         let (tx, tw) = (r.x + 82.0, r.w - 82.0 - 52.0);
-        s.p.say(&d.name, FALLBACK, 16.0, 600.0, tx, r.y + 17.0, tw, false, ink, 1.0);
+        s.p.name(&d.name, FALLBACK, 16.0, 600.0, tx, r.y + 17.0, tw, false, ink, 1.0);
         s.p.say(mates::way(d.way), FALLBACK, 13.5, 400.0, tx, r.y + 41.0, tw, false, ink, 0.88);
         let (cx, cy) = (r.x + r.w - 29.0, r.y + 31.0);
         let asks = self.leave.as_deref() == Some(&d.id);

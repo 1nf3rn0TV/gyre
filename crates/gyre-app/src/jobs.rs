@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime};
 pub fn title(files: &[PathBuf]) -> String {
     match files {
         [one] => one.file_stem().unwrap_or(one.as_os_str()).to_string_lossy().into_owned(),
-        many => format!("{} files", many.len()),
+        many => crate::words::tr(&format!("{} files", many.len())).into_owned(),
     }
 }
 
@@ -210,7 +210,7 @@ pub fn carry(files: &[PathBuf], dir: &Path, mv: bool) -> Result<Finished> {
         now.push(to);
     }
     remember(p);
-    Ok(Finished { title: if mv { "Moved" } else { "Copied" }.into(), note: format!("to {}", dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy()), files: now })
+    Ok(Finished { title: if mv { "Moved" } else { "Copied" }.into(), note: format!("{} {}", crate::words::sense("to", "folder"), dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy()), files: now })
 }
 
 fn why(e: &anyhow::Error, job: &Job) -> Why {

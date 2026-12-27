@@ -745,7 +745,7 @@ impl Panel for Float {
                     p.image(b, crate::pictures::fit(area((w - side) / 2.0, 18.0, side, side), (s.width, s.height)), 0.0, solid);
                 }
                 let tw = p.wide(&self.title, 13.0, 600.0).min(w - 20.0);
-                p.say(&self.title, FALLBACK, 13.0, 600.0, (w - tw) / 2.0, h - 32.0, w - 20.0, false, ink, solid);
+                p.name(&self.title, FALLBACK, 13.0, 600.0, (w - tw) / 2.0, h - 32.0, w - 20.0, false, ink, solid);
                 busy = b.is_none();
             }
             Shows::Reel(all, at) => {
@@ -764,7 +764,7 @@ impl Panel for Float {
                 if sounds {
                     p.fill(whole, r, paper, 0.97 * solid);
                     p.ring(area(0.5, 0.5, w - 1.0, h - 1.0), r, 1.0, ink, 0.12);
-                    p.say(&self.title, &page.font, 17.0, 600.0, 18.0, 16.0, w - 60.0, false, ink, 1.0);
+                    p.name(&self.title, &page.font, 17.0, 600.0, 18.0, 16.0, w - 60.0, false, ink, 1.0);
                     bars = 1.0;
                 } else if let Some(b) = f.frame(gpu) {
                     p.placed(&b, whole, r, cover(f.size().unwrap_or((16.0, 9.0))), solid);
@@ -862,7 +862,7 @@ impl Panel for Float {
             Shows::Note(f) => {
                 p.fill(whole, r, paper, 0.97 * solid);
                 p.ring(area(0.5, 0.5, w - 1.0, h - 1.0), r, 1.0, ink, 0.16);
-                p.say(&self.title, &page.font, 14.0, 600.0, 18.0, 13.0, w - 64.0, false, ink, 0.9);
+                p.name(&self.title, &page.font, 14.0, 600.0, 18.0, 13.0, w - 64.0, false, ink, 0.9);
                 if ui.field(&p, 20, area(8.0, 40.0, w - 16.0, h - 48.0), f, "Write something", 15.0, ink, paper) {
                     self.edited = 0.0;
                 }

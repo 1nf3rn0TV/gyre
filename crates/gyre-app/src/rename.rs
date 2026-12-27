@@ -132,12 +132,12 @@ impl Panel for Rename {
             if new == old { same += 1; }
             if i < first || i as f32 * row > off + view.h { continue; }
             let ry = y + 8.0 + i as f32 * row - off;
-            p.say(&old, FALLBACK, 14.0, 400.0, x, ry, half - 12.0, false, ink, if new == old { 0.9 } else { 0.72 });
+            p.name(&old, FALLBACK, 14.0, 400.0, x, ry, half - 12.0, false, ink, if new == old { 0.9 } else { 0.72 });
             let g = ui.flow(100_000 + i as u32, (new != old && !new.is_empty()) as i32 as f32, 240.0, 26.0).clamp(0.0, 1.0);
             if new.is_empty() && !self.new.is_empty() {
                 p.say("This name can not be used", FALLBACK, 14.0, 600.0, x + half + 12.0, ry, half, false, ink, 0.95);
             } else if g > 0.01 {
-                p.say(new, FALLBACK, 14.0, 600.0, x + half + 12.0 + 8.0 * (1.0 - g), ry, half, false, ink, g);
+                p.name(new, FALLBACK, 14.0, 600.0, x + half + 12.0 + 8.0 * (1.0 - g), ry, half, false, ink, g);
             }
         }
         self.scroll.tall = self.files.len() as f32 * row + 20.0;

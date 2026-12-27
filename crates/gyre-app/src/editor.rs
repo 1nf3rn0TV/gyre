@@ -1064,7 +1064,7 @@ impl Editor {
                 }
                 y += a.h + 12.0;
                 let half = (w - 8.0) / 2.0;
-                if ui!().button(p, 292, area(x, y, half, 36.0), "Clear", 0.0, ink, paper) { self.pad.clear(); }
+                if ui!().button(p, 292, area(x, y, half, 36.0), "Clear all", 0.0, ink, paper) { self.pad.clear(); }
                 if ui!().button(p, 294, area(x + half + 8.0, y, half, 36.0), "Put it down", 1.0, ink, paper) { self.put_sign(0.5); }
                 y += 46.0;
                 if ui!().button(p, 296, area(x, y, w, 36.0), "Use a picture of it", 0.0, ink, paper) { self.add_picture(); }
