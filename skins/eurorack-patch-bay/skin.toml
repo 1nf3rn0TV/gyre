@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Eurorack patch bay"
+author = "Antigravity Swarm"
+about = "A synthesizer panel with bolts, jacks and meters that dance."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#edf2f7"
+paper = "#111419"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Picked amber", value = "#ff9d2e" }
+panel_col = { kind = "color", label = "Metal", value = "#2b3038" }
+led_col = { kind = "color", label = "Meter green", value = "#36e87a" }
+text = { kind = "color", label = "Text", value = "#eef3f8" }
+text_picked = { kind = "color", label = "Picked text", value = "#180f05" }
+text_center = { kind = "color", label = "Centre text", value = "#ffdfaa" }
+vu_drive = { kind = "number", label = "Meter movement", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+brushed = { kind = "number", label = "Brushed metal", value = 0.70, min = 0.0, max = 1.2, step = 0.05 }
+patch_glow = { kind = "toggle", label = "Jack glow", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 14.5, min = 11, max = 22, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 235, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Monte Carlo roulette"
+author = "Antigravity Swarm"
+about = "A roulette wheel. The ball drops into the pocket you point at."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.63
+twist = 0.0
+open_turn = 0.7854
+
+[page]
+ink = "#f6ebd4"
+paper = "#0c2219"
+font = "Georgia, Garamond"
+
+[vars]
+accent = { kind = "color", label = "Brass", value = "#ebd07a" }
+rosewood = { kind = "color", label = "Wood", value = "#5c1f16" }
+rouge_col = { kind = "color", label = "Red", value = "#801520" }
+emerald_zero = { kind = "color", label = "Zero green", value = "#0e5435" }
+text = { kind = "color", label = "Text", value = "#faf0da" }
+text_picked = { kind = "color", label = "Picked text", value = "#1b1008" }
+text_center = { kind = "color", label = "Centre text", value = "#fbf1da" }
+lacquer_gloss = { kind = "number", label = "Lacquer polish", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+ivory_ball = { kind = "toggle", label = "Ball", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Garamond" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 240, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }

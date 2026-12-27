@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Pentelic colonnade"
+author = "Antigravity Swarm"
+about = "White marble with a wreath of golden leaves."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#11243d"
+paper = "#efe9dd"
+font = "Georgia, Cambria"
+
+[vars]
+accent = { kind = "color", label = "Gold", value = "#e0b348" }
+marble = { kind = "color", label = "Marble", value = "#f0eadc" }
+aegean = { kind = "color", label = "Picked blue", value = "#0f3d73" }
+text = { kind = "color", label = "Text", value = "#10243d" }
+text_picked = { kind = "color", label = "Picked text", value = "#fcf8ef" }
+text_center = { kind = "color", label = "Centre text", value = "#fdf9ef" }
+vein_richness = { kind = "number", label = "Veins", value = 0.9, min = 0.0, max = 1.8, step = 0.05 }
+sun_gold = { kind = "number", label = "Shine of the leaves", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+key_frieze = { kind = "toggle", label = "Greek pattern", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Quicksilver ferro"
+author = "Antigravity Swarm"
+about = "Liquid metal that grows spikes toward your cursor."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#e8f0f8"
+paper = "#0c0f15"
+font = "Segoe UI Variable Display, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Picked glow", value = "#5ce1ff" }
+chrome_tint = { kind = "color", label = "Metal", value = "#b8cde0" }
+text = { kind = "color", label = "Text", value = "#f2f7fc" }
+text_picked = { kind = "color", label = "Picked text", value = "#080c12" }
+text_center = { kind = "color", label = "Centre text", value = "#f0f5fa" }
+spike_height = { kind = "number", label = "Spikes", value = 1.05, min = 0.2, max = 1.8, step = 0.05 }
+fluid_ripple = { kind = "number", label = "Ripple", value = 0.85, min = 0.0, max = 1.8, step = 0.05 }
+oil_sheen = { kind = "number", label = "Oil rainbow", value = 0.55, min = 0.0, max = 1.4, step = 0.05 }
+droplets = { kind = "toggle", label = "Drops", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 230.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.05 }

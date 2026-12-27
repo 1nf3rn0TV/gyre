@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Prism foil star"
+author = "Antigravity Swarm"
+about = "A star of holographic foil. Its rainbow turns with your cursor."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.665
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#f2f5ff"
+paper = "#0c0e16"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#68d8ff" }
+foil_base = { kind = "color", label = "Foil", value = "#181c2b" }
+text = { kind = "color", label = "Text", value = "#f6f8ff" }
+text_picked = { kind = "color", label = "Picked text", value = "#0a0c14" }
+text_center = { kind = "color", label = "Centre text", value = "#f7f9ff" }
+prism_shift = { kind = "number", label = "Rainbow shift", value = 0.0, min = 0.0, max = 1.0, step = 0.02 }
+diffraction = { kind = "number", label = "Rainbow", value = 1.15, min = 0.0, max = 2.0, step = 0.05 }
+guilloche = { kind = "number", label = "Etched lines", value = 1.0, min = 0.0, max = 1.6, step = 0.05 }
+sparkle_foil = { kind = "toggle", label = "Sparkles", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }

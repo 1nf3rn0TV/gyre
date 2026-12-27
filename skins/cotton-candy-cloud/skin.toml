@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Cotton candy cloud"
+author = "Antigravity Swarm"
+about = "A soft pink cloud with little stars. The slice you pick turns to jelly."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.67
+twist = 0.0
+open_turn = -0.32
+
+[page]
+ink = "#3e1f47"
+paper = "#fdf2f8"
+font = "Segoe UI Variable Display, Bahnschrift"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#c72874" }
+cotton_pink = { kind = "color", label = "Pink", value = "#ffc8e6" }
+sky_mint = { kind = "color", label = "Sky blue", value = "#c4ebff" }
+text = { kind = "color", label = "Text", value = "#472252" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#45214f" }
+pearl_sheen = { kind = "number", label = "Pearl sheen", value = 1.0, min = 0.0, max = 1.8, step = 0.05 }
+jelly_gloss = { kind = "number", label = "Jelly gloss", value = 1.15, min = 0.0, max = 2.0, step = 0.05 }
+star_charms = { kind = "toggle", label = "Stars", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Bahnschrift" }
+font_size = { kind = "number", label = "Text size", value = 16.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 226, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

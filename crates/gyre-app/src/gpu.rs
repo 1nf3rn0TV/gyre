@@ -39,7 +39,11 @@ pub enum Behind {
     /// A picture of a desktop, shown up to this distance from the centre.
     Picture { reveal: f32 },
     /// A small rounded square with the wheel in it. Half its side, in pixels.
-    Thumb { half: f32 },
+    Thumb {
+        half: f32,
+        /// How far it has faded away, from 0 to 1.
+        gone: f32,
+    },
 }
 
 impl Frame {
@@ -63,7 +67,7 @@ impl Frame {
             Behind::Desktop => [1.0, 0.0, 0.0, 0.0],
             Behind::Ground { reveal } => [0.0, 1.0, 0.0, reveal],
             Behind::Picture { reveal } => [1.0, 1.0, 0.0, reveal],
-            Behind::Thumb { half } => [0.0, 1.0, half, 0.0],
+            Behind::Thumb { half, gone } => [0.0, 1.0, half, gone],
         };
         Frame {
             view: [centre.0, centre.1, size.0 as f32, size.1 as f32],
@@ -94,6 +98,7 @@ pub struct Gpu {
 }
 
 /// Something to draw on: a window's next picture, or a picture kept in memory.
+#[derive(Clone)]
 pub struct Canvas {
     pub rtv: ID3D11RenderTargetView,
     pub bitmap: ID2D1Bitmap1,
@@ -305,6 +310,18 @@ impl Gpu {
 
     pub fn clear(&self, c: &Canvas, rgba: [f32; 4]) {
         unsafe { self.ctx.ClearRenderTargetView(&c.rtv, &rgba) };
+    }
+
+    /// A skin in a small square, kept as a picture.
+    pub fn small(&self, skin: &Skin, ps: &ID3D11PixelShader, w: &Wheel, side: u32) -> Result<ID2D1Bitmap1> {
+        let t = self.texture(side, side)?;
+        let c = Canvas::on(self, &t)?;
+        self.clear(&c, [0.0; 4]);
+        let half = side as f32 / 2.0;
+        self.draw(&c, ps, &Frame::new(skin, w, (half, half), c.size, half * 0.72, 11.0, Behind::Thumb { half, gone: 0.0 }), None, None);
+        // the same memory again, this time to read from
+        let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
+        Ok(unsafe { self.d2d.CreateBitmapFromDxgiSurface(&t.cast::<IDXGISurface>()?, Some(&props))? })
     }
 
     /// Draw a skin. `only` limits it to a part of the target.

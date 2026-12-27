@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Mariner brass sextant"
+author = "Antigravity Swarm"
+about = "A ship's compass on old card. Its needle follows your cursor."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.42
+
+[page]
+ink = "#f3e5c5"
+paper = "#0d1824"
+font = "Palatino Linotype, Georgia, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Brass", value = "#d9ae57" }
+parchment = { kind = "color", label = "Card", value = "#ede0c4" }
+patina = { kind = "color", label = "Green patina", value = "#1f5a52" }
+marine_blue = { kind = "color", label = "Picked enamel", value = "#133457" }
+text = { kind = "color", label = "Text", value = "#152334" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff6de" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2d4" }
+aging = { kind = "number", label = "Wear of the card", value = 0.55, min = 0.0, max = 1.2, step = 0.05 }
+needle_on = { kind = "toggle", label = "Compass needle", value = true }
+font = { kind = "font", label = "Font", value = "Palatino Linotype, Georgia, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

@@ -28,11 +28,12 @@ use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod changer;
+
 /// The column of controls: where it starts and how wide it is.
 const X: f32 = 40.0;
 const COL: f32 = 372.0;
 const SIDE: f32 = X + COL + 40.0;
-const THUMB: f32 = 84.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
 const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
 pub const TABS: [&str; 7] = ["Skins", "Wheel", "Workshop", "Downloads", "Devices", "Modules", "Settings"];
@@ -64,13 +65,12 @@ fn wide(text: &Text, t: &str, s: f32) -> f32 {
 
 // ---------- skins on the shelf ----------
 
-/// The numbers of the keys on the corners of the skins.
-const KEYS: u32 = 5_000_000;
-
 struct Item {
     skin: Skin,
     built_in: bool,
     ready: Option<Dressed>,
+    /// The compiler has it, or had it.
+    asked: bool,
     broken: Option<String>,
     files: Option<SystemTime>,
 }
@@ -83,18 +83,31 @@ struct Made {
     code: std::result::Result<Vec<u8>, SkinError>,
 }
 
-fn compiler() -> (Sender<(String, Skin, bool)>, Receiver<Made>) {
-    let (ask, asked) = channel::<(String, Skin, bool)>();
+/// A few compilers at work. One skin always goes to the same one, so an older version never arrives after a newer one.
+struct Ask(Vec<Sender<(String, Skin, bool)>>);
+impl Ask {
+    fn send(&self, what: (String, Skin, bool)) {
+        let n = what.0.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize)) % self.0.len();
+        let _ = self.0[n].send(what);
+    }
+}
+
+fn compiler() -> (Ask, Receiver<Made>) {
     let (answer, answers) = channel();
-    std::thread::spawn(move || {
-        while let Ok((id, skin, pasted)) = asked.recv() {
-            let code = compile::code(&skin);
-            if answer.send(Made { id, skin, pasted, code }).is_err() {
-                break;
+    let ask = (0..3).map(|_| {
+        let (ask, asked) = channel::<(String, Skin, bool)>();
+        let answer = answer.clone();
+        std::thread::spawn(move || {
+            while let Ok((id, skin, pasted)) = asked.recv() {
+                let code = compile::code(&skin);
+                if answer.send(Made { id, skin, pasted, code }).is_err() {
+                    break;
+                }
             }
-        }
+        });
+        ask
     });
-    (ask, answers)
+    (Ask(ask.collect()), answers)
 }
 
 fn changed_at(id: &str) -> Option<SystemTime> {
@@ -121,6 +134,10 @@ fn dress(gpu: &Gpu, skin: &Skin, code: &[u8], check: bool) -> std::result::Resul
 enum Todo {
     Tab(usize),
     Show(usize),
+    /// The next skin, or the one before.
+    Step(i32),
+    /// The page with all skins.
+    All(bool),
     Wear,
     Prompt,
     Fix(String),
@@ -168,7 +185,7 @@ pub struct Studio {
     tab: usize,
     shelf: Vec<Item>,
     at: usize,
-    ask: Sender<(String, Skin, bool)>,
+    ask: Ask,
     made: Receiver<Made>,
     /// The skin that was shown before, while the new one opens over it.
     before: Option<Dressed>,
@@ -187,7 +204,7 @@ pub struct Studio {
     asked: Option<(usize, usize, bool, Instant)>,
     demo: f32,
     alone: f32,
-    minis: Vec<Wheel>,
+    changer: changer::Changer,
 
     open: Option<String>,
     /// Scroll until the control that was just opened can be seen.
@@ -201,8 +218,6 @@ pub struct Studio {
     fonts: Vec<String>,
     font_scroll: Spring,
     font_to: f32,
-    row_scroll: Spring,
-    row_to: f32,
 
     desktop: bool,
     picture: Option<ID3D11ShaderResourceView>,
@@ -249,14 +264,11 @@ impl Studio {
             .map(|e| {
                 let mut skin = e.skin;
                 settings.dress(&mut skin);
-                Item { files: changed_at(&skin.id), skin, built_in: e.built_in, ready: None, broken: None }
+                Item { files: changed_at(&skin.id), skin, built_in: e.built_in, ready: None, asked: false, broken: None }
             })
             .collect();
         let at = shelf.iter().position(|i| i.skin.id == worn.skin.id).unwrap_or(0);
         shelf[at].ready = Some(worn.clone());
-        for i in shelf.iter().filter(|i| i.ready.is_none()) {
-            let _ = ask.send((i.skin.id.clone(), i.skin.clone(), false));
-        }
         let still = no_motion();
         let slices = examples(0);
         let mut wheel = Wheel::new(slices.len(), worn.skin.shape.twist);
@@ -271,7 +283,7 @@ impl Studio {
             time: 0.0,
             todo: vec![],
             tab: SKINS,
-            minis: shelf.iter().map(|i| mini(&i.skin)).collect(),
+            changer: changer::Changer::new(at),
             shelf,
             at,
             ask,
@@ -299,8 +311,6 @@ impl Studio {
             fonts: text.families.iter().filter(|f| !f.starts_with('@') && !symbols.iter().any(|s| f.to_lowercase().contains(s))).cloned().collect(),
             font_scroll: Spring::default(),
             font_to: 0.0,
-            row_scroll: Spring::default(),
-            row_to: 0.0,
             desktop: false,
             picture: None,
             welcome: hello.then(welcome::Welcome::new),
@@ -544,10 +554,11 @@ impl Studio {
         Ok(())
     }
 
-    /// Wait until every skin can be drawn.
+    /// Wait until every skin that is seen can be drawn.
     pub fn wait(&mut self, gpu: &Gpu, settings: &Settings) {
         let t0 = Instant::now();
-        while self.shelf.iter().any(|i| i.ready.is_none() && i.broken.is_none()) && t0.elapsed().as_secs() < 40 {
+        self.want(self.at);
+        while self.shelf.iter().any(|i| i.asked && i.ready.is_none() && i.broken.is_none()) && t0.elapsed().as_secs() < 40 {
             self.collect(gpu, settings);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -556,6 +567,7 @@ impl Studio {
     /// One frame of a preview, a fixed time after the last one.
     pub fn film(&mut self, gpu: &Gpu, text: &Text, settings: &mut Settings, worn: &mut Dressed, dt: f32) -> Result<Vec<u8>> {
         self.tick(gpu, text, settings, worn, dt)?;
+        self.wait(gpu, settings);
         Ok(gpu.read(&self.surface.texture()?)?.0)
     }
 
@@ -569,7 +581,9 @@ impl Studio {
 
     /// Skins that finished compiling.
     fn collect(&mut self, gpu: &Gpu, settings: &Settings) {
-        while let Ok(m) = self.made.try_recv() {
+        let t0 = Instant::now();
+        // many can be done at once, and the window has to stay smooth
+        while let Some(m) = (t0.elapsed().as_millis() < 5).then(|| self.made.try_recv().ok()).flatten() {
             let own = self.shelf.iter().position(|i| i.skin.id == m.id);
             let check = m.pasted || own.is_some_and(|i| !self.shelf[i].built_in);
             let made = match m.code {
@@ -589,8 +603,7 @@ impl Studio {
                     }
                     Ok(None) => {
                         let name = d.skin.name.clone();
-                        self.minis.push(mini(&d.skin));
-                        self.shelf.push(Item { files: changed_at(&d.skin.id), skin: d.skin.clone(), built_in: false, ready: Some(d), broken: None });
+                        self.shelf.push(Item { files: changed_at(&d.skin.id), skin: d.skin.clone(), built_in: false, ready: Some(d), asked: true, broken: None });
                         self.tell(format!("{name} is ready. Change it here, or press Use this skin."), None);
                         self.todo.push(Todo::Show(self.shelf.len() - 1));
                     }
@@ -659,9 +672,7 @@ impl Studio {
         i.files = now;
         let (id, name) = (i.skin.id.clone(), i.skin.name.clone());
         match store::read_skin(&store::skins_dir().join(&id)) {
-            Ok(s) => {
-                let _ = self.ask.send((id, s, false));
-            }
+            Ok(s) => self.ask.send((id, s, false)),
             Err(e) => self.tell(format!("{name} does not work: {e}"), None),
         }
     }
@@ -700,20 +711,22 @@ impl Studio {
         // a page as wide as the window has no room for it
         let wide_page = step.is_none() && self.tab >= WORKSHOP;
         let shelf = step.map_or(self.tab == SKINS, |s| s == 1);
+        self.changer.all &= shelf;
+        let grid = self.changer.all;
         // the page for skins has a simple wheel, the others the real one with its outer ring
         let live = !shelf;
-        let out = self.ui.flow(24, wide_page as i32 as f32, 90.0, 19.0);
-        let low = self.ui.flow(25, 1.0 - shelf as i32 as f32, 120.0, 22.0);
-        let under = 156.0 - 120.0 * low;
+        let out = self.ui.flow(24, (wide_page || grid) as i32 as f32, 90.0, 19.0);
+        let low = self.ui.flow(25, 1.0 - (shelf && !grid) as i32 as f32, 120.0, 22.0);
+        let under = changer::UNDER - (changer::UNDER - 36.0) * low;
         let room = ((h - 76.0 - under) / 2.0).min((w - SIDE) / 2.0 - 20.0);
         let full = now.skin.number("size") * (room / 1.06 / 300.0).min(1.0);
         let radius = self.ui.flow(26, if live && !wide_page { full.min(room / 1.66) } else { full }, 120.0, 22.0).max(20.0);
         let mid = (SIDE + (w - SIDE) / 2.0 - 10.0 + out * ((w - SIDE) / 2.0 + radius * 1.3), 76.0 + (h - 76.0 - under) / 2.0);
         self.offer(live, now.skin.shape.twist);
         let over = (self.ui.input.at.0 - mid.0, mid.1 - self.ui.input.at.1);
-        let near = !wide_page && over.0.hypot(over.1) < radius * if live { 1.72 } else { 1.35 } && self.ui.held.is_none_or(|h| h == 1) && self.ui.input.at.0 > SIDE - 20.0;
+        let near = !wide_page && !grid && over.0.hypot(over.1) < radius * if live { 1.72 } else { 1.35 } && self.ui.held.is_none_or(|h| h == 1) && self.ui.input.at.0 > SIDE - 20.0;
         // left alone, the wheel shows itself off: a slow pointer walks around it
-        self.alone = if near || self.ui.still || wide_page { 0.0 } else { self.alone + self.ui.dt };
+        self.alone = if near || self.ui.still || wide_page || grid { 0.0 } else { self.alone + self.ui.dt };
         let walk = self.alone * if live { 0.36 } else { 0.55 };
         let (mx, my) = match near {
             true => (over.0 / radius, over.1 / radius),
@@ -767,50 +780,9 @@ impl Studio {
         let far = (mid.0.max(w).hypot(h) / radius) * 1.05 + 0.5;
         let picture = self.picture.clone();
         let labels: Vec<String> = self.slices.iter().map(|s| tr(&s.label).into_owned()).collect();
-        // the row of skins
-        let count = self.shelf.len() as f32;
-        let gap = 20.0;
-        let row_w = count * THUMB + (count - 1.0) * gap;
-        let down = low * 190.0;
-        let row = area(SIDE - 10.0, h - 150.0 + down, w - SIDE, 140.0);
-        let most = (row_w - row.w + 40.0).max(0.0);
-        if row.has(self.ui.input.at) && self.ui.input.turn != 0.0 {
-            self.row_to -= self.ui.input.turn * 160.0;
-            self.ui.input.turn = 0.0;
-        }
-        self.row_to = self.row_to.clamp(0.0, most);
-        glide(&mut self.row_scroll, self.row_to, self.ui.dt, self.ui.still);
-        let row_x = if most > 0.0 { row.x + 20.0 - self.row_scroll.x } else { SIDE + (w - SIDE) / 2.0 - 10.0 - row_w / 2.0 };
-        let thumb = |i: usize| area(row_x + i as f32 * (THUMB + gap), h - 136.0 + down, THUMB, THUMB);
-        let mut minis = std::mem::take(&mut self.minis);
-        // the key that takes a skin away stands on its corner while the pointer is there
-        let corner = |i: usize| { let a = thumb(i); area(a.x + a.w - 19.0, a.y - 9.0, 28.0, 28.0) };
-        let mut keys: Vec<(usize, f32, f32)> = Vec::new();
-        for (i, m) in minis.iter_mut().enumerate() {
-            let a = thumb(i);
-            let own = !self.shelf[i].built_in && low < 0.02;
-            let on = own && corner(i).has(self.ui.input.at);
-            // the key comes first, since it lies on top of the picture
-            let (over, held, gone) = if on || own && self.ui.held == Some(KEYS + i as u32) { self.ui.touch(KEYS + i as u32, corner(i)) } else { (false, false, false) };
-            if gone {
-                self.todo.push(Todo::Remove(i));
-            }
-            let (hover, _, click) = if on || held { (true, false, false) } else { self.ui.touch(200 + i as u32, area(a.x - gap / 2.0, a.y - 6.0, a.w + gap, a.h + 34.0)) };
-            if click {
-                self.todo.push(Todo::Show(i));
-            }
-            if own {
-                let seen = self.ui.flow(KEYS + 1000 + i as u32, hover as i32 as f32, 420.0, 34.0).clamp(0.0, 1.0);
-                let lit = self.ui.flow(KEYS + 2000 + i as u32, over as i32 as f32, 420.0, 34.0).clamp(0.0, 1.0);
-                if seen > 0.01 { keys.push((i, seen, lit)); }
-            }
-            m.still = self.ui.still;
-            let r = THUMB * 0.39;
-            let q = ((self.ui.input.at.0 - a.x - THUMB / 2.0) / r, (a.y + THUMB / 2.0 - self.ui.input.at.1) / r);
-            if hover { m.step(self.ui.dt, q.0, q.1) } else { m.step(self.ui.dt, 6.0, 6.0) }
-        }
+        let seen = self.change(w, h, (room / 1.06).min(300.0), low, shelf);
 
-        let c = self.surface.canvas(gpu)?;
+        let c = &self.surface.canvas(gpu)?.clone();
         gpu.clear(c, [paper[0], paper[1], paper[2], 1.0]);
         let look = |d: &Dressed, behind: Behind, only: Option<RECT>| {
             draw(gpu, text, c, &Look {
@@ -853,25 +825,16 @@ impl Studio {
                 gpu.d2d.SetTarget(&target);
                 gpu.d2d.BeginDraw();
                 let p = Pen { d: &gpu.d2d, text, s };
-                let x = (row_x - 18.0).max(row.x + 4.0);
-                p.fill(area(x, h - 152.0, (row_w + 36.0).min(w - x - 14.0), 140.0), 26.0, paper, 0.84);
+                self.back(&p, &seen, w, h, paper);
                 p.fill(area(X - 5.0, 27.0, tabs_w + 10.0, 46.0), 23.0, paper, 0.84);
-                p.fill(area(kinds_x - 5.0, kinds_y - 5.0, kinds_w + 10.0, 46.0), 23.0, paper, 0.84);
-                p.fill(area(w - 37.0 - views_w, 27.0, views_w + 10.0, 46.0), 23.0, paper, 0.84);
+                p.fill(area(kinds_x - 5.0, kinds_y - 5.0 - (kinds_y + 48.0) * out, kinds_w + 10.0, 46.0), 23.0, paper, 0.84);
+                p.fill(area(w - 37.0 - views_w, 27.0 - 78.0 * out, views_w + 10.0, 46.0), 23.0, paper, 0.84);
                 let end = gpu.d2d.EndDraw(None, None);
                 gpu.d2d.SetTarget(None);
                 end?;
             }
         }
-        for (i, (item, m)) in self.shelf.iter().zip(&minis).enumerate().filter(|_| low < 0.98) {
-            let a = thumb(i);
-            if let Some(d) = item.ready.as_ref().map(|d| if i == self.at { &now } else { d }) {
-                let half = THUMB / 2.0 * s;
-                let f = Frame::new(&d.skin, m, ((a.x + THUMB / 2.0) * s, (a.y + THUMB / 2.0) * s), c.size, half * 0.78, self.time + 5.0, Behind::Thumb { half });
-                gpu.draw(c, &d.ps, &f, None, Some(RECT { left: split - (10.0 * s) as i32, ..whole }));
-            }
-        }
-        self.minis = minis;
+        self.draw_small(gpu, c, &seen, &now);
 
         // ----- everything written -----
         let target = c.bitmap.clone();
@@ -880,27 +843,7 @@ impl Studio {
             gpu.d2d.BeginDraw();
         }
         let p = Pen { d: &gpu.d2d, text, s };
-        let ring = thumb(self.at);
-        let rx = self.ui.flow(20, ring.x + if most > 0.0 { self.row_scroll.x } else { 0.0 }, 300.0, 27.0) - if most > 0.0 { self.row_scroll.x } else { 0.0 };
-        p.ring(area(rx - 5.0, ring.y - 5.0, THUMB + 10.0, THUMB + 10.0), 25.0, 2.5, ink, 1.0);
-        for i in 0..self.shelf.len() {
-            let a = thumb(i);
-            if self.shelf[i].ready.is_none() {
-                p.fill(a, 20.0, ink, 0.10);
-                let word = if self.shelf[i].broken.is_some() { "Broken" } else { "Loading" };
-                p.mid(word, 12.5, 500.0, a.x + THUMB / 2.0, a.y + THUMB / 2.0, ink, 0.86);
-            }
-            let name = self.shelf[i].skin.name.clone();
-            let l = text.line(&name, FALLBACK, 12.5 * s, 500.0, (THUMB + gap - 4.0) * s, false)?;
-            l.middle(&gpu.d2d, (a.x + THUMB / 2.0) * s, (a.y + THUMB + 20.0) * s, 1.0, ink, if i == self.at { 1.0 } else { 0.84 });
-        }
-        for (i, seen, lit) in keys {
-            let ((x, y), t) = (corner(i).mid(), self.ui.tone);
-            let r = 12.0 * (0.7 + 0.3 * seen) + lit;
-            p.dot(x, y + 2.0, r, mix(paper, t.side, lit), seen);
-            p.dot(x, y, r, mix(mix(paper, ink, 0.18), t.lit, lit), seen);
-            p.cross(x, y, 3.6, mix(ink, t.text, lit), seen);
-        }
+        self.write_small(&p, &seen, w, h, ink, paper);
         if out < 0.98 {
             let up = kinds_y - (kinds_y + 38.0) * out;
             if let (_, Some(i)) = self.ui.segments(&p, 40, kinds_x, up, 36.0, kinds, self.kind.min(kinds.len() - 1), ink, paper, None) {
@@ -973,7 +916,7 @@ impl Studio {
         let item = &self.shelf[self.at];
         let (skin, item_built_in) = (item.skin.clone(), item.built_in);
         let mut y = 92.0;
-        y += p.say(&skin.name, &now.skin.page.font, 36.0, 600.0, X - 2.0, y, COL, true, ink, 1.0).1 + 8.0;
+        y += p.name(&skin.name, &now.skin.page.font, 36.0, 600.0, X - 2.0, y, COL, true, ink, 1.0).1 + 8.0;
         let about = if item.built_in { skin.about.clone() } else { format!("{} Made by {}.", skin.about, skin.author) };
         y += self.ui.body(p, about.trim(), X, y, COL, ink) + 14.0;
 
@@ -1109,9 +1052,14 @@ impl Studio {
     }
 
     fn show(&mut self, i: usize) {
-        if i == self.at || i >= self.shelf.len() {
+        if i >= self.shelf.len() {
             return;
         }
+        self.changer.turn_to(i, self.shelf.len());
+        if i == self.at {
+            return;
+        }
+        self.want(i);
         if let Some(b) = &self.shelf[i].broken {
             let text = format!("{} does not work: {b}", self.shelf[i].skin.name);
             self.tell(text, None);
@@ -1129,8 +1077,8 @@ impl Studio {
         for k in std::mem::take(&mut self.ui.input.keys) {
             match VIRTUAL_KEY(k) {
                 _ if self.ui.focus.is_some() => {}
-                VK_LEFT if self.at > 0 && self.tab == SKINS => self.todo.push(Todo::Show(self.at - 1)),
-                VK_RIGHT if self.tab == SKINS => self.todo.push(Todo::Show(self.at + 1)),
+                VK_LEFT if self.tab == SKINS => self.todo.push(Todo::Step(-1)),
+                VK_RIGHT if self.tab == SKINS => self.todo.push(Todo::Step(1)),
                 VK_ESCAPE if self.open.is_some() => self.open = None,
                 VK_ESCAPE => app::send(app::Event::Closed(self.hwnd.0 as isize)),
                 VK_RETURN if self.tab == SKINS && self.welcome.is_none() => self.todo.push(Todo::Wear),
@@ -1165,7 +1113,7 @@ impl Studio {
                 Todo::Take(g) => {
                     self.tab = SKINS;
                     self.tell(format!("Checking {}.", g.skin.name), None);
-                    let _ = self.ask.send((String::new(), g.skin.clone(), true));
+                    self.ask.send((String::new(), g.skin.clone(), true));
                     self.taking.insert(gyre_tools::net::hash(g.skin.to_text().as_bytes()), *g);
                 }
                 Todo::Find(id) => {
@@ -1179,8 +1127,8 @@ impl Studio {
                         Ok(()) => {
                             if i == self.at { self.show(i - 1); }
                             self.shelf.remove(i);
-                            self.minis.remove(i);
                             if self.at > i { self.at -= 1; }
+                            self.changer.sorted(self.at);
                             self.gone = Some(Gone { changes: settings.changes.remove(&id), worn: worn.skin.id == id, id: id.clone() });
                             // the wheel wears what is shown now, not something that is gone
                             if worn.skin.id == id {
@@ -1204,9 +1152,8 @@ impl Studio {
                         Ok(mut skin) => {
                             if let Some(c) = g.changes { settings.changes.insert(g.id.clone(), c); }
                             settings.dress(&mut skin);
-                            self.minis.push(mini(&skin));
-                            let _ = self.ask.send((g.id.clone(), skin.clone(), false));
-                            self.shelf.push(Item { files: changed_at(&g.id), skin, built_in: false, ready: None, broken: None });
+                            self.ask.send((g.id.clone(), skin.clone(), false));
+                            self.shelf.push(Item { files: changed_at(&g.id), skin, built_in: false, ready: None, asked: true, broken: None });
                             self.show(self.shelf.len() - 1);
                             self.wear_next = g.worn.then_some(g.id);
                             self.workshop.stale();
@@ -1217,6 +1164,8 @@ impl Studio {
                     }
                 }
                 Todo::Show(i) => self.show(i),
+                Todo::Step(by) => self.step(by),
+                Todo::All(on) => self.changer.open(on, &mut self.ui),
                 Todo::Wear => {
                     if let Some(d) = &self.shelf[self.at].ready {
                         *worn = d.clone();
@@ -1241,7 +1190,7 @@ impl Studio {
                 Todo::Paste => match Skin::from_text(&shell::paste_text().unwrap_or_default()) {
                     Ok(s) => {
                         self.tell(format!("Checking {}.", s.name), None);
-                        let _ = self.ask.send((String::new(), s, true));
+                        self.ask.send((String::new(), s, true));
                     }
                     Err(e) => {
                         let text = shell::paste_text().unwrap_or_default();
@@ -1305,7 +1254,6 @@ impl Studio {
 
     /// For test pictures: put the studio in a state without a person clicking.
     pub fn pose(&mut self, gpu: &Gpu, text: &Text, settings: &mut Settings, worn: &mut Dressed, pose: &Pose) -> Result<Vec<u8>> {
-        self.wait(gpu, settings);
         self.tab = pose.tab;
         self.kind = pose.kind;
         self.welcome = pose.welcome.map(|s| { let mut w = if pose.setup { welcome::Welcome::setup() } else { welcome::Welcome::new() }; w.step = s; w });
@@ -1344,7 +1292,7 @@ impl Studio {
             }
             self.act(gpu, settings, worn);
             self.ui.heard();
-            self.collect(gpu, settings);
+            self.wait(gpu, settings);
             // files and compilers need real time
             if self.workshop.busy() || self.downloads.busy() || self.devices.busy() || !self.taking.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(16));
@@ -1450,7 +1398,8 @@ pub mod tests {
     fn controls_open_and_close_with_motion() {
         let mut h = Hand::new();
         h.s.ui.still = false;
-        for i in 0..h.s.shelf.len() {
+        // all of Gyre's own, and some of the others: they have the same kinds of settings
+        for i in (0..5).chain((5..h.s.shelf.len()).step_by(9)) {
             h.s.show(i);
             for v in h.s.shelf[i].skin.vars.clone() {
                 for open in [Some(v.name.clone()), None] {
@@ -1604,27 +1553,28 @@ pub mod tests {
         own.name = format!("Oops {}", std::process::id());
         let dir = store::add_skin(&mut own).unwrap();
         let ready = Dressed { skin: own.clone(), ps: h.gpu.program(&gpu_code()).unwrap() };
-        h.s.minis.push(mini(&own));
-        h.s.shelf.push(Item { files: None, skin: own.clone(), built_in: false, ready: Some(ready.clone()), broken: None });
+        h.s.shelf.push(Item { files: None, skin: own.clone(), built_in: false, ready: Some(ready.clone()), asked: true, broken: None });
         let last = h.s.shelf.len() - 1;
         h.s.show(last);
         h.s.todo.push(Todo::Wear);
         h.settings.changes.insert(own.id.clone(), toml::Table::from_iter([("glow".to_string(), toml::Value::Float(0.5))]).into());
         h.frames(2);
         assert_eq!(h.worn.skin.id, own.id);
-        // where the row stands, as the window lays it out
-        let (w, n) = (h.s.surface.size.0 as f32 / h.s.ui.scale, h.s.shelf.len() as f32);
-        let end = SIDE + (w - SIDE) / 2.0 - 10.0 + (n * THUMB + (n - 1.0) * 20.0) / 2.0;
-        let key = (end - 5.0, bottom - 136.0 + 5.0);
-        h.go(key.0 - (THUMB + 20.0), key.1);
-        h.frames(2);
-        assert_ne!(h.s.ui.held, Some(KEYS + last as u32 - 1));
-        h.click(key.0 - (THUMB + 20.0), key.1);
-        assert_eq!(h.s.shelf.len(), last + 1, "the ones that came with Gyre stay");
-        h.s.show(last);
-        // the row slides in after another page, and only then has its keys
+        // it stands in the middle of the strip, with one of Gyre's own beside it
+        let w = h.s.surface.size.0 as f32 / h.s.ui.scale;
+        let corner = |d: f32| (SIDE + (w - SIDE) / 2.0 - 10.0 + changer::place(d) + changer::size(d) / 2.0 - 5.0, bottom - changer::STRIP - changer::size(d) / 2.0 + 5.0);
         let since = Instant::now();
-        while h.s.shelf.len() > last && since.elapsed().as_secs() < 5 { h.click(key.0, key.1); }
+        // the strip slides in after another page, and only then has its keys
+        while since.elapsed().as_millis() < 900 { h.frames(1); }
+        let (x, y) = corner(-1.0);
+        h.click(x, y);
+        assert_eq!(h.s.shelf.len(), last + 1, "the ones that came with Gyre stay");
+        assert_eq!(h.s.at, last - 1, "it is only shown");
+        h.s.show(last);
+        let since = Instant::now();
+        while since.elapsed().as_millis() < 900 { h.frames(1); }
+        let (x, y) = corner(0.0);
+        h.click(x, y);
         assert!(h.s.shelf.len() == last && !dir.exists(), "it is gone: {:?}", h.s.note.as_ref().map(|n| &n.text));
         assert!(h.worn.skin.id != own.id && h.settings.skin == h.worn.skin.id && !h.settings.changes.contains_key(&own.id));
         h.s.todo.push(Todo::Back);
@@ -1635,6 +1585,71 @@ pub mod tests {
         h.frames(2);
         assert_eq!(h.worn.skin.id, own.id, "and it is worn again");
         std::fs::remove_dir_all(home()).unwrap();
+    }
+
+    /// The arrows beside the wheel, the arrow keys and the page with all skins.
+    #[test]
+    fn skins_can_be_leafed_through_and_searched() {
+        let mut h = Hand::new();
+        h.s.ui.still = false;
+        let n = h.s.shelf.len();
+        let run = |h: &mut Hand, n: usize| for _ in 0..n { h.s.tick(&h.gpu, &h.text, &mut h.settings, &mut h.worn, 1.0 / 60.0).unwrap(); };
+        let key = |h: &mut Hand, k: VIRTUAL_KEY| { h.s.ui.hear(Heard::Key(k.0)); run(h, 1) };
+        run(&mut h, 30);
+        let (w, tall) = (h.s.surface.size.0 as f32 / h.s.ui.scale, h.height());
+        let y = 76.0 + (tall - 76.0 - changer::UNDER) / 2.0;
+        let x = |h: &mut Hand, from: f32, by: f32| {
+            let mut x = from;
+            // walk over from the wheel until the hand shows
+            loop { x += by; h.go(x, y); run(h, 1); if h.s.ui.held.is_none() && h.s.ui.hand { return x + by * 4.0; } assert!(x > SIDE && x < w, "no arrow found"); }
+        };
+        let mid = SIDE + (w - SIDE) / 2.0 - 10.0;
+        let (left, right) = (x(&mut h, mid - 215.0, -4.0), x(&mut h, mid + 215.0, 4.0));
+
+        // a click is one step, and before the first comes the last
+        let click = |h: &mut Hand, x: f32| { h.go(x, y); h.s.ui.hear(Heard::Down); run(h, 3); h.s.ui.hear(Heard::Up); run(h, 40) };
+        // (the last one has a larger wheel, and the arrows still stand where they stood)
+        click(&mut h, left);
+        assert_eq!(h.s.at, n - 1);
+        click(&mut h, right);
+        click(&mut h, right);
+        assert_eq!(h.s.at, 1);
+
+        // held down it goes on, faster than the page follows, and the page has caught up at the end
+        h.go(right, y);
+        h.s.ui.hear(Heard::Down);
+        run(&mut h, 90);
+        h.s.ui.hear(Heard::Up);
+        run(&mut h, 1);
+        let to = h.s.changer.aim;
+        assert!((7..14).contains(&to), "a second and a half is {to} steps");
+        run(&mut h, 30);
+        assert_eq!((h.s.at, h.s.changer.aim), (to, to));
+
+        // two quick keys, then calm
+        key(&mut h, VK_LEFT);
+        key(&mut h, VK_LEFT);
+        run(&mut h, 30);
+        assert_eq!(h.s.at, to - 2);
+
+        // the page with all of them: search, take the first with Enter
+        h.s.todo.push(Todo::All(true));
+        run(&mut h, 60);
+        for c in "glass".chars() { h.s.ui.hear(Heard::Char(c)); }
+        run(&mut h, 60);
+        assert!(h.s.changer.all && h.s.at == to - 2);
+        key(&mut h, VK_RETURN);
+        run(&mut h, 60);
+        assert!(!h.s.changer.all && h.s.shelf[h.s.at].skin.name == "Spiral glass", "{}", h.s.shelf[h.s.at].skin.name);
+        // Escape only closes this page, and the arrow keys walk in it
+        h.s.todo.push(Todo::All(true));
+        run(&mut h, 60);
+        key(&mut h, VK_DOWN);
+        run(&mut h, 30);
+        assert!(h.s.at >= 2 && h.s.at < 12, "one row down is {}", h.s.at);
+        key(&mut h, VK_ESCAPE);
+        run(&mut h, 60);
+        assert!(!h.s.changer.all && h.s.ui.focus.is_none());
     }
 
     pub fn gpu_code() -> Vec<u8> {

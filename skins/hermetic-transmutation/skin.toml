@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Hermetic transmutation"
+author = "Antigravity Swarm"
+about = "An alchemist's circle in golden chalk. Signs turn around it."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f5e6c4"
+paper = "#101218"
+font = "Georgia, Cambria, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Gold", value = "#e8bc66" }
+crimson = { kind = "color", label = "Picked red", value = "#cf1928" }
+slate = { kind = "color", label = "Slate", value = "#181b23" }
+text = { kind = "color", label = "Text", value = "#f7e8c8" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff6e2" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2d0" }
+chalk_glow = { kind = "number", label = "Chalk glow", value = 0.90, min = 0.2, max = 1.6, step = 0.05 }
+rune_density = { kind = "number", label = "Signs", value = 1.0, min = 0.3, max = 1.5, step = 0.05 }
+orbit_nodes = { kind = "toggle", label = "Turning signs", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 232, min = 150, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.80, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Vinyl strobe turntable"
+author = "Antigravity Swarm"
+about = "A record on a turntable, with strobe dots on the rim and an arm that swings in."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.6283
+
+[page]
+ink = "#edf0f7"
+paper = "#121318"
+font = "Bahnschrift, Segoe UI Variable Display, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Picked slice", value = "#e6cfa3" }
+label_col = { kind = "color", label = "Label", value = "#26131d" }
+strobe_col = { kind = "color", label = "Strobe lamp", value = "#ff4a2e" }
+text = { kind = "color", label = "Text", value = "#f2f5fa" }
+text_picked = { kind = "color", label = "Picked text", value = "#101218" }
+text_center = { kind = "color", label = "Centre text", value = "#fff3e6" }
+iridescence = { kind = "number", label = "Rainbow", value = 0.85, min = 0.0, max = 1.6, step = 0.05 }
+groove_dens = { kind = "number", label = "Fine grooves", value = 1.0, min = 0.4, max = 1.8, step = 0.1 }
+tonearm_on = { kind = "toggle", label = "Arm", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

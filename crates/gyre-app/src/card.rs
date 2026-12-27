@@ -265,7 +265,7 @@ impl Card {
         }
         let half = 33.0 * s;
         let at = ((PAD + H / 2.0) * s + shift, (PAD + H / 2.0) * s);
-        let f = Frame::new(skin, &self.wheel, at, c.size, half * 0.74, self.time + 9.0, Behind::Thumb { half });
+        let f = Frame::new(skin, &self.wheel, at, c.size, half * 0.74, self.time + 9.0, Behind::Thumb { half, gone: 0.0 });
         gpu.draw(c, &dress.ps, &f, None, None);
 
         unsafe {

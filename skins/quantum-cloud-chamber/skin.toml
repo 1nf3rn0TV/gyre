@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Quantum cloud chamber"
+author = "Antigravity Swarm"
+about = "Green waves cross each other, and particles draw thin trails."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.695
+twist = 0.0
+open_turn = 0.48
+
+[page]
+ink = "#e2fff6"
+paper = "#071119"
+font = "Bahnschrift, Consolas, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Mint", value = "#3df5d4" }
+cherenkov = { kind = "color", label = "Blue", value = "#2cd4ff" }
+chamber = { kind = "color", label = "Chamber", value = "#08141e" }
+text = { kind = "color", label = "Text", value = "#e8fff8" }
+text_picked = { kind = "color", label = "Picked text", value = "#04161c" }
+text_center = { kind = "color", label = "Centre text", value = "#eafff9" }
+wavelength = { kind = "number", label = "Number of waves", value = 1.0, min = 0.4, max = 2.0, step = 0.05 }
+track_flux = { kind = "number", label = "Trails", value = 0.95, min = 0.0, max = 1.5, step = 0.05 }
+diffraction = { kind = "toggle", label = "Rainbow edges", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Consolas, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 232, min = 150, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.90, min = 0.0, max = 3.0, step = 0.05 }

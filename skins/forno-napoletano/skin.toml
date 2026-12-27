@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Forno Napoletano"
+author = "Antigravity Swarm"
+about = "A pizza from the wood oven. The slice you pick slides out."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#f7ead4"
+paper = "#1a110d"
+font = "Georgia, Palatino Linotype"
+
+[vars]
+accent = { kind = "color", label = "Picked slice", value = "#f2c36b" }
+sauce_col = { kind = "color", label = "Tomato sauce", value = "#821a12" }
+text = { kind = "color", label = "Text", value = "#fff5e4" }
+text_picked = { kind = "color", label = "Picked text", value = "#240f08" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2dc" }
+crust_char = { kind = "number", label = "Char", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+slide_out = { kind = "number", label = "How far it slides", value = 0.11, min = 0.0, max = 0.16, step = 0.01 }
+basil_on = { kind = "toggle", label = "Basil", value = true }
+oven_glow = { kind = "toggle", label = "Oven glow", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Palatino Linotype" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 235, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

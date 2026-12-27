@@ -35,17 +35,37 @@ pub enum SkinError {
 
 pub type Result<T> = std::result::Result<T, SkinError>;
 
+macro_rules! shipped {
+    ($($id:literal),* $(,)?) => {
+        &[$(($id, include_str!(concat!("../../../skins/", $id, "/skin.toml")), include_str!(concat!("../../../skins/", $id, "/wheel.glsl")))),*]
+    };
+}
+
+/// The skins that ship with Gyre, in the order they are shown: name of the folder, settings, shader.
+/// The first one is the default.
+const SHIPPED: &[(&str, &str, &str)] = shipped![
+    "spiral-glass", "pearl-shell", "eclipse", "halftone", "liquid-metal",
+    "chronos-tourbillon", "nixie-phosphor-scope", "mariner-brass-sextant", "vinyl-strobe-turntable",
+    "enigma-rotor-telegraph", "pelagic-ctenophore", "morpho-wing-mandala", "mycelium-fairy-ring",
+    "chambered-nautilus", "succulent-dew-rosette", "chartres-rose", "glacial-dendrite",
+    "quicksilver-ferro", "marangoni-bubble", "kintsugi-celadon", "kozu-origami-shuriken",
+    "ukiyo-e-makie-wave", "linen-embroidery-hoop", "risograph-bauhaus-dial", "illuminated-wax-crest",
+    "outrun-cyber-shield", "dot-matrix-handheld", "eurorack-patch-bay", "y2k-atomic-pod",
+    "phosphor-radar-hud", "piedra-del-sol", "beton-brut-oculus", "alhambra-zellij",
+    "ulfberht-buckler", "pentelic-colonnade", "forno-napoletano", "hinoki-wagashi-bento",
+    "monte-carlo-roulette", "studded-brick-ring", "denim-enamel-pins", "event-horizon",
+    "borealis-ice-crown", "hermetic-transmutation", "plasma-globe", "quantum-cloud-chamber",
+    "oculus-mirabilis", "moire-kinetic", "abyssal-bathymetry-atlas", "braided-knot",
+    "groovy-lava-blossom", "monza-carbon", "cotton-candy-cloud", "iron-thorn-rose",
+    "coral-tidepool-cove", "prism-foil-star",
+];
+
 /// The skins that ship with Gyre. The first one is the default.
 pub fn built_in() -> Vec<Skin> {
-    macro_rules! skin {
-        ($id:literal) => {
-            Skin::parse(
-                $id,
-                include_str!(concat!("../../../skins/", $id, "/skin.toml")),
-                include_str!(concat!("../../../skins/", $id, "/wheel.glsl")),
-            )
-            .expect(concat!("built-in skin ", $id))
-        };
-    }
-    vec![skin!("spiral-glass"), skin!("pearl-shell"), skin!("eclipse"), skin!("halftone"), skin!("liquid-metal")]
+    SHIPPED.iter().map(|(id, settings, glsl)| Skin::parse(id, settings, glsl).unwrap_or_else(|e| panic!("built-in skin {id}: {e}"))).collect()
+}
+
+/// One of them, without reading the others.
+pub fn shipped(id: &str) -> Option<Skin> {
+    SHIPPED.iter().find(|s| s.0 == id).and_then(|(id, settings, glsl)| Skin::parse(id, settings, glsl).ok())
 }

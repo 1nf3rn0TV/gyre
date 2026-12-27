@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Mycelium fairy ring"
+author = "Antigravity Swarm"
+about = "Wet moss at night, ringed by small glowing mushrooms and drifting spores."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.34
+
+[page]
+ink = "#e5f2d0"
+paper = "#0a120d"
+font = "Palatino Linotype, Georgia"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#c6f279" }
+moss_col = { kind = "color", label = "Moss", value = "#1e4d2e" }
+spore_glow = { kind = "color", label = "Glow", value = "#6bf59a" }
+text = { kind = "color", label = "Text", value = "#e8f6d5" }
+text_picked = { kind = "color", label = "Picked text", value = "#0c190f" }
+text_center = { kind = "color", label = "Centre text", value = "#f6f7dc" }
+wet_sheen = { kind = "number", label = "Shine of the moss", value = 0.95, min = 0.0, max = 1.6, step = 0.05 }
+spore_drift = { kind = "number", label = "Spores", value = 1.0, min = 0.0, max = 2.0, step = 0.05 }
+mushrooms_on = { kind = "toggle", label = "Mushroom size", value = true }
+font = { kind = "font", label = "Font", value = "Palatino Linotype, Georgia" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.1 }

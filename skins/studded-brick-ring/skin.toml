@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Studded brick ring"
+author = "Antigravity Swarm"
+about = "Shiny toy bricks in red, blue and green."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#f4f7fc"
+paper = "#151a24"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Picked yellow", value = "#ffd028" }
+brick_red = { kind = "color", label = "Red brick", value = "#b81d24" }
+brick_blue = { kind = "color", label = "Blue brick", value = "#144ea3" }
+brick_green = { kind = "color", label = "Green brick", value = "#136b3c" }
+text = { kind = "color", label = "Text", value = "#ffffff" }
+text_picked = { kind = "color", label = "Picked text", value = "#16181f" }
+text_center = { kind = "color", label = "Centre text", value = "#ffffff" }
+gloss_level = { kind = "number", label = "Gloss", value = 1.1, min = 0.2, max = 2.0, step = 0.05 }
+multi_color = { kind = "toggle", label = "Colour mix", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 700, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 235, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }

@@ -22,6 +22,7 @@ anyhow = { workspace = true }
 toml = { version = "1.2.3", features = ["preserve_order"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
 zip = { workspace = true }
+flate2 = "1.1"
 pulldown-cmark = { version = "0.13", default-features = false }
 windows-numerics = "0.3.1"
 windows-collections = "0.3.2"

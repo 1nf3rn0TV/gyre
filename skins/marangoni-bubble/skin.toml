@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Marangoni bubble"
+author = "Antigravity Swarm"
+about = "A soap bubble. Its colours swirl, and tiny drops float around it."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.22
+open_turn = 0.28
+
+[page]
+ink = "#f0f3ff"
+paper = "#0d0b1a"
+font = "Segoe UI Variable Display, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Magenta", value = "#ff7be5" }
+bubble_tint = { kind = "color", label = "Centre", value = "#15102b" }
+text = { kind = "color", label = "Text", value = "#ffffff" }
+text_picked = { kind = "color", label = "Picked text", value = "#130824" }
+text_center = { kind = "color", label = "Centre text", value = "#f6f8ff" }
+film_phase = { kind = "number", label = "Rainbow shift", value = 0.35, min = 0.0, max = 1.0, step = 0.02 }
+swirl_flow = { kind = "number", label = "Swirl", value = 1.0, min = 0.0, max = 2.0, step = 0.05 }
+lens_power = { kind = "number", label = "Bend of the glass", value = 0.9, min = 0.0, max = 1.6, step = 0.05 }
+micro_bubbles = { kind = "toggle", label = "Drops", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 230.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }

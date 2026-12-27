@@ -212,17 +212,16 @@ pub struct Entry {
 }
 
 /// Skins that ship with Gyre, then the ones this person added, by name. Broken ones are left out here;
-/// opening one from its folder tells why.
+/// opening one from its folder tells why. One this person added stays when a newer Gyre brings one of the same name.
 pub fn all_skins() -> Vec<Entry> {
-    let mut out: Vec<Entry> = gyre_skin::built_in().into_iter().map(|skin| Entry { skin, built_in: true }).collect();
     let mut mine: Vec<Skin> = std::fs::read_dir(skins_dir())
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|d| read_skin(&d.path()).ok())
-        .filter(|s| !out.iter().any(|o| o.skin.id == s.id))
         .collect();
     mine.sort_by_key(|s| s.name.to_lowercase());
+    let mut out: Vec<Entry> = gyre_skin::built_in().into_iter().filter(|s| !mine.iter().any(|m| m.id == s.id)).map(|skin| Entry { skin, built_in: true }).collect();
     out.extend(mine.into_iter().map(|skin| Entry { skin, built_in: false }));
     out
 }

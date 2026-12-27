@@ -29,10 +29,10 @@ fn key(skin: &Skin) -> u64 {
 
 /// Release builds carry the compiled shaders of the built-in skins, so the first start is quick.
 /// The list is made by `gyre --bake` and is empty in a normal build.
-/// Each entry is a key (8 bytes), a length (4 bytes) and the code.
+/// Each entry is a key (8 bytes), a length (4 bytes) and the code, packed.
 const BAKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/baked.bin"));
 
-fn baked(mut list: &[u8], key: u64) -> Option<&[u8]> {
+fn baked(mut list: &[u8], key: u64) -> Option<Vec<u8>> {
     while list.len() >= 12 {
         let (head, rest) = list.split_at(12);
         let k = u64::from_le_bytes(head[..8].try_into().ok()?);
@@ -42,19 +42,42 @@ fn baked(mut list: &[u8], key: u64) -> Option<&[u8]> {
         }
         let (code, more) = rest.split_at(n);
         if k == key {
-            return Some(code);
+            let mut out = Vec::with_capacity(n * 3);
+            flate2::read::DeflateDecoder::new(code).read_to_end(&mut out).ok()?;
+            return Some(out);
         }
         list = more;
     }
     None
 }
 
+fn pack(code: &[u8]) -> Vec<u8> {
+    let mut w = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    let _ = w.write_all(code);
+    w.finish().unwrap_or_default()
+}
+
 /// Writes the list for the next build.
 pub fn bake(to: &std::path::Path) -> anyhow::Result<()> {
+    let skins = gyre_skin::built_in();
+    // each is compiled by a process of its own, so as many at once as this PC can
+    let many = std::thread::available_parallelism().map_or(2, |n| n.get()).min(skins.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Vec<_> = std::thread::scope(|s| {
+        let work = || std::iter::from_fn(|| {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            skins.get(i).map(|k| (i, within(k, LIMIT * 20).map(|c| pack(&c)).map_err(|e| anyhow::anyhow!("{}: {e}", k.name))))
+        }).collect::<Vec<_>>();
+        let hands: Vec<_> = (0..many).map(|_| s.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    let mut done = done;
+    done.sort_by_key(|d| d.0);
+    anyhow::ensure!(done.len() == skins.len(), "a compiler stopped");
     let mut out = vec![];
-    for skin in gyre_skin::built_in() {
-        let code = code(&skin).map_err(|e| anyhow::anyhow!("{}: {e}", skin.name))?;
-        out.extend(key(&skin).to_le_bytes());
+    for (i, code) in done {
+        let code = code?;
+        out.extend(key(&skins[i]).to_le_bytes());
         out.extend((code.len() as u32).to_le_bytes());
         out.extend(&code);
     }
@@ -64,9 +87,13 @@ pub fn bake(to: &std::path::Path) -> anyhow::Result<()> {
 
 /// Compiled code for a skin, from disk if it was made before.
 pub fn code(skin: &Skin) -> Result<Vec<u8>, SkinError> {
+    within(skin, LIMIT)
+}
+
+fn within(skin: &Skin, limit: Duration) -> Result<Vec<u8>, SkinError> {
     let key = key(skin);
     if let Some(b) = baked(BAKED, key) {
-        return Ok(b.to_vec());
+        return Ok(b);
     }
     let file = store::cache_dir().join(format!("{key:016x}.shader"));
     if let Ok(b) = std::fs::read(&file) {
@@ -96,7 +123,7 @@ pub fn code(skin: &Skin) -> Result<Vec<u8>, SkinError> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if t0.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(4)),
+            Ok(None) if t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(4)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -142,12 +169,13 @@ mod tests {
     fn baked_shaders_are_found_by_key() {
         let mut list = vec![];
         for (k, code) in [(7u64, &b"DXBCone"[..]), (9, b"DXBCtwo!")] {
+            let code = pack(code);
             list.extend(k.to_le_bytes());
             list.extend((code.len() as u32).to_le_bytes());
             list.extend(code);
         }
-        assert_eq!(baked(&list, 9), Some(&b"DXBCtwo!"[..]));
-        assert_eq!(baked(&list, 7), Some(&b"DXBCone"[..]));
+        assert_eq!(baked(&list, 9), Some(b"DXBCtwo!".to_vec()));
+        assert_eq!(baked(&list, 7), Some(b"DXBCone".to_vec()));
         assert_eq!(baked(&list, 8), None);
         assert_eq!(baked(&list[..list.len() - 1], 9), None, "a cut file is not used");
         assert_eq!(baked(&[], 7), None);

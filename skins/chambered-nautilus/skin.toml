@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Chambered nautilus"
+author = "Antigravity Swarm"
+about = "A shell cut in half, with curved walls and mother of pearl."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.62
+open_turn = 0.52
+
+[page]
+ink = "#f6ede0"
+paper = "#0d131a"
+font = "Cambria, Georgia"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#f0c888" }
+nacre_base = { kind = "color", label = "Inside of the shell", value = "#1d3547" }
+coral_rim = { kind = "color", label = "Rim", value = "#d96e52" }
+text = { kind = "color", label = "Text", value = "#faf3e6" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a110a" }
+text_center = { kind = "color", label = "Centre text", value = "#fff5e4" }
+pearl_sheen = { kind = "number", label = "Mother of pearl", value = 1.1, min = 0.0, max = 2.0, step = 0.05 }
+ridge_depth = { kind = "number", label = "Ridges", value = 0.95, min = 0.0, max = 1.5, step = 0.05 }
+siphuncle_on = { kind = "toggle", label = "Pearls", value = true }
+font = { kind = "font", label = "Font", value = "Cambria, Georgia" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.1 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Beton brut oculus"
+author = "Antigravity Swarm"
+about = "Raw concrete with deep shadows and a safety-orange edge."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.71
+twist = 0.0
+open_turn = 0.3142
+
+[page]
+ink = "#16181c"
+paper = "#d8d5cd"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Orange", value = "#ff5a1f" }
+concrete = { kind = "color", label = "Concrete", value = "#cbc8c0" }
+shadow_ink = { kind = "color", label = "Slate", value = "#191c21" }
+text = { kind = "color", label = "Text", value = "#16181c" }
+text_picked = { kind = "color", label = "Picked text", value = "#f8f5ee" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f1ea" }
+plank_grain = { kind = "number", label = "Concrete grain", value = 0.9, min = 0.0, max = 1.8, step = 0.05 }
+sun_rake = { kind = "number", label = "Sun contrast", value = 0.85, min = 0.1, max = 1.6, step = 0.05 }
+tie_cones = { kind = "toggle", label = "Holes in the concrete", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

@@ -36,7 +36,7 @@ void main() {
   if (box > 0.0) {
     // small pictures: nine looks at every pixel, inside a square with round corners
     vec2 q = abs(f - gy_view.xy) - box * 0.52;
-    a = clamp(0.5 - (length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - box * 0.48), 0.0, 1.0);
+    a = clamp(0.5 - (length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - box * 0.48), 0.0, 1.0) * (1.0 - gy_misc.w);
     n = 9; step = 1.0 / (3.0 * radius);
   } else {
     float r = length(p);

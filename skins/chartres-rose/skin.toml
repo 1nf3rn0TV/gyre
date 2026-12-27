@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Chartres rose"
+author = "Antigravity Swarm"
+about = "The rose window of a cathedral. Sun comes through the pane you point at."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#f5ebd4"
+paper = "#110d17"
+font = "Georgia, Palatino Linotype"
+
+[vars]
+accent = { kind = "color", label = "Sun colour", value = "#f2be4a" }
+stone = { kind = "color", label = "Stone", value = "#473f4d" }
+text = { kind = "color", label = "Text", value = "#faf2df" }
+text_picked = { kind = "color", label = "Picked text", value = "#1f1204" }
+text_center = { kind = "color", label = "Centre text", value = "#fbf3e0" }
+glass_richness = { kind = "number", label = "Glass colour", value = 1.0, min = 0.3, max = 1.5, step = 0.05 }
+sunbeam = { kind = "number", label = "Glow of the sun", value = 1.1, min = 0.0, max = 1.8, step = 0.05 }
+lead_width = { kind = "number", label = "Lead lines", value = 1.0, min = 0.5, max = 1.8, step = 0.05 }
+quarry_mesh = { kind = "toggle", label = "Small panes", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Palatino Linotype" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 230.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

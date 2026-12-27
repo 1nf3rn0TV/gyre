@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Risograph Bauhaus dial"
+author = "Antigravity Swarm"
+about = "A printed poster in three inks that do not quite line up."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.25
+
+[page]
+ink = "#181614"
+paper = "#eae2cf"
+font = "Bahnschrift, Futura, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Red ink", value = "#b5221b" }
+cobalt_ink = { kind = "color", label = "Blue ink", value = "#1b4d96" }
+yellow_ink = { kind = "color", label = "Yellow ink", value = "#e3b224" }
+text = { kind = "color", label = "Text", value = "#161412" }
+text_picked = { kind = "color", label = "Picked text", value = "#fbf5e8" }
+text_center = { kind = "color", label = "Centre text", value = "#f6efe0" }
+misreg = { kind = "number", label = "Shift of the inks", value = 0.80, min = 0.0, max = 1.8, step = 0.05 }
+dot_screen = { kind = "number", label = "Dots", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+crop_marks = { kind = "toggle", label = "Crop marks", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Futura, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 700, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.1 }

@@ -20,7 +20,7 @@ fn refused(glsl: &str) -> (u32, String) {
 fn every_built_in_skin_translates() {
     let all = built_in();
     assert_eq!(all[0].name, "Spiral glass", "the default comes first");
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 55);
     for s in &all {
         let h = to_hlsl(s).unwrap_or_else(|e| panic!("{}: {e}", s.name)).source;
         assert!(h.contains("gyDesktop.SampleLevel(gyLinear"), "{} reads the desktop", s.name);

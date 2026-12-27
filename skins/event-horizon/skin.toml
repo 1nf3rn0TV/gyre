@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Event horizon"
+author = "Antigravity Swarm"
+about = "A black hole. Its glowing disc bends around the dark in the middle."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.48
+open_turn = 0.7854
+
+[page]
+ink = "#f6e7cf"
+paper = "#07080e"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Bright ring", value = "#ffcf78" }
+plasma = { kind = "color", label = "Disc", value = "#f26b1d" }
+doppler = { kind = "color", label = "Blue side", value = "#82c4ff" }
+text = { kind = "color", label = "Text", value = "#fff2d8" }
+text_picked = { kind = "color", label = "Picked text", value = "#160702" }
+text_center = { kind = "color", label = "Centre text", value = "#ffeed0" }
+lens_power = { kind = "number", label = "Bend of the light", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+turbulence = { kind = "number", label = "Swirl", value = 0.85, min = 0.2, max = 1.5, step = 0.05 }
+einstein_arch = { kind = "toggle", label = "Arch of light", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 150, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

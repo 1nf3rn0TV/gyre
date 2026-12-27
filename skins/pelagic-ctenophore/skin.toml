@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Pelagic ctenophore"
+author = "Antigravity Swarm"
+about = "A glowing jelly from the deep sea. Its fringe drifts, and rainbows run down its combs."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.42
+
+[page]
+ink = "#d6f5ff"
+paper = "#040a16"
+font = "Segoe UI Variable Display, Bahnschrift"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#5ce8ff" }
+bell_tint = { kind = "color", label = "Body", value = "#0a2240" }
+bio_glow = { kind = "color", label = "Glow", value = "#34f5e4" }
+text = { kind = "color", label = "Text", value = "#daf7ff" }
+text_picked = { kind = "color", label = "Picked text", value = "#041524" }
+text_center = { kind = "color", label = "Centre text", value = "#e4fcff" }
+cilia_shift = { kind = "number", label = "Rainbow", value = 1.0, min = 0.0, max = 2.0, step = 0.05 }
+tentacle_len = { kind = "number", label = "Movement of the fringe", value = 0.9, min = 0.0, max = 1.4, step = 0.05 }
+refract_on = { kind = "toggle", label = "Bend of the glass", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Bahnschrift" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.1 }

@@ -35,8 +35,9 @@ float progress_arc(vec2 p, float r, float w) {
 }
 Slice slice_at(vec2 p, float turn) {
   Slice s; s.r = length(p); s.width = TAU / count;
-  float a = atan(p.x, p.y) + turn; s.id = floor(a / s.width + 0.5);
-  s.angle = a - s.id * s.width; s.heat = heat(s.id); return s;
+  float a = atan(p.x, p.y) + turn; float i = floor(a / s.width + 0.5);
+  // the angle jumps from half a turn to minus half a turn at the bottom, the number of the slice must not
+  s.angle = a - i * s.width; s.id = floor(mod(i + 0.5, count)); s.heat = heat(s.id); return s;
 }
 // The outer ring is a wheel seen through z -> z * z. This goes in, gy_back comes out again.
 vec2 gy_bend(vec2 p) {

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Groovy lava blossom"
+author = "Antigravity Swarm"
+about = "A flower-shaped lava lamp with slow, warm wax."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.4712
+
+[page]
+ink = "#ffedc9"
+paper = "#160622"
+font = "Trebuchet MS, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Picked glow", value = "#ff9624" }
+wax_col = { kind = "color", label = "Wax", value = "#e62e78" }
+fluid_col = { kind = "color", label = "Liquid", value = "#24093b" }
+bezel_col = { kind = "color", label = "Rim", value = "#f5e3c6" }
+text = { kind = "color", label = "Text", value = "#fff6dc" }
+text_picked = { kind = "color", label = "Picked text", value = "#240728" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2cc" }
+glob_size = { kind = "number", label = "Amount of wax", value = 1.0, min = 0.5, max = 1.6, step = 0.05 }
+glass_sheen = { kind = "toggle", label = "Glass dome", value = true }
+font = { kind = "font", label = "Font", value = "Trebuchet MS, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.1 }

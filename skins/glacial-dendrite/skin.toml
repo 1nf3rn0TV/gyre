@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Glacial dendrite"
+author = "Antigravity Swarm"
+about = "A sharp crystal of ice that splits the light at its edges."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.3142
+
+[page]
+ink = "#e5f6ff"
+paper = "#07131f"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Rainbow", value = "#6cf0ff" }
+ice_core = { kind = "color", label = "Ice", value = "#0f314f" }
+text = { kind = "color", label = "Text", value = "#f0fbff" }
+text_picked = { kind = "color", label = "Picked text", value = "#061726" }
+text_center = { kind = "color", label = "Centre text", value = "#eefaff" }
+dispersion = { kind = "number", label = "Rainbow edges", value = 1.05, min = 0.0, max = 2.0, step = 0.05 }
+frost_rime = { kind = "number", label = "Frost", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+facet_relief = { kind = "number", label = "Facet relief", value = 1.0, min = 0.3, max = 1.8, step = 0.05 }
+ice_shards = { kind = "toggle", label = "Floating shards", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 235.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }

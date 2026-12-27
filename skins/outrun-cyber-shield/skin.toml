@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Outrun cyber shield"
+author = "Antigravity Swarm"
+about = "Neon and chrome from the eighties, with a grid and a setting sun."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.71
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#f0e8ff"
+paper = "#090418"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Pink neon", value = "#ff2a9d" }
+grid_col = { kind = "color", label = "Blue neon", value = "#00ecff" }
+sunset_col = { kind = "color", label = "Sun", value = "#ffaa2b" }
+text = { kind = "color", label = "Text", value = "#eaf8ff" }
+text_picked = { kind = "color", label = "Picked text", value = "#120426" }
+text_center = { kind = "color", label = "Centre text", value = "#9cfaff" }
+scanlines = { kind = "number", label = "Scanlines", value = 0.55, min = 0.0, max = 1.0, step = 0.05 }
+chrome_shine = { kind = "number", label = "Chrome", value = 1.0, min = 0.2, max = 1.6, step = 0.05 }
+glitch_fx = { kind = "toggle", label = "Glitch", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

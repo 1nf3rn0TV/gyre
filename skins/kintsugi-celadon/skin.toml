@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Kintsugi celadon"
+author = "Antigravity Swarm"
+about = "A broken green bowl, mended with gold. The gold glows around the piece you pick."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.1745
+
+[page]
+ink = "#eee8d8"
+paper = "#1a1714"
+font = "Georgia, Palatino Linotype"
+
+[vars]
+accent = { kind = "color", label = "Gold", value = "#f2be42" }
+celadon = { kind = "color", label = "Glaze", value = "#b6cec0" }
+text = { kind = "color", label = "Text", value = "#15231d" }
+text_picked = { kind = "color", label = "Picked text", value = "#1f1204" }
+text_center = { kind = "color", label = "Centre text", value = "#f6f0e2" }
+crack_width = { kind = "number", label = "Width of the gold", value = 1.0, min = 0.5, max = 1.8, step = 0.05 }
+glaze_crazing = { kind = "number", label = "Fine cracks", value = 0.75, min = 0.0, max = 1.5, step = 0.05 }
+pottery_wobble = { kind = "number", label = "Uneven rim", value = 1.0, min = 0.0, max = 1.8, step = 0.05 }
+kiln_ignition = { kind = "toggle", label = "Glow of the gold", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Palatino Linotype" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 230.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Dot-matrix handheld"
+author = "Antigravity Swarm"
+about = "The green screen of an old handheld game, pixel by pixel."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.65
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#d7e698"
+paper = "#1e241b"
+font = "Consolas, Cascadia Mono, monospace"
+
+[vars]
+accent = { kind = "color", label = "Battery light", value = "#e63946" }
+lcd_bg = { kind = "color", label = "Screen green", value = "#a2c240" }
+shell_col = { kind = "color", label = "Case", value = "#cac6ba" }
+text = { kind = "color", label = "Text", value = "#0a260a" }
+text_picked = { kind = "color", label = "Picked text", value = "#dcf480" }
+text_center = { kind = "color", label = "Centre text", value = "#0a260a" }
+pixel_grid = { kind = "number", label = "Pixel grid", value = 0.78, min = 0.0, max = 1.0, step = 0.05 }
+lcd_shadow = { kind = "number", label = "Pixel shadow", value = 0.75, min = 0.0, max = 1.2, step = 0.05 }
+backlight = { kind = "toggle", label = "Backlight", value = false }
+font = { kind = "font", label = "Font", value = "Consolas, Cascadia Mono, monospace" }
+font_size = { kind = "number", label = "Text size", value = 14.5, min = 11, max = 22, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 700, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 235, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.1 }
