@@ -1,0 +1,13 @@
+{
+  "name": "gyre-id",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler d1 migrations apply gyre-id --local && wrangler dev --var DEV:yes --var SECRET:only-for-this-pc-only-for-this-pc",
+    "deploy": "wrangler d1 migrations apply gyre-id --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

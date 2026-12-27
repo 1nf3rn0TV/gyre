@@ -78,7 +78,7 @@ impl Vouch {
     fn words(&self) -> String {
         serde_json::json!(["gyre vouch", self.id, self.at, self.gone, self.by]).to_string()
     }
-    fn holds(&self) -> bool {
+    pub(crate) fn holds(&self) -> bool {
         right(&self.by, self.words().as_bytes(), &self.sig)
     }
 }
@@ -91,7 +91,21 @@ pub struct Circle {
     pub mine: Vec<Member>,
     /// Devices of other people.
     pub friends: Vec<Card>,
+    pub mail: Option<Mail>,
+    /// The address this device was signed out from. What others say about it does not count then.
+    pub off: String,
     file: PathBuf,
+}
+
+/// Signed in with this address.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Mail {
+    pub address: String,
+    #[serde(default)]
+    pub waits: bool,
+    /// Those that can say yes while it waits.
+    #[serde(default)]
+    pub on: Vec<Card>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -102,6 +116,10 @@ struct Kept {
     mine: Vec<Member>,
     #[serde(default)]
     friends: Vec<Card>,
+    #[serde(default)]
+    mail: Option<Mail>,
+    #[serde(default)]
+    off: String,
 }
 
 impl Circle {
@@ -111,20 +129,20 @@ impl Circle {
             // a file that cannot be read any more, from another account or PC, is kept beside the new one
             let old = serde_json::from_slice::<Kept>(&b).ok().and_then(|k| {
                 let key = SecretKey::from_bytes(&crate::vault::open(&k.key).ok()?.try_into().ok()?);
-                (key.public().to_string() == k.me.id).then_some(Circle { key, me: k.me, mine: k.mine, friends: k.friends, file: file.into() })
+                (key.public().to_string() == k.me.id).then_some(Circle { key, me: k.me, mine: k.mine, friends: k.friends, mail: k.mail, off: k.off, file: file.into() })
             });
             if let Some(c) = old { return Ok(c); }
             let _ = std::fs::rename(file, file.with_extension("old"));
         }
         let key = SecretKey::generate();
-        Ok(Circle { me: Card::new(&key, name, kind, now()), key, mine: vec![], friends: vec![], file: file.into() })
+        Ok(Circle { me: Card::new(&key, name, kind, now()), key, mine: vec![], friends: vec![], mail: None, off: String::new(), file: file.into() })
     }
     /// Whether anybody was ever linked with this device.
     pub fn alone(&self) -> bool {
         self.friends.is_empty() && self.others().is_empty()
     }
     pub fn save(&self) -> Result<()> {
-        let k = Kept { key: crate::vault::shut(&self.key.to_bytes())?, me: self.me.clone(), mine: self.mine.clone(), friends: self.friends.clone() };
+        let k = Kept { key: crate::vault::shut(&self.key.to_bytes())?, me: self.me.clone(), mine: self.mine.clone(), friends: self.friends.clone(), mail: self.mail.clone(), off: self.off.clone() };
         if let Some(d) = self.file.parent() { std::fs::create_dir_all(d)?; }
         let new = self.file.with_extension("new");
         std::fs::write(&new, serde_json::to_vec_pretty(&k)?)?;
@@ -162,7 +180,7 @@ impl Circle {
     }
     /// Forget every other device. They are not told by this.
     pub fn leave(&mut self) {
-        (self.mine, self.friends) = (vec![], vec![]);
+        (self.mine, self.friends, self.mail) = (vec![], vec![], None);
     }
 
     fn put(&mut self, m: Member) {
@@ -176,6 +194,15 @@ impl Circle {
     pub fn tell(&self) -> Vec<Member> {
         let mut v = self.mine.clone();
         for m in &mut v { if m.vouch.id == self.me.id { m.card = self.me.clone(); } }
+        v
+    }
+
+    /// The same as if this one was mine already. Nothing is kept: whether it is, it says itself.
+    pub fn tell_with(&mut self, card: &Card) -> Vec<Member> {
+        let was = (self.mine.clone(), self.friends.clone());
+        self.take(card);
+        let v = self.tell();
+        (self.mine, self.friends) = was;
         v
     }
 

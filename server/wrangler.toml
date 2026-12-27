@@ -1,0 +1,29 @@
+# The sign-in server of Gyre. How to put it online: README.md
+name = "gyre-id"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# The address the app asks. It works once gyre.rip is on Cloudflare.
+routes = [{ pattern = "id.gyre.rip", custom_domain = true }]
+
+[triggers]
+crons = ["17 4 * * *"]
+
+[vars]
+FROM = "Gyre <code@gyre.rip>"
+# The free plan of Resend sends 100 mails a day
+MAILS_A_DAY = "95"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gyre-id"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# Only with the paid plan of Workers, instead of Resend:
+# [[send_email]]
+# name = "EMAIL"
+
+# No logs are kept: they would hold the addresses people come from
+[observability]
+enabled = false

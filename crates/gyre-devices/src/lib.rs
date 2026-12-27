@@ -1,16 +1,18 @@
 //! Sends files straight from one device to another.
 //!
-//! There is no account. Two devices are linked once with a short code, and find each other from then on
-//! in the same network or over the internet. Everything is encrypted from one end to the other. When no
+//! Two devices are linked once, with a code or because both signed in with the same mail, and find each other
+//! from then on in the same network or over the internet. Everything is encrypted from one end to the other. When no
 //! direct way can be found, a relay passes the encrypted packets on, and cannot read them.
 
 pub mod circle;
 pub mod code;
+pub mod mail;
 mod post;
 mod vault;
 mod wire;
 
 pub use circle::Card;
+pub use mail::{number, Account, Web};
 pub use post::{Is, Parcel};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -65,6 +67,13 @@ pub enum News {
     Comes(Arc<Parcel>),
     Over(Arc<Parcel>),
     Linked(Card),
+    /// Somebody typed the code this device shows. A person here has to say yes.
+    Asks,
+    /// This one signed in with the same mail and waits for a yes.
+    Joins(Card),
+    /// The others said no to this device.
+    Refused,
+    SignedOut,
     /// Another device took this one out.
     Out,
 }
@@ -110,10 +119,22 @@ pub struct Invite {
     pub born: Instant,
     stop: CancellationToken,
     said: Mutex<Option<Result<Card, String>>>,
+    asks: Mutex<Option<Card>>,
+    word: Mutex<Option<bool>>,
+    nod: Notify,
 }
 impl Invite {
+    /// Whether it is for a device of the same person.
+    pub fn mine(&self) -> bool { self.mine }
     /// None while it waits, then who came or what went wrong.
     pub fn said(&self) -> Option<Result<Card, String>> { self.said.lock().clone() }
+    /// Who typed the code, until a person here answered.
+    pub fn asks(&self) -> Option<Card> { self.asks.lock().clone() }
+    pub fn answer(&self, yes: bool) {
+        *self.word.lock() = Some(yes);
+        *self.asks.lock() = None;
+        self.nod.notify_one();
+    }
     pub fn left(&self) -> Duration { LASTS.saturating_sub(self.born.elapsed()) }
 }
 
@@ -141,6 +162,12 @@ pub(crate) struct Inner {
     lines: Mutex<Vec<(String, Line)>>,
     looks: Mutex<HashMap<String, (bool, Instant)>>,
     invite: Mutex<Option<Arc<Invite>>>,
+    web: Mutex<Option<(String, Web)>>,
+    /// How far the clock of the server is ahead, in milliseconds.
+    clock: std::sync::atomic::AtomicI64,
+    asked: Mutex<Option<Instant>>,
+    joins: Mutex<Vec<Card>>,
+    joining: std::sync::atomic::AtomicBool,
 }
 
 pub struct Devices {
@@ -213,6 +240,7 @@ impl Devices {
         let inner = Arc::new(Inner {
             home: home.into(), rt: rt.handle().clone(), circle: Mutex::new(Circle::open(&home.join("devices.json"), name, kind())?), set: Mutex::new(set), ear: Box::new(ear),
             parcels: Default::default(), writes: Default::default(), wake: Notify::new(), end: Default::default(), lines: Default::default(), looks: Default::default(), invite: Default::default(),
+            web: Default::default(), clock: Default::default(), asked: Default::default(), joins: Default::default(), joining: Default::default(),
         });
         inner.read_back();
         let d = Devices { inner, rt: Some(rt) };
@@ -222,7 +250,7 @@ impl Devices {
     /// Listen for the others, when there are any, and go on with what was under way.
     fn start(&self) {
         let me = self.inner.clone();
-        if me.circle.lock().alone() || me.set.lock().reach == Reach::Off { return; }
+        if me.quiet() || me.set.lock().reach == Reach::Off { return; }
         for p in me.parcels.lock().iter().filter(|p| p.out && p.is() == Is::Waits) { me.go(p); }
         let i = me.clone();
         me.rt.spawn(async move {
@@ -249,7 +277,7 @@ impl Devices {
             me.lines.lock().clear();
             me.looks.lock().clear();
             if let Some(e) = me.end.lock().await.take() { e.close().await; }
-            if !me.circle.lock().alone() { let _ = me.up().await; }
+            if !me.quiet() { let _ = me.up().await; }
             me.wake.notify_waiters();
             (me.ear)(News::Changed);
         });
@@ -266,6 +294,7 @@ impl Devices {
             if !c.alone() || c.me.at > 0 { let _ = c.save(); }
         }
         self.inner.spread();
+        self.inner.bring("me", serde_json::json!({"card": self.me()}));
     }
     pub fn list(&self) -> Vec<Device> {
         let c = self.inner.circle.lock();
@@ -298,7 +327,7 @@ impl Devices {
     pub fn invite(&self, mine: bool) -> Result<Arc<Invite>> {
         if self.inner.set.lock().reach == Reach::Off { bail!("Devices are turned off in the settings"); }
         self.uninvite();
-        let i = Arc::new(Invite { code: code::new(), mine, born: Instant::now(), stop: CancellationToken::new(), said: Mutex::new(None) });
+        let i = Arc::new(Invite { code: code::new(), mine, born: Instant::now(), stop: CancellationToken::new(), said: Mutex::new(None), asks: Mutex::new(None), word: Mutex::new(None), nod: Notify::new() });
         *self.inner.invite.lock() = Some(i.clone());
         let (me, v) = (self.inner.clone(), i.clone());
         self.inner.rt.spawn(async move {
@@ -308,17 +337,20 @@ impl Devices {
                 r = me.wait_for(&v) => r,
             };
             if let Ok(c) = &r { (me.ear)(News::Linked(c.clone())); }
+            *v.asks.lock() = None;
             *v.said.lock() = Some(r.map_err(|e| format!("{e:#}")));
             (me.ear)(News::Changed);
         });
         Ok(i)
     }
+    /// The code that is shown now, if there is one.
+    pub fn inviting(&self) -> Option<Arc<Invite>> { self.inner.invite.lock().clone().filter(|i| i.said().is_none()) }
     pub fn uninvite(&self) {
         if let Some(i) = self.inner.invite.lock().take() { i.stop.cancel(); }
     }
     /// Find the device that shows this code. Blocks for some seconds.
     pub fn find(&self, code: &str) -> Result<Found> {
-        let code = code::read(code).context("A code has eight letters and numbers, such as K7QF-3MXD")?;
+        let code = code::read(code).context("A code has twelve letters and numbers, such as K7QF-3MXD-R8TN")?;
         if self.inner.invite.lock().as_ref().is_some_and(|i| i.code == code) { bail!("This is the code of this device. Type it on the other one"); }
         if self.inner.set.lock().reach == Reach::Off { bail!("Devices are turned off in the settings"); }
         let me = self.inner.clone();
@@ -345,11 +377,11 @@ impl Devices {
         let me = self.inner.clone();
         self.inner.rt.block_on(async move {
             let tell = {
-                let mut c = me.circle.lock();
-                if f.mine { c.take(&f.card); c.tell() } else { vec![] }
+                // it belongs to the others only once a person over there said yes as well
+                if f.mine { me.circle.lock().tell_with(&f.card) } else { vec![] }
             };
             say(&mut f.s, &Link::Yes { mine: tell }).await?;
-            let Link::Yes { mine } = tokio::time::timeout(Duration::from_secs(20), hear::<Link>(&mut f.r)).await?? else { bail!("The other device said no") };
+            let Link::Yes { mine } = tokio::time::timeout(Duration::from_secs(200), hear::<Link>(&mut f.r)).await.map_err(|_| anyhow!("Nobody said yes on the other device"))?? else { bail!("The other device said no") };
             me.linked(&f.card, f.mine, &mine)?;
             f.c.close(VarInt::from_u32(0), b"");
             (me.ear)(News::Changed);
@@ -368,6 +400,7 @@ impl Devices {
         };
         for p in self.parcels().iter().filter(|p| p.peer == id && !p.is().over()) { self.inner.cancel(p); }
         self.inner.spread();
+        if old.as_ref().is_some_and(|o| o.1) { self.inner.bring("out", serde_json::json!({"id": id})); }
         let lines: Vec<Connection> = self.inner.lines.lock().extract_if(.., |l| l.0 == id).map(|l| l.1.c).collect();
         if let Some((card, _)) = old {
             // it hears of it first
@@ -418,6 +451,12 @@ impl Drop for Devices {
 }
 
 impl Inner {
+    /// Tell the server, when this device is signed in. Nobody waits for it.
+    fn bring(self: &Arc<Self>, what: &'static str, body: serde_json::Value) {
+        if self.web.lock().is_none() || self.account().is_none_or(|a| a.waits) { return; }
+        let me = self.clone();
+        self.rt.spawn_blocking(move || { let _ = me.ask(what, body); });
+    }
     /// The endpoint of this device. It begins to listen with the first call.
     async fn up(self: &Arc<Self>) -> Result<Endpoint> {
         let mut e = self.end.lock().await;
@@ -425,14 +464,14 @@ impl Inner {
         let set = self.set.lock().clone();
         if set.reach == Reach::Off { bail!("Devices are turned off in the settings"); }
         let key = self.circle.lock().key.clone();
-        let new = endpoint(key, &[POST, MORE], &set).await?;
+        let new = endpoint(key, &[POST, MORE, mail::JOIN], &set).await?;
         *e = Some(new.clone());
         let (me, n) = (self.clone(), new.clone());
         self.rt.spawn(async move {
             while let Some(i) = n.accept().await {
                 let me = me.clone();
                 me.rt.clone().spawn(async move {
-                    if let Ok(Ok(c)) = tokio::time::timeout(Duration::from_secs(20), async { i.accept()?.await.map_err(anyhow::Error::from) }).await { if c.alpn() == MORE { me.carry(c).await } else { me.serve(c, false).await } }
+                    if let Ok(Ok(c)) = tokio::time::timeout(Duration::from_secs(20), async { i.accept()?.await.map_err(anyhow::Error::from) }).await { match c.alpn() { MORE => me.carry(c).await, mail::JOIN => { let _ = me.knocked(c).await; } _ => me.serve(c, false).await } }
                 });
             }
         });
@@ -490,26 +529,34 @@ impl Inner {
         let (mut s, mut r) = c.open_bi().await?;
         say(&mut s, &self.hello(&id)).await?;
         s.finish()?;
-        if let Msg::Hello { card, mine } = hear::<Msg>(&mut r).await? { self.heard(&id, &card, &mine); }
+        if let Msg::Hello { card, mine, mail } = hear::<Msg>(&mut r).await? { self.heard(&id, &card, &mine, &mail); }
         Ok(())
     }
     fn hello(&self, id: &str) -> Msg {
         let c = self.circle.lock();
         // the list is for my own devices only
         let own = c.mine.iter().any(|m| m.vouch.id == id) && !c.friends.iter().any(|f| f.id == id);
-        Msg::Hello { card: c.me.clone(), mine: if own { c.tell() } else { vec![] } }
+        let mail = c.mail.as_ref().filter(|m| own && !m.waits).map(|m| m.address.clone()).unwrap_or_default();
+        Msg::Hello { card: c.me.clone(), mine: if own { c.tell() } else { vec![] }, mail }
     }
-    fn heard(&self, id: &str, card: &Card, mine: &[circle::Member]) {
-        let (any, out) = {
+    fn heard(&self, id: &str, card: &Card, mine: &[circle::Member], mail: &str) {
+        let (any, out, new) = {
             let mut c = self.circle.lock();
+            let new = c.welcome(id, card, mine);
             // a friend cannot change who belongs to me
             let own = c.knows(id).is_none_or(|k| k.1);
-            let any = (own && c.hear(id, mine)) | (card.id == id && c.renamed(card));
+            let mut any = new | (own && c.hear(id, mine)) | (card.id == id && c.renamed(card));
+            // one of my devices signed in, so this one is in as well
+            if !mail.is_empty() && c.mail.is_none() && c.off != mail && c.knows(id).is_some_and(|k| k.1) {
+                c.mail = Some(circle::Mail { address: mail.into(), waits: false, on: vec![] });
+                any = true;
+            }
             let out = c.out();
             if out { c.leave(); }
             if any || out { let _ = c.save(); }
-            (any, out)
+            (any, out, new)
         };
+        if new { (self.ear)(News::Linked(card.clone())); }
         if out { (self.ear)(News::Out); }
         if any { (self.ear)(News::Changed); }
     }
@@ -540,7 +587,7 @@ impl Inner {
                     if !known || me.circle.lock().knows(&id).is_none() {
                         // a device that joined elsewhere brings the word of one that is in
                         let first = tokio::time::timeout(Duration::from_secs(10), hear::<Msg>(&mut r)).await;
-                        if let Ok(Ok(Msg::Hello { card, mine })) = first { me.heard(&id, &card, &mine); }
+                        if let Ok(Ok(Msg::Hello { card, mine, mail })) = first { me.heard(&id, &card, &mine, &mail); }
                         let hello = me.hello(&id);
                         if me.circle.lock().knows(&id).is_none() {
                             // one that was taken out hears who did it, anybody else hears nothing
@@ -559,7 +606,7 @@ impl Inner {
                     let (me, id) = (me.clone(), id.clone());
                     self.rt.spawn(async move {
                         match hear::<Msg>(&mut r).await {
-                            Ok(Msg::Hello { card, mine }) => { me.heard(&id, &card, &mine); let h = me.hello(&id); let _ = say(&mut s, &h).await; }
+                            Ok(Msg::Hello { card, mine, mail }) => { me.heard(&id, &card, &mine, &mail); let h = me.hello(&id); let _ = say(&mut s, &h).await; }
                             Ok(Msg::Offer { id: p, items, text, small }) => { let _ = me.offered(&id, &mut s, &mut r, (p, items, text, small)).await; }
                             Ok(Msg::No { why }) => me.called_off(&id, &why),
                             _ => {}
@@ -620,13 +667,24 @@ impl Inner {
                 say(&mut s, &Link::Me { card: me, sig, mine: i.mine }).await?;
                 // the person over there decides
                 let Link::Yes { mine } = hear::<Link>(&mut r).await? else { bail!("no") };
+                // and the one over here as well
+                (*i.word.lock(), *i.asks.lock()) = (None, Some(card.clone()));
+                (self.ear)(News::Asks);
+                let word = loop {
+                    if let Some(w) = *i.word.lock() { break w; }
+                    tokio::select! { _ = i.nod.notified() => {} _ = c.closed() => break false }
+                };
+                *i.asks.lock() = None;
+                if !word { let _ = say(&mut s, &Link::No).await; let _ = s.finish(); let _ = tokio::time::timeout(Duration::from_secs(5), c.closed()).await; bail!("not this one") }
                 self.linked(&card, i.mine, &mine)?;
                 let tell = if i.mine { self.circle.lock().tell() } else { vec![] };
                 say(&mut s, &Link::Yes { mine: tell }).await?;
                 let _ = tokio::time::timeout(Duration::from_secs(10), c.closed()).await;
                 Ok::<Card, anyhow::Error>(card)
             };
-            match tokio::time::timeout(Duration::from_secs(240), one).await {
+            let one = tokio::time::timeout(Duration::from_secs(240), one).await;
+            *i.asks.lock() = None;
+            match one {
                 Ok(Ok(card)) => break Ok(card),
                 _ => wrong += 1,
             }
@@ -637,7 +695,8 @@ impl Inner {
         if r.is_ok() { let _ = self.up().await; self.spread(); }
         r
     }
-    fn linked(&self, card: &Card, mine: bool, theirs: &[circle::Member]) -> Result<()> {
+    fn linked(self: &Arc<Self>, card: &Card, mine: bool, theirs: &[circle::Member]) -> Result<()> {
+        if mine { self.bring("let", serde_json::json!({"card": card})); }
         let mut c = self.circle.lock();
         if mine {
             c.take(card);

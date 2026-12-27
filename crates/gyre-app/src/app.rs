@@ -100,6 +100,8 @@ pub enum Event {
     Float(Source),
     /// Something came from another device, or a parcel ended.
     Parcel(Arc<crate::devices::Parcel>, bool),
+    /// Another device signed in with the same mail and waits for a yes.
+    Joins(gyre_devices::Card),
     /// Open the menu of this window.
     Menu(isize),
     /// Settings were changed.
@@ -533,13 +535,14 @@ impl App {
                 }
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
+            Event::Joins(c) => {
+                let w = give::LetIn::new(&self.gpu, c)?;
+                self.beside(w)?;
+            }
             Event::Parcel(p, over) => {
                 if !over && p.wants() {
-                    let mut w = give::Take::new(&self.gpu, p)?;
-                    // it came by itself, so whoever is typing goes on typing
-                    w.frame(&self.gpu, &self.text, &self.dress)?;
-                    unsafe { let _ = ShowWindow(w.win().hwnd, SW_SHOWNOACTIVATE); }
-                    self.panels.push(Box::new(w));
+                    let w = give::Take::new(&self.gpu, p)?;
+                    self.beside(w)?;
                 } else {
                     let seen = self.studio.as_ref().is_some_and(|s| s.shows_devices());
                     if let Some(e) = crate::devices::news(p, over, seen) { send(e); }
@@ -713,6 +716,14 @@ impl App {
             Some(t) => send(Event::Room(Room::Downloads(t.trim().into()))),
             None => send(Event::Room(Room::Downloads(String::new()))),
         }
+        Ok(())
+    }
+
+    /// A window that came by itself, so whoever is typing goes on typing.
+    fn beside(&mut self, mut w: impl Panel + 'static) -> Result<()> {
+        w.frame(&self.gpu, &self.text, &self.dress)?;
+        unsafe { let _ = ShowWindow(w.win().hwnd, SW_SHOWNOACTIVATE); }
+        self.panels.push(Box::new(w));
         Ok(())
     }
 

@@ -1,4 +1,4 @@
-//! Two small windows: one that asks which device something goes to, and one that asks whether to take what comes in.
+//! Three small windows: which device something goes to, whether to take what comes in, and whether to let a new device in.
 
 use crate::devices::{self, Is, Parcel};
 use crate::gpu::Gpu;
@@ -196,6 +196,54 @@ impl Panel for Take {
         if yes || no { self.say(yes); }
         // it was called off, or answered on the page
         if yes || no || q.is() != Is::Asks { self.said = true; app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
+        Ok(())
+    }
+}
+
+/// A device that signed in with the same mail. Until somebody says yes here it knows nothing and can do nothing.
+pub struct LetIn {
+    win: Win,
+    card: gyre_devices::Card,
+    born: f32,
+}
+
+impl LetIn {
+    pub fn new(gpu: &Gpu, card: gyre_devices::Card) -> Result<LetIn> {
+        let win = Win::new(gpu, "Gyre", (440.0, 360.0), (400.0, 260.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
+        Ok(LetIn { win, card, born: 0.0 })
+    }
+}
+
+impl Panel for LetIn {
+    fn win(&mut self) -> &mut Win {
+        &mut self.win
+    }
+    fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
+        let page = &dress.skin.page;
+        let (ink, paper) = colours(page);
+        let (p, w, _) = self.win.begin(gpu, text, ink, paper)?;
+        let ui = &mut self.win.ui;
+        self.born += ui.dt;
+        let (x, room) = (28.0, w - 56.0);
+        let mut y = 24.0;
+        devices::face(&p, (&self.card.kind, devices::Way::Unknown), area(x, y, 60.0, 60.0), ink, paper, 1.0);
+        p.say(&self.card.name, &page.font, 22.0, 600.0, x + 76.0, y + 5.0, room - 76.0, false, ink, 1.0);
+        p.say("signed in with your mail", FALLBACK, 14.0, 400.0, x + 76.0, y + 35.0, room - 76.0, false, ink, 0.88);
+        y += 78.0;
+        y += p.say("Is it yours, and does it show this number?", FALLBACK, 14.5, 400.0, x, y, room, true, ink, 0.92).1 + 10.0;
+        y += p.say(&gyre_devices::number(&self.card.id), &page.font, 32.0, 600.0, x, y, room, false, ink, 1.0).1 + 10.0;
+        y += p.say("If you did not just sign in somewhere, say no. Then change the password of your mail.", FALLBACK, 13.0, 400.0, x, y, room, true, ink, 0.86).1 + 18.0;
+        let yes = ui.button(&p, 1, area(x, y, 130.0, 44.0), "Let it in", 1.0, ink, paper);
+        let no = ui.button(&p, 4, area(x + 140.0, y, 110.0, 44.0), "No", 0.0, ink, paper);
+        let later = ui.key(VK_ESCAPE);
+        y += 44.0 + 24.0;
+        self.win.end(gpu)?;
+        self.win.fit(w, y);
+        let e = devices::engine()?;
+        if yes || no { e.let_in(&self.card.id, yes); }
+        // answered on the page or on another device
+        let there = self.born < 1.0 || devices::joins(&e).iter().any(|c| c.id == self.card.id);
+        if yes || no || later || !there { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
     }
 }

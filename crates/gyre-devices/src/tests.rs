@@ -12,7 +12,7 @@ fn one(name: &str) -> One {
     std::fs::create_dir_all(&home).unwrap();
     let (s, news) = channel();
     let d = Devices::open(&home, name, set(&home), move |n| {
-        let _ = s.send(match n { News::Changed => return, News::Comes(p) => format!("comes {:?}", p.is()), News::Over(p) => format!("over {:?} {}", p.is(), p.why()), News::Linked(c) => format!("linked {}", c.name), News::Out => "out".into() });
+        let _ = s.send(match n { News::Changed => return, News::Comes(p) => format!("comes {:?}", p.is()), News::Over(p) => format!("over {:?} {}", p.is(), p.why()), News::Linked(c) => format!("linked {}", c.name), News::Out => "out".into(), News::Asks => "asks".into(), News::Joins(c) => format!("joins {}", c.name), News::Refused => "refused".into(), News::SignedOut => "signed out".into() });
     }).unwrap();
     One { d, news, home }
 }
@@ -27,7 +27,11 @@ fn link(a: &One, b: &One, mine: bool) {
         match b.d.find(&i.code) { Ok(f) => break f, Err(e) if t.elapsed().as_secs() > 60 => panic!("{e:#}"), _ => {} }
     };
     assert_eq!((f.card.name.clone(), f.mine), (a.d.me().name, mine));
-    b.d.yes(f).unwrap();
+    let name = b.d.me().name;
+    std::thread::scope(|s| {
+        s.spawn(|| { until("asked", || i.asks().is_some_and(|c| c.name == name)); i.answer(true); });
+        b.d.yes(f).unwrap();
+    });
     until("linked", || i.said().is_some_and(|s| s.is_ok()));
     println!("{} and {} linked in {:.1?}", a.d.me().name, b.d.me().name, t.elapsed());
 }
@@ -140,8 +144,18 @@ fn friends_are_asked_and_strangers_are_not_heard() {
     until("the end", || { assert!(t.elapsed().as_secs() < 25, "{:?} {:?} {:?}", p.is(), p.why(), b.d.list()); p.is().over() });
     assert_eq!(p.is(), Is::Failed);
     assert!(p.why().contains("does not know this device"), "{}", p.why());
+    // the one that shows the code can say no as well, and then nothing is linked
+    let i = b.d.invite(true).unwrap();
+    let f = loop { if let Ok(f) = c.d.find(&i.code) { break f; } };
+    let said = std::thread::scope(|s| {
+        s.spawn(|| { until("asked", || i.asks().is_some()); i.answer(false); });
+        c.d.yes(f).unwrap_err().to_string()
+    });
+    assert!(said.contains("said no"), "{said}");
+    assert!(!c.d.list().iter().any(|d| d.id == b.d.me().id) && !b.d.list().iter().any(|d| d.id == c.d.me().id));
+    b.d.uninvite();
     // a wrong code finds nobody
-    let e = b.d.find("0000-0000").err().unwrap().to_string();
+    let e = b.d.find("0000-0000-0000").err().unwrap().to_string();
     assert!(e.starts_with("No device shows this code"), "{e}");
     a.d.drop_device(&id(&c));
     until("out", || c.d.alone());
@@ -243,6 +257,9 @@ fn sample() {
     let (laptop, tv, studio, mila) = (card("Travel laptop", "laptop"), card("Living room", "server"), card("Studio PC", "pc"), card("Mila", "laptop"));
     for d in [&laptop, &tv, &studio] { c.take(d); }
     c.friends.push(mila.clone());
+    // GYRE_SAMPLE is "in", "waits" or nothing
+    let mail = |waits: bool, on: Vec<Card>| Some(crate::circle::Mail { address: "yume@example.org".into(), waits, on });
+    match std::env::var("GYRE_SAMPLE").as_deref() { Ok("in") => c.mail = mail(false, vec![]), Ok("waits") => (c.mail, c.mine) = (mail(true, vec![studio.clone(), laptop.clone()]), vec![]), Ok("new") => (c.mine, c.friends) = (vec![], vec![]), _ => {} }
     c.save().unwrap();
     let small = std::env::var("GYRE_SMALL").ok().and_then(|p| std::fs::read(p).ok()).map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b)).unwrap_or_default();
     let here = home.join("notes");

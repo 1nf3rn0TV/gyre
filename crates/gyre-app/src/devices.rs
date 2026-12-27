@@ -20,6 +20,14 @@ pub static STILL: AtomicBool = AtomicBool::new(false);
 /// Parcels with a card in the corner.
 static CARDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Where people sign in. The code of it is in the folder `server`.
+const SERVER: &str = "https://id.gyre.rip";
+
+fn sign_in_at(d: &Devices) {
+    let own = std::env::var("GYRE_ID").ok().filter(|_| cfg!(debug_assertions));
+    d.server(own.as_deref().unwrap_or(SERVER), Arc::new(gyre_tools::net::post));
+}
+
 /// What a computer can be, with its name on the page.
 pub const KINDS: [(&str, &str); 4] = [("pc", "PC"), ("laptop", "Laptop"), ("tablet", "Tablet"), ("server", "Server")];
 
@@ -48,12 +56,25 @@ pub fn engine() -> Result<Arc<Devices>> {
         News::Comes(p) => app::hand(app::Event::Parcel(p, false)),
         News::Over(p) => app::hand(app::Event::Parcel(p, true)),
         News::Linked(c) => app::hand(app::Event::Tell("Linked".into(), format!("with {}", c.name))),
+        News::Asks => app::hand(app::Event::Go("devices".into())),
+        News::Joins(c) => app::hand(app::Event::Joins(c)),
+        News::Refused => app::hand(app::Event::Tell("Not let in".into(), "Another device said no to this one".into())),
+        News::SignedOut => app::hand(app::Event::Tell("Signed out".into(), "This PC is not in your account any more".into())),
         News::Out => app::hand(app::Event::Tell("Not linked any more".into(), "Another device took this one out".into())),
     })?);
+    if !STILL.load(Relaxed) { sign_in_at(&new); }
     // a parcel that waited for an answer looks like it again in a picture
     if STILL.load(Relaxed) { new.parcels().iter().filter(|p| !p.out && p.is() == Is::Waits).for_each(|p| p.pose(Is::Asks)); }
     *e = Some(new.clone());
     Ok(new)
+}
+
+/// Devices that signed in with the same mail and wait for a yes.
+pub fn joins(e: &Devices) -> Vec<gyre_devices::Card> {
+    let mut v = e.joins();
+    // for pictures
+    if cfg!(debug_assertions) && std::env::var_os("GYRE_JOINS").is_some() && STILL.load(Relaxed) { v.push(gyre_devices::Card { id: "7".repeat(64), name: "New laptop".into(), kind: "laptop".into(), at: 0, sig: String::new() }); }
+    v
 }
 
 /// At the start of Gyre: be there for the others.
@@ -265,7 +286,7 @@ mod tests {
         let i = other.invite(true).unwrap();
         let t = Instant::now();
         let f = loop { match me.find(&i.code) { Ok(f) => break f, Err(e) => assert!(t.elapsed().as_secs() < 40, "{e:#}") } };
-        me.yes(f).unwrap();
+        std::thread::scope(|s| { s.spawn(|| { until("nobody was asked", &|| i.asks().is_some()); i.answer(true); }); me.yes(f).unwrap(); });
         until("nobody in the ring", &|| ring().iter().map(|s| s.label.as_str()).eq(["Other", "All"]));
         let id = find("other").unwrap();
         assert_eq!(ring()[0].recipe, format!("send {id}"));
@@ -296,5 +317,71 @@ mod tests {
         close();
         drop(other);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Starts nothing itself: `npm run dev` in `server` with its output in a file, then
+    /// `GYRE_ID=http://127.0.0.1:8787 GYRE_MAILS=that/file cargo test -p gyre-app signing_in -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the server"]
+    fn signing_in_with_a_mail() {
+        let base = std::env::temp_dir().join(format!("gyre-mail-{}", std::process::id()));
+        let log = std::env::var("GYRE_MAILS").expect("GYRE_MAILS");
+        let address = |n: &str| format!("{n}{}@example.org", std::process::id());
+        let open = |name: &str| {
+            let (h, heard) = (base.join(name), Arc::new(Mutex::new(vec![])));
+            let l = heard.clone();
+            let d = Devices::open(&h, name, Set { reach: Reach::Everywhere, relay: String::new(), folder: h.join("in"), ask_mine: false, ask_friends: true }, move |n| {
+                lock(&l).push(match n { News::Joins(c) => format!("joins {}", c.name), News::Linked(c) => format!("linked {}", c.name), News::Refused => "refused".into(), News::SignedOut => "signed out".into(), News::Out => "out".into(), _ => return });
+            }).unwrap();
+            sign_in_at(&d);
+            (d, heard)
+        };
+        let until = |what: &str, f: &dyn Fn() -> bool| { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 60, "{what}"); std::thread::sleep(Duration::from_millis(30)); } };
+        let enter = |d: &Devices, mail: &str| {
+            let ticket = d.mail(mail, "en").unwrap();
+            let said = || std::fs::read_to_string(&log).unwrap().lines().rev().find_map(|l| l.split_once(&format!("mail to {}: ", mail.to_lowercase())).map(|l| l.1[..6].to_string()));
+            until("no mail", &|| said().is_some());
+            let code = said().unwrap();
+            let wrong = d.sign_in(mail, &ticket, "12").unwrap_err().to_string();
+            assert_eq!(wrong, "This is not the code. 4 tries left");
+            d.sign_in(mail, &ticket, &code).unwrap()
+        };
+        let (desk, laptop, thief) = (open("Desk"), open("Laptop"), open("Thief"));
+        assert_eq!(desk.0.mail("nobody", "en").unwrap_err().to_string(), "This is not a mail address");
+        let t = Instant::now();
+        let a = enter(&desk.0, &address("Yume"));
+        assert_eq!((a.address.clone(), a.waits, desk.0.alone()), (address("yume"), false, true));
+        // the server lets one mail go out in forty seconds, and the test does not wait for it
+        std::thread::sleep(Duration::from_secs(41));
+        let a = enter(&laptop.0, &address("yume"));
+        assert_eq!((a.waits, a.on.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()), (true, vec!["Desk"]));
+        assert!(laptop.0.list().is_empty() && desk.0.list().is_empty(), "nobody is in without a yes");
+        let t1 = Instant::now();
+        until("Desk was not asked", &|| desk.0.joins().iter().any(|c| c.name == "Laptop"));
+        println!("Desk was asked after {:.1?}", t1.elapsed());
+        let id = desk.0.joins()[0].id.clone();
+        assert_eq!(gyre_devices::number(&id), gyre_devices::number(&laptop.0.me().id));
+        let t1 = Instant::now();
+        desk.0.let_in(&id, true);
+        until("Laptop is not in", &|| laptop.0.account().is_some_and(|a| !a.waits) && laptop.0.list().iter().any(|d| d.name == "Desk" && d.mine));
+        println!("Laptop was in after {:.1?}", t1.elapsed());
+        assert!(lock(&laptop.1).iter().any(|n| n == "linked Desk"));
+        // somebody who can read the mail is still not in
+        std::thread::sleep(Duration::from_secs(41));
+        assert!(enter(&thief.0, &address("yume")).waits);
+        until("nobody was asked", &|| !desk.0.joins().is_empty() || !laptop.0.joins().is_empty());
+        let who = if desk.0.joins().is_empty() { &laptop.0 } else { &desk.0 };
+        who.let_in(&thief.0.me().id, false);
+        until("the no was not heard", &|| lock(&thief.1).iter().any(|n| n == "refused"));
+        assert!(thief.0.list().is_empty() && thief.0.account().is_none() && desk.0.list().len() == 1);
+        // away from here
+        laptop.0.sign_out().unwrap();
+        until("Desk still knows Laptop", &|| desk.0.list().is_empty());
+        assert!(laptop.0.account().is_none() && laptop.0.list().is_empty() && desk.0.account().is_some());
+        desk.0.end_account().unwrap();
+        assert!(desk.0.account().is_none());
+        println!("all in {:.1?}", t.elapsed());
+        drop((desk, laptop, thief));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

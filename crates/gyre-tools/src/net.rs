@@ -2,7 +2,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::ffi::c_void;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
@@ -35,20 +35,40 @@ pub struct Answer {
 
 /// Ask for a page. `range` is a first and last byte.
 pub fn ask(url: &str, range: Option<(u64, Option<u64>)>, headers: &str) -> Result<Answer> {
-    let rest = url.strip_prefix("https://").ok_or_else(|| anyhow!("Gyre only fetches from https addresses"))?;
-    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     let mut head = String::from(headers);
     if let Some((a, b)) = range {
         head += &format!("Range: bytes={a}-{}\r\n", b.map_or(String::new(), |b| b.to_string()));
     }
+    call("GET", url, &head, None)
+}
+
+/// Send a text and read the short answer, whatever its status is.
+pub fn post(url: &str, headers: &[(&str, String)], body: &str) -> Result<(u32, String)> {
+    let mut head = String::from("Content-Type: application/json\r\n");
+    for (k, v) in headers {
+        if v.contains(['\r', '\n']) { bail!("a header has one line"); }
+        head += &format!("{k}: {v}\r\n");
+    }
+    let a = call("POST", url, &head, Some(body.as_bytes()))?;
+    let (status, mut text) = (a.status, String::new());
+    std::io::Read::take(a, 1 << 20).read_to_string(&mut text)?;
+    Ok((status, text))
+}
+
+fn call(verb: &str, url: &str, head: &str, body: Option<&[u8]>) -> Result<Answer> {
+    // a test may talk to a server on this PC
+    let near = url.strip_prefix("http://127.0.0.1:").filter(|_| cfg!(debug_assertions));
+    let rest = near.or_else(|| url.strip_prefix("https://")).ok_or_else(|| anyhow!("Gyre only talks to https addresses"))?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let (host, port, safe) = if near.is_some() { ("127.0.0.1", host.parse()?, WINHTTP_OPEN_REQUEST_FLAGS(0)) } else { (host, 443, WINHTTP_FLAG_SECURE) };
     unsafe {
         let session = ok(WinHttpOpen(&HSTRING::from(AGENT), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
         WinHttpSetTimeouts(session.0, 10_000, 10_000, 20_000, 30_000)?;
-        let connection = ok(WinHttpConnect(session.0, &HSTRING::from(host), 443, 0))?;
-        let request = ok(WinHttpOpenRequest(connection.0, &HSTRING::from("GET"), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        let connection = ok(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
+        let request = ok(WinHttpOpenRequest(connection.0, &HSTRING::from(verb), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), safe))?;
         let wide: Vec<u16> = head.encode_utf16().collect();
         let go = || -> windows::core::Result<()> {
-            WinHttpSendRequest(request.0, if wide.is_empty() { None } else { Some(&wide) }, None, 0, 0, 0)?;
+            WinHttpSendRequest(request.0, if wide.is_empty() { None } else { Some(&wide) }, body.map(|b| b.as_ptr() as _), body.map_or(0, |b| b.len() as u32), body.map_or(0, |b| b.len() as u32), 0)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())
         };
         go().map_err(|_| anyhow!("Gyre could not reach {host}. Is this PC online?"))?;

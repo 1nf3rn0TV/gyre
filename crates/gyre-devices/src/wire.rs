@@ -22,7 +22,7 @@ pub struct Item {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Msg {
-    Hello { card: Card, mine: Vec<Member> },
+    Hello { card: Card, mine: Vec<Member>, #[serde(default)] mail: String },
     Offer { id: String, items: Vec<Item>, #[serde(default)] text: String, #[serde(default)] small: String },
     /// So many bytes have arrived by now.
     Far { have: u64 },
@@ -51,6 +51,19 @@ pub struct Head {
     pub item: u32,
     pub part: u32,
     pub from: u32,
+}
+
+/// A device that signed in with the same mail knocks.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Join {
+    pub card: Card,
+}
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum Joined {
+    /// A person has to say yes.
+    Waits,
+    In,
+    No,
 }
 
 /// Linking two devices with a code.

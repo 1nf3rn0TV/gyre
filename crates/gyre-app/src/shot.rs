@@ -320,6 +320,10 @@ pub fn panel(args: &[String]) -> Result<()> {
             let p = crate::devices::engine()?.parcels().into_iter().find(|p| p.wants()).context("nobody wants to send anything")?;
             Box::new(crate::give::Take::new(&gpu, p)?)
         }
+        "letin" => {
+            let c = crate::devices::joins(&*crate::devices::engine()?).into_iter().next().context("nobody waits. GYRE_JOINS=1 makes somebody up")?;
+            Box::new(crate::give::LetIn::new(&gpu, c)?)
+        }
         "leave" => Box::new(crate::leave::Leave::new(&gpu)?),
         n => anyhow::bail!("there is no window called {n}"),
     };
