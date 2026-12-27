@@ -359,8 +359,10 @@ fn pad(img: &RgbImage, x: i32, y: i32, w: usize, h: usize) -> RgbImage {
         let a = (-x).clamp(0, w as i32) as usize;
         let b = (iw - x).clamp(a as i32, w as i32) as usize;
         for px in line[..a * 3].chunks_exact_mut(3) { px.copy_from_slice(&row[..3]); }
-        let s = (x + a as i32).max(0) as usize * 3;
-        line[a * 3..b * 3].copy_from_slice(&row[s..s + (b - a) * 3]);
+        if b > a {
+            let s = (x + a as i32) as usize * 3;
+            line[a * 3..b * 3].copy_from_slice(&row[s..s + (b - a) * 3]);
+        }
         for px in line[b * 3..].chunks_exact_mut(3) { px.copy_from_slice(&row[row.len() - 3..]); }
     }
     RgbImage::from_raw(w as u32, h as u32, out).unwrap_or_default()
