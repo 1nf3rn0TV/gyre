@@ -2492,3 +2492,32 @@ The AI on this PC gave no translation that can be used. Try another model = L'IA
 
 # win.rs
 Windows has no text recognition for your language = Windows ne sait pas lire le texte des images dans votre langue
+
+# screen readers
+The next page = Page suivante
+The page before = Page précédente
+The next skin = Thème suivant
+The skin before = Thème précédent
+The note = Contenu de la note
+Bold = Gras
+Italic = Italique
+Underlined = Souligné
+Struck through = Barré
+Marked = Surligné
+List = Liste
+To do list = Liste de tâches
+Colour of the note = Couleur de la note
+Keep on top = Garder au premier plan
+Position in seconds = Position en secondes
+Strength of the colour = Saturation
+Lightness of the colour = Luminosité
+Hue = Teinte
+Yellow = Jaune
+Green = Vert
+Peach = Pêche
+Rose = Rose
+Lilac = Lilas
+Sky = Ciel
+Night = Nuit
+Like the skin = Comme le thème
+Stop = Arrêter

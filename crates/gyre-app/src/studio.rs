@@ -973,7 +973,7 @@ impl Studio {
             let a = area(X, floor - grown, COL, grown);
             p.fill(a, 16.0, ink, 0.12);
             p.veil(area(X, a.y, COL, a.h), 0.0, 0.0);
-            p.say(&t, FALLBACK, 13.5, 400.0, X + 16.0, a.y + 13.0, COL - 32.0, true, ink, 1.0);
+            speak::aloud(|| p.say(&t, FALLBACK, 13.5, 400.0, X + 16.0, a.y + 13.0, COL - 32.0, true, ink, 1.0));
             p.lift();
             if let Some(f) = fix.filter(|_| grown > tall - 6.0) {
                 let b = area(X + 12.0, a.y + grown - 48.0, 146.0, 36.0);

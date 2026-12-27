@@ -13,7 +13,6 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Instant;
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -98,18 +97,6 @@ thread_local! {
 /// Someone listens, so the frames have to say what they show.
 pub fn on() -> bool {
     LISTENS.load(Relaxed)
-}
-
-/// A screen reader is running, not just any program that looks at windows.
-pub fn reader() -> bool {
-    let mut yes = windows::core::BOOL(0);
-    let _ = unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some(&mut yes as *mut _ as _), Default::default()) };
-    yes.as_bool() || {
-        use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-        let (mut on, mut n) = (0u32, 4u32);
-        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Narrator\\NoRoam"), w!("RunningState"), RRF_RT_REG_DWORD, None, Some(&mut on as *mut _ as _), Some(&mut n)) };
-        r.is_ok() && on == 1
-    }
 }
 
 fn place() -> usize {

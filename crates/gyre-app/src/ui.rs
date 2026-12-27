@@ -1352,7 +1352,13 @@ impl Ui {
     /// A line of text to type in. True when it changed.
     #[allow(clippy::too_many_arguments)]
     pub fn field(&mut self, p: &Pen, id: u32, a: Area, f: &mut Field, hint: &str, size: f32, ink: Rgb, paper: Rgb) -> bool {
-        if let Some(t) = self.written(id) { f.all(); self.input.chars = t; }
+        let written = self.written(id).is_some_and(|t| {
+            let t = t.replace("\r\n", "\n");
+            let t = if f.lines { t } else { t.replace(['\r', '\n'], " ") };
+            let changed = t != f.text;
+            f.set(&t);
+            changed
+        });
         self.told.push(Told::new(id, Kind::Type { text: String::new(), at: 0, mark: 0, hide: f.hide, lines: f.lines, hint: tr(hint).into_owned() }, a, self.clip));
         let me = self.told.len() - 1;
         let inside = a.has(self.input.at) && self.clip.is_none_or(|c| c.has(self.input.at));
@@ -1367,7 +1373,7 @@ impl Ui {
         p.fill(a, r, paper, 0.55);
         p.fill(a, r, ink, 0.05 + 0.03 * h);
         p.ring(area(a.x + 0.75, a.y + 0.75, a.w - 1.5, a.h - 1.5), r, 1.5, mix(ink, self.tone.mark, g), 0.14 + 0.10 * h + 0.76 * g);
-        let changed = mine && f.hear(&mut self.input);
+        let changed = written || mine && f.hear(&mut self.input);
         if speak::on() {
             if let Kind::Type { text, at, mark, .. } = &mut self.told[me].kind { (*text, *at, *mark) = (f.masked_all(), f.at, f.mark); }
         }

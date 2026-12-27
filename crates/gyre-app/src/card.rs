@@ -139,6 +139,10 @@ impl Card {
             }
             return;
         }
+        self.activate();
+    }
+
+    fn activate(&mut self) {
         // the key goes down at once and comes back up by itself
         self.keys.springs.insert(1, Spring::at(1.0));
         match &self.about {
@@ -213,6 +217,9 @@ impl Card {
                 Some(Err(Why::Cancelled)) => self.leaving = true,
                 _ => {}
             }
+        }
+        for (id, ask) in crate::speak::asked(self.hwnd) {
+            if id == 1 && ask == crate::speak::Ask::Click { self.activate(); }
         }
         let face = self.face();
         let s = self.scale;

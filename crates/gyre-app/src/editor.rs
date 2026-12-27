@@ -1022,7 +1022,7 @@ impl Editor {
                 if let Some(i) = ui!().segments(p, 230, x, y, 36.0, &["Plain", "Outline", "Band"], self.style, ink, paper, Some(w)).1 { self.style = i; any = true; }
                 y += 52.0;
                 let mut s = self.letters * 1000.0;
-                if ui!().slide(p, 240, (x, y, w), "Size", &format!("{:.0}", self.letters * self.full.0 as f32), &mut s, (8.0, 300.0, 1.0), ink) { self.letters = s / 1000.0; any = true; }
+                if ui!().slide(p, 245, (x, y, w), "Size", &format!("{:.0}", self.letters * self.full.0 as f32), &mut s, (8.0, 300.0, 1.0), ink) { self.letters = s / 1000.0; any = true; }
                 y += 60.0;
                 let (h, c) = self.colours(p, x, y, w, ink);
                 y += h + 14.0;
