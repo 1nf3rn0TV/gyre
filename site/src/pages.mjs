@@ -3,10 +3,14 @@
 import { readFileSync } from 'node:fs';
 
 export const REPO = 'https://github.com/1nf3rn0TV/gyre';
-export const SITE = 'https://1nf3rn0tv.github.io/gyre/';
+/** Where the website stands. `GYRE_SITE=https://gyre.rip/` builds it for that address. */
+export const SITE = process.env.GYRE_SITE ?? 'https://1nf3rn0tv.github.io/gyre/';
 const FILE = `${REPO}/releases/latest/download/`;
+/** `GYRE_ZIP=<path>`: the website carries the program itself, as files/gyre-windows-x64.zip. */
+const ZIP = process.env.GYRE_ZIP ? '{root}files/gyre-windows-x64.zip' : '';
 /** `get` tells the script that this is the setup: on a PC with an ARM chip it hands out the other one. */
-const DOWNLOAD = `${FILE}Gyre-Setup-x64.exe`;
+const DOWNLOAD = ZIP || `${FILE}Gyre-Setup-x64.exe`;
+const GET = ZIP ? '' : ' get';
 
 const icons = new Map();
 export function icon(name, size = 20) {
@@ -49,7 +53,7 @@ ${scripts.map((f) => `<link rel="modulepreload" href="${root}${f}">`).join('')}<
 <header class="bar">
 <a class="brand" href="${root}"><img src="${root}media/icon.webp" width="30" height="30" alt="">Gyre</a>
 <nav class="nav-links" aria-label="Main">${links}${github}</nav>
-<div class="nav-end"><a class="push push-sm get" href="${DOWNLOAD}">${icon('download', 17)}Download</a>
+<div class="nav-end"><a class="push push-sm${GET}" href="${DOWNLOAD.replace('{root}', root)}">${icon('download', 17)}Download</a>
 <button class="menu-key" type="button" aria-expanded="false" aria-label="Menu">${icon('menu-2', 22)}${icon('x', 22)}</button></div>
 </header>
 <div class="sheet" data-lenis-prevent><nav aria-label="Menu">${links}${github}</nav></div>
@@ -120,7 +124,7 @@ export const home = (skins, shop) => ({
 <div class="hero-words">
 <h1 class="falls">${falls('Drop a file on the *wheel.*')}</h1>
 <p class="lead rise" style="--d:.7s">Drag any file, press a key, let go on a slice. Gyre converts it, edits it or moves it right there.</p>
-<p class="keys-row rise" style="--d:.85s"><a class="push push-lg get" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
+<p class="keys-row rise" style="--d:.85s"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
 <div class="files rise" style="--d:1.05s">
 ${file('image', 'Sunset.jpg', '<img src="{root}media/thumb.webp" width="44" height="44" alt="" draggable="false">')}
 ${file('video', 'Surfing.mov', `<span class="file-icon">${icon('movie', 24)}</span>`)}
@@ -225,8 +229,8 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 
 <section class="last wrap">
 <h2 class="rise">Free, open source and yours to change</h2>
-<p class="keys-row rise"><a class="push push-lg get" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
-<p class="last-more rise">For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.</p>
+<p class="keys-row rise"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
+<p class="last-more rise">${ZIP ? 'For Windows 10 and 11. Unpack the zip and start gyre.exe, there is nothing to install.' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
 </section>`,
 });
 
@@ -275,7 +279,7 @@ ${shop.map((s, i) => `<button type="button" data-id="${s.id}" data-name="${safe(
 });
 
 export const notFound = () => ({
-  kind: 'plain', menu: '', hidden: true, root: '/gyre/',
+  kind: 'plain', menu: '', hidden: true, root: new URL(SITE).pathname,
   title: 'Page not found | Gyre', about: 'This page does not exist.',
   body: `<section class="last wrap lost"><h1 class="falls">${falls('This page is not here')}</h1><p class="under rise" style="--d:.8s">The link may be old, or it was typed wrong.</p><p class="keys-row rise" style="--d:.9s"><a class="push push-lg" href="{root}">Go home</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p></section>`,
 });

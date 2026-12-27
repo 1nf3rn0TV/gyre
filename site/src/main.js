@@ -45,7 +45,7 @@ if (phone) {
   };
   // before the page's own link handling, which would otherwise follow it
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('a[href*="/releases/latest/"], a[href^="gyre:"]')) return;
+    if (!e.target.closest('a[href*="/releases/latest/"], a[href*="files/gyre-"], a[href^="gyre:"]')) return;
     e.preventDefault();
     sheetOpen(false);
     lenis.stop();
