@@ -87,7 +87,7 @@ impl Panel for Give {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let ui = &mut self.win.ui;
         let (x, room) = (28.0, w - 56.0);
         if let Ok(b) = self.weight.try_recv() { self.bytes = b; }
@@ -112,7 +112,7 @@ impl Panel for Give {
                 let (over, held, click) = ui.touch(id, r);
                 let g = ui.flow(id + 1, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
                 let k = ui.flow(id + 2, held as i32 as f32, 700.0, 30.0) * 2.0;
-                p.fill(area(r.x + k, r.y + k / 2.0, r.w - k * 2.0, r.h - k), 16.0, ink, 0.05 + 0.07 * g);
+                ui.card(&p, area(r.x + k, r.y + k / 2.0, r.w - k * 2.0, r.h - k), 16.0, ink, paper, g);
                 let there = ui.flow(id + 3, devices::here(d.way) as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
                 devices::face(&p, (&d.kind, d.way), area(r.x + 9.0, r.y + 8.0, 44.0, 44.0), ink, paper, there);
                 p.say(&d.name, FALLBACK, 15.0, 600.0, r.x + 68.0, r.y + 11.0, r.w - 84.0, false, ink, 1.0);
@@ -166,7 +166,7 @@ impl Panel for Take {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, _) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, _) = self.win.begin(gpu, text, dress)?;
         let ui = &mut self.win.ui;
         let (x, room) = (28.0, w - 56.0);
         let q = self.parcel.clone();
@@ -221,7 +221,7 @@ impl Panel for LetIn {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, _) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, _) = self.win.begin(gpu, text, dress)?;
         let ui = &mut self.win.ui;
         self.born += ui.dt;
         let (x, room) = (28.0, w - 56.0);

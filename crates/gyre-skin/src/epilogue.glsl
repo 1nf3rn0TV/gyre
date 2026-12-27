@@ -21,6 +21,8 @@ vec4 gy_shade(vec2 p) {
   }
   on_ring = false; count = n; open = o; progress = g; mouse = m;
   if (gy_misc.y < 0.5) { return w; }
+  // the ground behind a window swells a little where the pointer is
+  if (gy_shape.z > 0.0) { vec2 d = p - m; p -= d * 0.40 * gy_shape.z * exp(-dot(d, d) * 3.2); }
   vec3 b = backdrop(p, 0.0);
   return vec4(b * (1.0 - clamp(w.a, 0.0, 1.0)) + w.rgb, 1.0);
 }

@@ -114,14 +114,14 @@ fn chips(s: &mut Sheet, id: u32, (x, y, w): (f32, f32, f32), items: &[(String, S
     let two = items.iter().any(|i| !i.1.is_empty());
     let cw = s.ui.flow(id, ((w - 6.0) / n as f32).min(if two { 124.0 } else { 96.0 }), 260.0, 30.0);
     let h = s.ui.flow(id + 1, if two { 56.0 } else { 38.0 }, 260.0, 30.0);
-    s.p.fill(area(x, y, cw * n as f32 + 6.0, h), 19.0, s.ink, 0.10);
+    s.p.glass(area(x, y, cw * n as f32 + 6.0, h), 19.0, s.ink, s.paper, 1.0);
     let mx = s.ui.flow(id + 2, at as f32, 330.0, 30.0) * cw;
-    s.p.fill(area(x + 3.0 + mx, y + 3.0, cw, h - 6.0), 16.0, s.ink, 1.0);
+    s.ui.marker(s.p, area(x + 3.0 + mx, y + 3.0, cw, h - 6.0), 16.0, 1.0);
     let mut picked = None;
     for (i, (a, b)) in items.iter().enumerate() {
         let r = area(x + 3.0 + i as f32 * cw, y, cw, h);
         let (over, _, click) = s.ui.touch(id + 10 + i as u32, r);
-        let c = mix(s.ink, s.paper, under(i as f32 * cw, cw, mx, cw));
+        let c = mix(s.ink, s.ui.tone.text, under(i as f32 * cw, cw, mx, cw));
         let o = if over || i == at { 1.0 } else { 0.84 };
         if b.is_empty() || !two {
             s.p.mid(a, 13.5, 600.0, r.mid().0, r.mid().1, c, o);
@@ -149,12 +149,12 @@ pub fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), draw: impl FnOnce(&Pen,
 pub fn way(s: &Sheet, a: Area, at: Option<f32>, clock: f32) {
     s.p.fill(a, a.h / 2.0, s.ink, 0.13);
     match at {
-        Some(t) if t > 0.0 => s.p.fill(area(a.x, a.y, (a.w * t).max(a.h), a.h), a.h / 2.0, s.ink, 0.95),
+        Some(t) if t > 0.0 => s.ui.filled(s.p, area(a.x, a.y, (a.w * t).max(a.h), a.h)),
         Some(_) => {}
         None => {
             let t = if s.ui.still { 0.36 } else { (clock * 0.62).fract() };
             let (l, r) = ((t * 1.34 - 0.34).max(0.0), (t * 1.34).min(1.0));
-            if r > l { s.p.fill(area(a.x + a.w * l, a.y, (a.w * (r - l)).max(a.h), a.h), a.h / 2.0, s.ink, 0.95); }
+            if r > l { s.ui.filled(s.p, area(a.x + a.w * l, a.y, (a.w * (r - l)).max(a.h), a.h)); }
         }
     }
 }
@@ -357,7 +357,7 @@ impl Downloads {
         let room = s.ui.flow(320_030, tall, 230.0, 29.0).max(0.0);
         if room > 1.0 {
             let b = area(x, y, w, room);
-            s.p.fill(b, 20.0, ink, 0.08);
+            s.p.glass(b, 20.0, ink, s.paper, 1.0);
             s.p.veil(b, 0.0, 0.0);
             let there = s.ui.flow(320_031, got.as_ref().is_some_and(|g| g.1) as i32 as f32, 160.0, 25.0).clamp(0.0, 1.0);
             let pic = area(x + 15.0, y + 15.0, 199.0, 112.0);
@@ -525,7 +525,7 @@ impl Downloads {
         // ----- more -----
         if on > 0.01 {
             let b = area(x, y, w, self.more_tall * on);
-            s.p.fill(b, 20.0, ink, 0.07);
+            s.p.glass(b, 20.0, ink, s.paper, 1.0);
             s.p.veil(b, 0.0, 0.0);
             let cw = (w - 44.0 - 40.0) / 2.0;
             let half = prefs::LOADS.len() / 2;
@@ -594,7 +594,7 @@ impl Downloads {
         let here = st.is == Is::Done && st.files.first().is_some_and(|f| f.exists());
         let over = r.has(s.ui.input.at) && s.ui.clip.is_none_or(|c| c.has(s.ui.input.at));
         let g = s.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
-        s.p.fill(r, 16.0, ink, 0.07 + 0.03 * g);
+        s.ui.card(s.p, r, 16.0, ink, s.paper, g);
         let pic = area(r.x + 12.0, r.y + 12.0, 107.0, r.h - 24.0);
         s.p.fill(pic, 9.0, ink, 0.09);
         if !st.thumb.is_empty() {

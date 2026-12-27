@@ -7,6 +7,10 @@ Gyre is licensed under Apache-2.0, see [LICENSE](LICENSE). These parts started i
 | `crates/gyre-app/src/hook.rs`, `crates/gyre-app/src/drop_target.rs` | Clementine | MIT, Copyright (c) 2026 Tejas Lamba |
 | `crates/gyre-formats`, `crates/gyre-engines` | Flux, by the author of Gyre | MIT |
 
+The fonts in `crates/gyre-app/fonts` are Unbounded, Outfit, JetBrains Mono, Doto, Archivo, Dela Gothic One and Tenor Sans
+under the SIL Open Font License 1.1, and Syncopate under Apache-2.0. The licence of each one lies next to it. All but Tenor
+Sans were cut down to the letters that Gyre needs.
+
 ## MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation

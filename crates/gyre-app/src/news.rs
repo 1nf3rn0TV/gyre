@@ -91,7 +91,7 @@ fn write(p: &Pen, ui: &mut Ui, gpu: &Gpu, pictures: &mut Pictures, font: &str, o
                 y += h + if *level > 0 { 6.0 } else if *deep > 0 { 7.0 } else { 13.0 };
             }
             Block::Code(t) => {
-                let l = p.text.line(t, "Cascadia Mono, Consolas", 13.0 * p.s, 400.0, (w - 32.0) * p.s, true);
+                let l = p.text.line(t, crate::text::CODE, 13.0 * p.s, 400.0, (w - 32.0) * p.s, true);
                 let Ok(l) = l else { continue };
                 let h = l.h / p.s + 24.0;
                 p.fill(area(x, y, w, h), 14.0, ink, 0.09);
@@ -137,10 +137,10 @@ impl Panel for News {
         self.wheel.picked = Some(((time / 1.9) as usize * 2) % self.wheel.count);
         self.wheel.step(dt, (time * 0.4).sin() * 0.7, (time * 0.4).cos() * 0.7);
         let behind = Peek { dress, wheel: &self.wheel, radius: 150.0 * s, from_right: 74.0 * s, top: 34.0 * s };
-        let (p, w, h) = self.win.begin_over(gpu, text, ink, paper, Some(behind))?;
+        let (p, w, h) = self.win.begin_over(gpu, text, dress, Some(behind))?;
         // the wheel fades into the page
-        p.wash(area(0.0, 0.0, w, 200.0), 0.0, false, &[(0.0, paper, 0.0), (0.35, paper, 0.12), (0.64, paper, 0.88), (0.8, paper, 1.0), (1.0, paper, 1.0)]);
-        p.fill(area(0.0, 199.0, w, h), 0.0, paper, 1.0);
+        p.wash(area(0.0, 0.0, w, 200.0), 0.0, false, &[(0.0, paper, 0.0), (0.35, paper, 0.12), (0.64, paper, 0.80), (1.0, paper, 0.84)]);
+        p.fill(area(0.0, 200.0, w, h), 0.0, paper, 0.84);
         let ui = &mut self.win.ui;
         let esc = ui.key(VK_ESCAPE);
         let (x, room) = (34.0, w - 68.0);
@@ -151,7 +151,7 @@ impl Panel for News {
         let mut id = 2000;
         for (i, n) in self.notes.iter().enumerate() {
             if i > 0 { y += 34.0; }
-            let wide = if i == 0 { (room - 170.0).max(240.0) } else { room };
+            let wide = if i == 0 { (room - 196.0).max(240.0) } else { room };
             if !n.date.is_empty() || n.release {
                 let small = match (n.release, n.date.is_empty()) { (true, false) => format!("{} {}, {}", tr("Version"), n.id, n.date), (true, true) => format!("{} {}", tr("Version"), n.id), _ => n.date.clone() };
                 y += p.say(&small, FALLBACK, 13.5, 600.0, x, y, wide, false, ink, 0.84).1 + 4.0;

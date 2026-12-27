@@ -2,63 +2,88 @@
 <html lang="{lang}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c0809">
+<meta name="theme-color" content="#060608">
 <title>Gyre</title>
 <link rel="icon" href="{home}/icon">
 <link rel="apple-touch-icon" href="{home}/icon">
 <style nonce="{nonce}">
-:root{color-scheme:dark;--ink:#f7eef0;--soft:#cdbec1;--field:#1c1415;--red:#f2323a;--ease:cubic-bezier(.22,.8,.2,1)}
-*{box-sizing:border-box}
-body{margin:0 auto;max-width:680px;padding:28px 18px calc(48px + env(safe-area-inset-bottom));background:#0c0809;color:var(--ink);font:17px/1.45 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
-h1{font-size:26px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
-section:not([hidden])+section:not([hidden]){margin-top:46px}
+/* the same look as the website: site/src/style.css */
+@font-face{font-family:Unbounded;src:url({home}/unbounded) format('woff2');font-weight:200 900;font-display:swap}
+@font-face{font-family:Outfit;src:url({home}/outfit) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Outfit wait';src:local('Arial');size-adjust:98%;ascent-override:102%;descent-override:27%}
+@font-face{font-family:'Unbounded wait';src:local('Arial Black'),local('Arial Bold');size-adjust:112%;ascent-override:88%;descent-override:22%}
+:root{color-scheme:dark;--page:#060608;--text:#c7c9d1;--soft:#a3a6b0;--white:#f3f3f6;--red:#f2323a;--line:rgba(255,255,255,.1);--glass:rgba(14,10,13,.72);--wide:Unbounded,'Unbounded wait',sans-serif;--read:Outfit,'Outfit wait',system-ui,sans-serif;--in:cubic-bezier(.22,1,.36,1);--bounce:cubic-bezier(.34,1.56,.64,1)}
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--page);-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;color:var(--text);font:17px/1.45 var(--read);-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+#ground{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity 1.4s var(--in);pointer-events:none}
+#ground.on{opacity:1}
+main{position:relative;max-width:620px;margin:0 auto;padding:34px 18px calc(52px + env(safe-area-inset-bottom))}
+h1{margin:0 0 10px;color:var(--white);font:680 clamp(27px,8.2vw,36px)/1.12 var(--wide);letter-spacing:-.02em;text-wrap:balance}
+section:not([hidden])+section:not([hidden]){margin-top:54px}
 p{margin:0;overflow-wrap:anywhere}
-.soft{color:var(--soft);font-size:15px}
-.key{display:block;width:100%;text-align:center;padding:16px;border:0;border-radius:99px;background:var(--ink);color:#0c0809;font:650 17px/1.2 system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:transform .35s var(--ease),opacity .35s var(--ease)}
-.key:active{transform:scale(.97)}
-.key.quiet{background:var(--field);color:var(--ink)}
-.key[disabled]{opacity:.45}
-.key.said{opacity:1}
+.soft{color:var(--soft);font-size:16px}
+.card{border:1px solid var(--line);border-radius:20px;background:var(--glass);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+/* a key with a side, that goes down under the finger */
+.key{--face:#e0161c;--lit:#ec2329;--side:#8f040a;--edge:#3a0002;--shine:rgba(255,255,255,.28);--deep:8px;position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;margin-bottom:var(--deep);padding:10px 18px;border:2px solid var(--edge);border-radius:14px;background:linear-gradient(var(--lit),var(--face));box-shadow:inset 0 1px 0 var(--shine);color:#fff;font:680 17.5px/1.2 var(--read);text-align:center;text-decoration:none;cursor:pointer;user-select:none;-webkit-user-select:none;transform-style:preserve-3d;transition:transform .2s var(--in),opacity .3s}
+.key::before{content:'';position:absolute;inset:0;border-radius:12px;background:var(--side);box-shadow:0 0 0 2px var(--edge),0 6px 0 0 rgba(0,0,0,.45);transform:translate3d(0,var(--deep),-1em);transition:transform .2s var(--in),box-shadow .2s}
+.key:active{transform:translate(0,var(--deep))}
+.key:active::before{transform:translate3d(0,0,-1em);box-shadow:0 0 0 2px var(--edge)}
+.key.quiet{--face:#23242b;--lit:#2e2f39;--side:#15161b;--edge:#050507;--shine:rgba(255,255,255,.14)}
+.key.slim{--deep:6px;min-height:46px;font-size:16px}
+.key[disabled]{color:#a3a6b0;cursor:default}
+.key.said{color:#fff}
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
-input[type=file]:focus-visible+.key,.key:focus-visible,textarea:focus-visible{outline:2px solid var(--red);outline-offset:3px}
-textarea{display:block;width:100%;min-height:92px;margin:22px 0 10px;padding:14px 16px;border:1px solid #4b3b3f;border-radius:18px;background:var(--field);color:var(--ink);font:inherit;resize:vertical}
-textarea::placeholder{color:#a99a9d;opacity:1}
-ul{list-style:none;margin:0;padding:0;display:grid;gap:26px}
-li{display:grid;gap:12px;animation:in .6s var(--ease) both}
-li img,li video{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:16px;background:var(--field)}
-li audio{width:100%}
-.gap{height:20px}
-#gone{margin-top:28px}
-#sent{display:grid;gap:16px;margin-top:20px}
-.one{animation:in .5s var(--ease) both}
-.one div{display:flex;justify-content:space-between;gap:14px;font-size:15px}
-.one div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.one div span:last-child{flex:none;color:var(--soft)}
-.bar{height:4px;margin-top:8px;border-radius:4px;background:var(--field);overflow:hidden}
-.bar i{display:block;width:100%;height:100%;border-radius:4px;background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+input[type=file]:focus-visible+.key,.key:focus-visible{outline:2px solid #fff;outline-offset:4px}
+#choose{margin-top:24px}
+#note{margin-top:30px;padding:18px}
+#note label{display:block;margin-bottom:10px;color:var(--white);font-weight:600}
+textarea{display:block;width:100%;min-height:96px;margin-bottom:14px;padding:13px 15px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(3,3,5,.6);color:var(--white);caret-color:var(--red);font:inherit;resize:vertical;outline:0;transition:border-color .25s}
+textarea:focus{border-color:var(--red)}
+ul{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:18px}
+li{overflow:hidden;animation:in .9s var(--bounce) both}
+li img,li video{display:block;width:100%;max-height:64vh;object-fit:contain;background:rgba(3,3,5,.6)}
+li audio{display:block;width:calc(100% - 28px);margin:16px 14px 0}
+.what{padding:14px 16px 4px;color:var(--white);font-weight:560}
+.what span{display:block;color:var(--soft);font-size:15px;font-weight:400}
+li .key{width:calc(100% - 32px);margin:10px 16px 22px}
+#all{margin-top:22px}
+#gone{margin-top:28px;padding:16px 18px;color:var(--white)}
+#sent{display:grid;gap:10px;margin-top:20px}
+#sent:empty{display:none}
+.one{padding:13px 16px 15px;animation:in .8s var(--bounce) both}
+.one div{display:flex;justify-content:space-between;gap:14px;font-size:16px}
+.one div span:first-child{overflow:hidden;color:var(--white);text-overflow:ellipsis;white-space:nowrap}
+.one div span:last-child{flex:none;color:var(--soft);font-variant-numeric:tabular-nums}
+.one .bar{display:block;height:5px;margin-top:10px;border-radius:5px;background:rgba(255,255,255,.13);overflow:hidden}
+.bar i{display:block;width:100%;height:100%;border-radius:5px;background:linear-gradient(90deg,#a50b14,var(--red));transform:scaleX(0);transform-origin:left;transition:transform .6s var(--in)}
+.one.kept .bar i{transform:scaleX(1)}
 [hidden]{display:none!important}
-@keyframes in{from{opacity:0;transform:translateY(14px)}}
+section{animation:in 1s var(--bounce) both}
+@keyframes in{from{opacity:0;transform:translateY(26px)}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 </style>
+<canvas id="ground" aria-hidden="true"></canvas>
 <main>
 <section id="take" hidden>
 <h1 id="head"></h1>
 <p class="soft" id="hint"></p>
-<p class="gap"></p>
 <input type="file" id="pick" multiple>
 <label class="key" for="pick" id="choose"></label>
 <div id="sent" aria-live="polite"></div>
+<div class="card" id="note">
+<label for="words" id="ask"></label>
 <textarea id="words" maxlength="200000"></textarea>
-<button class="key quiet" id="say" disabled></button>
+<button class="key quiet slim" id="say" disabled></button>
+</div>
 </section>
 <section id="have" hidden>
 <h1 id="from"></h1>
-<p class="gap"></p>
 <p class="soft" id="wait" hidden></p>
 <ul id="list"></ul>
-<p class="gap"></p>
 <a class="key quiet" id="all" hidden></a>
 </section>
-<p class="soft" id="gone" hidden></p>
+<p class="card" id="gone" role="status" hidden></p>
 </main>
 <script nonce="{nonce}">
 const T = {words}, home = location.pathname.replace(/\/+$/, ''), $ = i => document.getElementById(i);
@@ -66,7 +91,7 @@ const make = (tag, set, ...kids) => { const e = Object.assign(document.createEle
 const much = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1000 && i < 4) { n /= 1024; i++; } return (i && n < 100 ? n.toFixed(1) : Math.round(n)) + ' ' + u[i]; };
 const rest = ms => new Promise(r => setTimeout(r, ms));
 document.title = 'Gyre';
-$('head').textContent = T.head; $('hint').textContent = T.hint; $('choose').textContent = T.choose; $('words').placeholder = T.words; $('words').setAttribute('aria-label', T.words);
+$('head').textContent = T.head; $('hint').textContent = T.hint; $('choose').textContent = T.choose; $('ask').textContent = T.words;
 $('say').textContent = T.say; $('from').textContent = T.from; $('wait').textContent = T.wait; $('all').textContent = T.all; $('gone').textContent = T.gone;
 
 // what the PC offers. It can get longer while this page is open
@@ -84,11 +109,11 @@ async function look() {
     $('all').hidden = l.files.length < 2;
     $('all').href = home + '/all';
     for (; shown < l.files.length; shown++) {
-      const f = l.files[shown], src = home + '/' + shown, row = make('li', {});
+      const f = l.files[shown], src = home + '/' + shown, row = make('li', { className: 'card' });
       if (f.kind == 'image') row.append(make('a', { href: src }, make('img', { src: src + '/small', alt: '', loading: 'lazy' })));
       if (f.kind == 'video') row.append(make('video', { src, controls: true, playsInline: true, preload: 'metadata', poster: src + '/small' }));
       if (f.kind == 'audio') row.append(make('audio', { src, controls: true }));
-      row.append(make('p', {}, f.name, make('span', { className: 'soft', textContent: '  ' + much(f.size) })), make('a', { className: 'key', href: src + '/save', textContent: T.save }));
+      row.append(make('p', { className: 'what' }, f.name, make('span', { textContent: much(f.size) })), make('a', { className: 'key slim', href: src + '/save', textContent: T.save }));
       $('list').append(row);
     }
   } catch { $('gone').hidden = false; }
@@ -111,7 +136,7 @@ function post(path, body, on) {
 async function send(files) {
   const rows = files.map(f => {
     const at = make('span', { textContent: much(f.size) }), bar = make('i', {});
-    $('sent').append(make('div', { className: 'one' }, make('div', {}, make('span', { textContent: f.name }), at), make('div', { className: 'bar' }, bar)));
+    $('sent').append(make('div', { className: 'card one' }, make('div', {}, make('span', { textContent: f.name }), at), make('p', { className: 'bar' }, bar)));
     const to = v => bar.style.transform = 'scaleX(' + v + ')';
     return { f, at, to };
   });
@@ -147,5 +172,53 @@ $('words').oninput = () => { $('say').classList.remove('said'); $('say').disable
 $('say').onclick = async () => {
   try { const [s] = await post('/text', $('words').value); if (s != 200) throw 0; $('words').value = ''; $('say').textContent = T.said; $('say').disabled = true; $('say').classList.add('said'); } catch { $('say').textContent = T.lost; }
 };
+
+// the moving red ground of the website, small and at half speed so that it costs the phone little
+(() => {
+  const c = $('ground'), g = c.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
+  if (!g) return;
+  const still = matchMedia('(prefers-reduced-motion:reduce)');
+  const code = `precision highp float;uniform vec2 size,at;uniform float time,bend;
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}
+void main(){vec2 p=(gl_FragCoord.xy-size*vec2(1.02,.80))/(.44*max(size.x,size.y*.6));
+vec2 d=p-at;p-=d*.30*bend*exp(-dot(d,d)*7.);
+float r=length(p)+1e-4,s=atan(p.x,p.y)+2.5*log(r)-time*.14;vec2 q=vec2(cos(s),sin(s))*(.6+1.4*log(1.+r));
+float f=fbm(q*1.7+time*.04),v=smoothstep(.38,.86,f*.55+.6*fbm(q*3.23-f*1.6+3.));vec3 a=vec3(1.,.086,.149);
+vec3 k=mix(vec3(.010,.010,.014)+a*.016,pow(a,vec3(1.35))*.42,v*exp(-r*.40))+a*.31*pow(v,4.)*exp(-r*.85);
+gl_FragColor=vec4(k*1.12+(hash(gl_FragCoord.xy)-.5)/255.,1.);}`;
+  const p = g.createProgram();
+  for (const [t, s] of [[g.VERTEX_SHADER, 'attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}'], [g.FRAGMENT_SHADER, code]]) { const h = g.createShader(t); g.shaderSource(h, s); g.compileShader(h); g.attachShader(p, h); }
+  g.linkProgram(p);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) return;
+  g.useProgram(p);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+  const v = g.getAttribLocation(p, 'v');
+  g.enableVertexAttribArray(v);
+  g.vertexAttribPointer(v, 2, g.FLOAT, false, 0, 0);
+  const u = n => g.getUniformLocation(p, n), size = u('size'), time = u('time'), at = u('at'), bend = u('bend');
+  let w = 0, h = 0, last = 0, x = 0, y = 0, tx = 0, ty = 0, b = 0, tb = 0;
+  const fit = () => { const k = Math.min(1, 460 / Math.max(innerWidth, innerHeight)); w = c.width = Math.round(innerWidth * k); h = c.height = Math.round(innerHeight * k); g.viewport(0, 0, w, h); last = 0; };
+  // it bends around the finger, like the glass of the wheel
+  const touch = (e, on) => { const s = .44 * Math.max(innerWidth, innerHeight * .6); tx = (e.clientX - innerWidth * 1.02) / s; ty = (innerHeight * .20 - e.clientY) / s; if (b < .02) { x = tx; y = ty; } tb = on; };
+  addEventListener('pointerdown', e => touch(e, 1));
+  addEventListener('pointermove', e => touch(e, 1));
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => tb = 0);
+  addEventListener('resize', fit);
+  fit();
+  const draw = now => {
+    if (now - last > 30) {
+      last = now; x += (tx - x) * .16; y += (ty - y) * .16; b += (tb - b) * .07;
+      g.uniform2f(size, w, h); g.uniform2f(at, x, y); g.uniform1f(bend, b); g.uniform1f(time, 9 + now / 1000);
+      g.drawArrays(g.TRIANGLES, 0, 3);
+      c.classList.add('on');
+    }
+    if (!still.matches) requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  still.onchange = () => requestAnimationFrame(draw);
+})();
 </script>
 </html>

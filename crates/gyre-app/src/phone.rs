@@ -233,7 +233,8 @@ impl Phone {
     /// The code, or what stands in its place while there is none.
     fn code(&mut self, gpu: &Gpu, p: &Pen, a: Area, link: Option<&str>, wait: &str, far: Option<f32>, ink: Rgb) {
         let o = self.win.ui.flow(60, link.is_some() as i32 as f32, 160.0, 25.0).clamp(0.0, 1.0);
-        p.fill(a, 22.0, ink, 0.07);
+        p.rim(a, 22.0, 1.0, ink, 0.20, 0.07);
+        p.fill(a, 22.0, ink, 0.05);
         p.fill(a, 22.0, [1.0; 3], o);
         if let Some(l) = link {
             let t = l.to_string();
@@ -245,9 +246,9 @@ impl Phone {
         let (bw, x) = (150.0, m.0 - 75.0);
         p.fill(area(x, m.1 + 12.0, bw, 4.0), 2.0, ink, 0.18);
         match far {
-            Some(f) => { let f = self.win.ui.flow(62, f, 120.0, 22.0).clamp(0.0, 1.0); p.fill(area(x, m.1 + 12.0, bw * f, 4.0), 2.0, ink, 1.0); }
+            Some(f) => { let f = self.win.ui.flow(62, f, 120.0, 22.0).clamp(0.0, 1.0); self.win.ui.filled(p, area(x, m.1 + 12.0, bw * f, 4.0)); }
             // a light that glides from side to side
-            None => { let t = 0.5 - 0.5 * (self.win.time * 2.1).cos(); p.fill(area(x + t * (bw - 44.0), m.1 + 12.0, 44.0, 4.0), 2.0, ink, 1.0); }
+            None => { let t = 0.5 - 0.5 * (self.win.time * 2.1).cos(); self.win.ui.filled(p, area(x + t * (bw - 44.0), m.1 + 12.0, 44.0, 4.0)); }
         }
     }
 }
@@ -285,7 +286,7 @@ impl Panel for Phone {
         }
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, _) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, _) = self.win.begin(gpu, text, dress)?;
         macro_rules! ui { () => { self.win.ui } }
         let esc = ui!().key(VK_ESCAPE);
         let x = 30.0;

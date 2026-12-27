@@ -1260,12 +1260,12 @@ impl Panel for Editor {
 
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         let typing = self.win.ui.focus.is_some();
         let (left, right) = (138.0, 292.0);
         let view = area(left + 14.0, 14.0, w - left - right - 28.0, h - 28.0 - if self.pages > 1 { 48.0 } else { 0.0 });
-        p.fill(view, 18.0, ink, 0.05);
+        p.glass(view, 18.0, ink, paper, 1.0);
 
         // tools on the left
         let names: Vec<&str> = self.tools.iter().map(|t| t.name()).collect();

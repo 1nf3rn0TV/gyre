@@ -357,9 +357,10 @@ impl Studio {
                 let end = (now - min) / (max - min).max(1e-6);
                 let t = self.ui.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
                 let (ty, x) = (y + 36.0, X + 8.0 + t * (COL - 16.0));
-                p.fill(area(X, ty - 2.0, COL, 4.0), 2.0, ink, 0.20);
-                p.fill(area(X, ty - 2.0, x - X, 4.0), 2.0, ink, 0.92);
-                p.dot(x, ty, 7.5 + 2.0 * g, ink, 1.0);
+                p.fill(area(X, ty - 2.5, COL, 5.0), 2.5, ink, 0.18);
+                self.ui.filled(p, area(X, ty - 2.5, x - X, 5.0));
+                p.dot(x, ty + 1.0, 8.0 + 2.0 * g, [0.0; 3], 0.30);
+                p.dot(x, ty, 8.0 + 2.0 * g, ink, 1.0);
                 if held {
                     let want = min + ((self.ui.input.at.0 - X - 8.0) / (COL - 16.0)).clamp(0.0, 1.0) * (max - min);
                     let want = if *step > 0.0 { min + ((want - min) / step).round() * step } else { want };
@@ -393,7 +394,7 @@ impl Studio {
                 let seen = self.passing().filter(|(name, _)| *name == v.name).map_or(*c, |(_, c)| c);
                 let hex = gyre_skin::hex(seen);
                 let shown = if open && !self.knobs.typed.is_empty() { format!("#{}", self.knobs.typed) } else { hex };
-                p.say(&shown, "Cascadia Mono, Consolas", 13.0, 400.0, X + COL - 62.0 - 62.0, y + 11.0, 70.0, false, ink, 0.86);
+                p.say(&shown, crate::text::CODE, 13.0, 400.0, X + COL - 62.0 - 62.0, y + 11.0, 70.0, false, ink, 0.86);
                 let a = area(X + COL - 48.0 - g, y + 6.0 - g * 0.5, 48.0 + g * 2.0, 28.0 + g);
                 p.fill(a, 14.0, seen, 1.0);
                 p.ring(a, 14.0, 1.2, ink, 0.38 + 0.3 * g);
@@ -412,7 +413,7 @@ impl Studio {
             (Kind::Font, Value::Font(list)) => {
                 label(40.0);
                 let open = self.open.as_deref() == Some(&v.name);
-                let name = p.text.family(list).to_string();
+                let name = p.text.family(list).0.to_string();
                 let (over, _, click) = self.ui.touch(id, area(X, y, COL, 40.0));
                 let l = p.text.line(&name, &name, 15.0 * p.s, 500.0, 200.0 * p.s, false).map_or(0.0, |l| l.w / p.s);
                 let g = self.ui.flow(id + 1, over as i32 as f32, 320.0, 24.0);
@@ -666,6 +667,7 @@ impl Studio {
         let shade = (grown * 1.5).min(1.0);
         let (ink, paper) = (mix(from.ink, now.skin.page.ink, shade), mix(from.paper, now.skin.page.paper, shade));
         ui::bar(self.hwnd, &mut self.colour_of_frame, paper, ink);
+        self.ui.tone = ui::Tone::of(&now.skin);
 
         // ----- the wheel -----
         let step = self.welcome.as_ref().map(|w| w.step);
@@ -862,6 +864,7 @@ impl Studio {
             }
         }
         if step.is_none() {
+            self.ui.quiet = true;
             if let (_, Some(i)) = self.ui.segments(&p, 80, X, 32.0, 36.0, &TABS, self.tab, ink, paper, None) {
                 self.todo.push(Todo::Tab(i));
             }

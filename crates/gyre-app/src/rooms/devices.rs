@@ -221,7 +221,7 @@ impl Devices {
 
         // ----- this PC -----
         let r = area(x, y, w, 92.0);
-        s.p.fill(r, 20.0, ink, 0.08);
+        s.p.glass(r, 20.0, ink, paper, 1.0);
         mates::face(s.p, (&card.kind, Way::Unknown), area(x + 16.0, y + 16.0, 60.0, 60.0), ink, paper, 0.0);
         let kinds: Vec<&str> = mates::KINDS.iter().map(|k| k.1).collect();
         let at = mates::KINDS.iter().position(|k| k.0 == card.kind).unwrap_or(0);
@@ -243,7 +243,7 @@ impl Devices {
         let on = s.ui.flow(360_050, open as i32 as f32, 210.0, 28.0).clamp(0.0, 1.0);
         if on > 0.01 {
             let b = area(x, y, w, ADD * on);
-            s.p.fill(b, 20.0, ink, 0.08);
+            s.p.glass(b, 20.0, ink, paper, 1.0);
             s.p.veil(b, 0.0, 0.0);
             self.adding_panel(s, &e, account.as_ref(), area(x, y, w, ADD), clock);
             s.p.lift();
@@ -507,7 +507,7 @@ impl Devices {
         let (ink, paper) = (s.ink, s.paper);
         let over = r.has(s.ui.input.at) && s.ui.clip.is_none_or(|c| c.has(s.ui.input.at));
         let g = s.ui.flow(id + 2, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
-        s.p.fill(r, 20.0, ink, 0.07 + 0.03 * g);
+        s.ui.card(s.p, r, 20.0, ink, paper, g);
         let there = s.ui.flow(id + 3, mates::here(d.way) as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
         mates::face(s.p, (&d.kind, d.way), area(r.x + 14.0, r.y + 14.0, 52.0, 52.0), ink, paper, there);
         let (tx, tw) = (r.x + 82.0, r.w - 82.0 - 52.0);
@@ -570,7 +570,7 @@ impl Devices {
         let here = is == Is::Done && files.first().is_some_and(|f| f.exists());
         let over = r.has(s.ui.input.at) && s.ui.clip.is_none_or(|c| c.has(s.ui.input.at));
         let g = s.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
-        s.p.fill(r, 16.0, ink, 0.07 + 0.03 * g);
+        s.ui.card(s.p, r, 16.0, ink, s.paper, g);
         // the picture, or an arrow that says which way it went
         let pic = area(r.x + 10.0, r.y + 10.0, 62.0, r.h - 20.0);
         s.p.fill(pic, 10.0, ink, 0.09);

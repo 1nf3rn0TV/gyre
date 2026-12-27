@@ -54,6 +54,13 @@ for p in inside:
         with open(f, encoding="utf8", errors="replace") as file:
             text = "\n".join(line.rstrip() for line in file.read().strip().splitlines())
         texts.setdefault(text, []).append(f"{p['name']} {p['version']}")
+# the fonts lie in the app too
+FONTS = os.path.join(ROOT, "crates", "gyre-app", "fonts")
+fonts = sorted(f[:-4] for f in os.listdir(FONTS) if f.endswith(".ttf"))
+for n in fonts:
+    with open(os.path.join(FONTS, f"{n}-LICENCE.txt"), encoding="utf8") as file:
+        text = "\n".join(line.rstrip() for line in file.read().strip().splitlines())
+    texts.setdefault(text, []).append(f"the font {n.replace('-', ' ').title()}")
 if missing:
     sys.exit(f"no licence text for: {', '.join(missing)}")
 

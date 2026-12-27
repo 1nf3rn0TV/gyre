@@ -43,9 +43,9 @@ fn coming(h: Helper, m: Option<&Model>) -> Option<Arc<Job>> {
 fn progress(s: &mut Sheet, id: u32, a: Area, job: &Job) {
     let f = job.look(|s| s.fraction);
     let t = s.ui.flow(id, f, 60.0, 16.0).clamp(0.0, 1.0);
-    s.p.fill(a, a.h / 2.0, s.ink, 0.10);
+    s.p.glass(a, 12.0, s.ink, s.paper, 1.0);
     s.p.veil_across(area(a.x, a.y, a.w * t, a.h));
-    s.p.fill(a, a.h / 2.0, s.ink, 0.22);
+    s.ui.marker(s.p, a, 12.0, 1.0);
     s.p.lift();
     s.p.say(&format!("{:.0}%", f * 100.0), FALLBACK, 13.5, 600.0, a.x + 16.0, a.y + a.h / 2.0 - 9.5, 60.0, false, s.ink, 1.0);
     let c = area(a.x + a.w - a.h - 2.0, a.y, a.h, a.h);
@@ -83,7 +83,7 @@ impl Modules {
         let off = s.ui.scroll(s.p, view, &mut self.list);
         let top = a.y + 6.0 - off;
         let my = s.ui.flow(200_000, self.at as f32 * ROW, 330.0, 30.0);
-        s.p.fill(area(a.x - 4.0, top + my, LIST, ROW - 6.0), 14.0, ink, 0.13);
+        s.ui.beam(s.p, area(a.x - 4.0, top + my, LIST, ROW - 6.0), 14.0, ink);
         let mut go = None;
         for (i, (h, state)) in self.here.iter().enumerate() {
             let r = area(a.x - 4.0, top + i as f32 * ROW, LIST, ROW - 6.0);
@@ -140,7 +140,7 @@ impl Modules {
                 look = true;
             }
         } else {
-            s.p.fill(main, 21.0, ink, 0.06);
+            s.p.glass(main, 12.0, ink, s.paper, 1.0);
             s.p.mid("Already on this PC", 13.5, 600.0, main.x + main.w / 2.0, main.y + main.h / 2.0, ink, 0.86);
         }
         let bw = s.wide("Website");

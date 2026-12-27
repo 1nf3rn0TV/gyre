@@ -146,7 +146,7 @@ impl Panel for Ask {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, _) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, _) = self.win.begin(gpu, text, dress)?;
         let ui = &mut self.win.ui;
         let (enter, esc) = (ui.key(VK_RETURN), ui.key(VK_ESCAPE));
         let mut go = enter;
@@ -162,7 +162,7 @@ impl Panel for Ask {
             self.colour.chase(self.picked, ui.dt, ui.still);
             p.say(&self.prompt, FALLBACK, 13.5, 500.0, x, y, w - 140.0, false, ink, 0.92);
             let hex = if self.colour.typed.is_empty() { gyre_skin::hex(self.picked) } else { format!("#{}", self.colour.typed) };
-            p.say(&hex, "Cascadia Mono, Consolas", 13.0, 400.0, w - x - 118.0, y + 1.0, 70.0, false, ink, 0.86);
+            p.say(&hex, crate::text::CODE, 13.0, 400.0, w - x - 118.0, y + 1.0, 70.0, false, ink, 0.86);
             p.fill(area(w - x - 40.0, y - 3.0, 40.0, 24.0), 12.0, self.colour.seen(), 1.0);
             p.ring(area(w - x - 40.0, y - 3.0, 40.0, 24.0), 12.0, 1.2, ink, 0.38);
             y += 32.0;

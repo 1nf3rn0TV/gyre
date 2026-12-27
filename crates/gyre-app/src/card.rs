@@ -56,7 +56,8 @@ pub struct Card {
     pub row: usize,
     wheel: Wheel,
     slide: Spring,
-    press: Spring,
+    /// The key on it.
+    keys: crate::ui::Ui,
     place: (i32, i32),
     scale: f32,
     time: f32,
@@ -82,7 +83,7 @@ impl Card {
         let mut wheel = Wheel::new(6, 0.0);
         wheel.still = no_motion();
         let slide = if wheel.still { Spring::at(1.0) } else { Spring::default() };
-        Ok(Card { hwnd, surface, about, row, wheel, slide, press: Spring::default(), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, leaving: false, gone: false })
+        Ok(Card { hwnd, surface, about, row, wheel, slide, keys: crate::ui::Ui::new(scale), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, leaving: false, gone: false })
     }
 
     fn button(&self) -> D2D_RECT_F {
@@ -138,7 +139,8 @@ impl Card {
             }
             return;
         }
-        self.press.v = -9.0;
+        // the key goes down at once and comes back up by itself
+        self.keys.springs.insert(1, Spring::at(1.0));
         match &self.about {
             About::Work(job) => match job.look(|s| s.end.clone()) {
                 None => job.cancel.cancel(),
@@ -223,7 +225,6 @@ impl Card {
         }
         for _ in 0..4 {
             self.slide.step(if self.leaving { 0.0 } else { 1.0 }, 170.0, 24.0, dt / 4.0);
-            self.press.step(0.0, 300.0, 16.0, dt / 4.0);
         }
         if self.wheel.still {
             self.slide = Spring::at(if self.leaving { 0.0 } else { 1.0 });
@@ -258,6 +259,7 @@ impl Card {
                 gpu.d2d.FillRoundedRectangle(&round(r, 22.0 * s + g), &shade);
             }
             gpu.d2d.FillRoundedRectangle(&round(body, 22.0 * s), &gpu.d2d.CreateSolidColorBrush(&rgba(paper, 1.0), None)?);
+            crate::ui::pen(gpu, text, s).rim(crate::ui::area(PAD + shift / s, PAD, W, H), 22.0, 1.0, ink, 0.26 * show, 0.10 * show);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
         }
@@ -278,13 +280,14 @@ impl Card {
             let top = (PAD + H / 2.0) * s - (t.h + n.h + 2.0 * s) / 2.0;
             t.draw(&gpu.d2d, x + shift, top, ink, 1.0);
             n.draw(&gpu.d2d, x + shift, top + t.h + 2.0 * s, ink, 0.78);
-            let k = self.press.x * 3.0 * s;
-            let r = D2D_RECT_F { left: b.left + shift - k, top: b.top - k, right: b.right + shift + k, bottom: b.bottom + k };
-            let solid = face.ended;
-            let fill = gpu.d2d.CreateSolidColorBrush(&rgba(ink, if solid { if hover { 0.88 } else { 1.0 } } else if hover { 0.22 } else { 0.12 }), None)?;
-            gpu.d2d.FillRoundedRectangle(&round(r, 19.0 * s), &fill);
-            let l = text.line(&tr(face.button), crate::text::FALLBACK, 13.5 * s, 600.0, 80.0 * s, false)?;
-            l.middle(&gpu.d2d, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, 1.0, if solid { paper } else { ink }, 1.0);
+            // the key, the same as in every window
+            let p = crate::ui::pen(gpu, text, s);
+            self.keys.scale = s;
+            self.keys.tone = crate::ui::Tone::of(skin);
+            self.keys.dt = dt;
+            self.keys.input.at = if hover { ((b.left + b.right) / 2.0 / s, b.top / s) } else { (-1.0, -1.0) };
+            let a = crate::ui::area((b.left + shift) / s, b.top / s, (b.right - b.left) / s, (b.bottom - b.top) / s);
+            self.keys.button(&p, 1, a, face.button, face.ended as i32 as f32, ink, paper);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
         }

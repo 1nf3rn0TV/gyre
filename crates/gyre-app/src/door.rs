@@ -19,6 +19,9 @@ use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_
 
 const PAGE: &str = include_str!("../pages/phone.html");
 const ICON: &[u8] = include_bytes!("../pages/icon.png");
+// the fonts of the website
+const UNBOUNDED: &[u8] = include_bytes!("../../../site/fonts/unbounded.woff2");
+const OUTFIT: &[u8] = include_bytes!("../../../site/fonts/outfit.woff2");
 /// The most that comes in one go. The page sends files in pieces smaller than this.
 const PIECE: u64 = 32 << 20;
 
@@ -183,7 +186,7 @@ impl Door {
                 let nonce = secret()?;
                 let b = page(&nonce).replace("{home}", &format!("/{}", self.secret));
                 write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex\r\n\
-                    Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n", b.len())?;
+                    Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; connect-src 'self'; font-src 'self'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n", b.len())?;
                 if verb == "GET" { c.write_all(b.as_bytes())?; }
                 Ok(())
             }
@@ -192,16 +195,19 @@ impl Door {
                 say(&mut c, "200 OK", "application/json", &json!({"ready": self.ready(), "takes": takes, "files": files}).to_string())
             }
             ("GET", ["all"]) => self.all(&mut c),
-            ("GET", ["icon"]) => {
-                write!(c, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nCache-Control: max-age=86400\r\nConnection: close\r\n\r\n", ICON.len())?;
-                Ok(c.write_all(ICON)?)
+            ("GET", [own @ ("icon" | "unbounded" | "outfit")]) => {
+                let (kind, b) = match *own { "icon" => ("image/png", ICON), "unbounded" => ("font/woff2", UNBOUNDED), _ => ("font/woff2", OUTFIT) };
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: max-age=86400\r\nConnection: close\r\n\r\n", b.len())?;
+                Ok(c.write_all(b)?)
             }
             ("GET", [i, "small"]) => {
                 let f = i.parse().ok().and_then(|i: usize| lock(&self.files).get(i).cloned()).context("no such file")?;
                 let Some(px) = pictures::thumb(&f.1, 960) else { return say(&mut c, "404 Not Found", "text/plain", "") };
                 let mut b = vec![];
-                let flat = gyre_tools::paint::step(&image::DynamicImage::ImageRgba8(px), &gyre_tools::run::step_of("background", &["#1c1415"]))?.context("no picture")?;
-                flat.to_rgb8().write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Jpeg)?;
+                // a JPG has no clear places, so they take the colour of the card
+                let mut flat = image::RgbaImage::from_pixel(px.width(), px.height(), image::Rgba([10, 7, 9, 255]));
+                image::imageops::overlay(&mut flat, &px, 0, 0);
+                image::DynamicImage::ImageRgba8(flat).to_rgb8().write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Jpeg)?;
                 write!(c, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", b.len())?;
                 Ok(c.write_all(&b)?)
             }
@@ -493,6 +499,26 @@ pub mod tests {
         let mut t = String::new();
         z.by_name("a & b.txt").unwrap().read_to_string(&mut t).unwrap();
         assert_eq!((t.as_str(), z.len()), ("0123456789", 2));
+        door.close();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_preview_keeps_the_whole_picture() {
+        let d = std::env::temp_dir().join(format!("gyre-door-look-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("half.png");
+        image::RgbaImage::from_fn(400, 200, |x, _| if x < 200 { image::Rgba([240, 200, 40, 255]) } else { image::Rgba([0, 0, 0, 0]) }).save(&p).unwrap();
+        let (l, port) = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); let p = l.local_addr().unwrap().port(); (l, p) };
+        let door = Door::open(l, vec![p], d.join("in")).unwrap();
+        let get = |p: &str| talk(port, "GET", &format!("/{}/{p}", door.secret), "", b"");
+        let small = get("0/small");
+        assert_eq!(small.0, 200);
+        let px = image::load_from_memory(&small.2).unwrap().to_rgb8();
+        let near = |x: u32, to: [u8; 3]| px.get_pixel(x, px.height() / 2).0.iter().zip(to).all(|(a, b)| a.abs_diff(b) < 14);
+        assert!(near(px.width() / 4, [240, 200, 40]) && near(px.width() * 3 / 4, [10, 7, 9]));
+        for own in ["unbounded", "outfit"] { let f = get(own); assert!(f.0 == 200 && f.2.starts_with(b"wOF2")); }
+        assert!(String::from_utf8_lossy(&get("").2).contains("/outfit)"));
         door.close();
         std::fs::remove_dir_all(d).unwrap();
     }

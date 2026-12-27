@@ -3,21 +3,51 @@
 use anyhow::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use windows::core::{w, BOOL, HSTRING, PCWSTR};
+use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
-pub const FALLBACK: &str = "Segoe UI Variable Display, Segoe UI";
+/// The font for reading, the same as on the website.
+pub const FALLBACK: &str = "Outfit, Segoe UI Variable Display, Segoe UI";
+pub const CODE: &str = "JetBrains Mono, Cascadia Mono, Consolas";
+
+/// The fonts of the built-in skins travel inside Gyre, so they look right on a PC that does not have them.
+const OURS: [&[u8]; 8] = [
+    include_bytes!("../fonts/outfit.ttf"),
+    include_bytes!("../fonts/unbounded.ttf"),
+    include_bytes!("../fonts/jetbrains-mono.ttf"),
+    include_bytes!("../fonts/syncopate.ttf"),
+    include_bytes!("../fonts/doto.ttf"),
+    include_bytes!("../fonts/dela-gothic-one.ttf"),
+    include_bytes!("../fonts/archivo.ttf"),
+    include_bytes!("../fonts/tenor-sans.ttf"),
+];
 
 pub struct Text {
     dw: IDWriteFactory,
-    fonts: IDWriteFontCollection,
-    /// Every font family on this PC, by name.
+    /// Our own fonts, then the ones on this PC.
+    fonts: Vec<IDWriteFontCollection>,
+    /// Digits that are all as wide, so a number that counts does not shake.
+    steady: Option<IDWriteTypography>,
+    /// Every font family there is, by name.
     pub families: Vec<String>,
-    found: RefCell<HashMap<String, HSTRING>>,
+    found: RefCell<HashMap<String, (HSTRING, usize)>>,
     formats: RefCell<HashMap<(HSTRING, u32, i32), IDWriteTextFormat>>,
+}
+
+fn ours(dw: &IDWriteFactory) -> Result<IDWriteFontCollection> {
+    unsafe {
+        let dw: IDWriteFactory5 = dw.cast()?;
+        let loader = dw.CreateInMemoryFontFileLoader()?;
+        dw.RegisterFontFileLoader(&loader)?;
+        let set = dw.CreateFontSetBuilder()?;
+        for f in OURS {
+            set.AddFontFile(&loader.CreateInMemoryFontFileReference(&dw, f.as_ptr() as _, f.len() as u32, None)?)?;
+        }
+        Ok(dw.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?.cast()?)
+    }
 }
 
 /// A piece of text that has been measured and is ready to draw.
@@ -36,12 +66,13 @@ impl Text {
     pub fn new() -> Result<Text> {
         unsafe {
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let mut fonts = None;
-            dw.GetSystemFontCollection(&mut fonts, false)?;
-            let fonts = fonts.ok_or_else(|| anyhow::anyhow!("no fonts"))?;
+            let mut system = None;
+            dw.GetSystemFontCollection(&mut system, false)?;
+            let system = system.ok_or_else(|| anyhow::anyhow!("no fonts"))?;
+            let fonts: Vec<_> = ours(&dw).ok().into_iter().chain([system]).collect();
             let mut families = Vec::new();
-            for i in 0..fonts.GetFontFamilyCount() {
-                let names = fonts.GetFontFamily(i)?.GetFamilyNames()?;
+            for (f, i) in fonts.iter().flat_map(|f| (0..f.GetFontFamilyCount()).map(move |i| (f, i))) {
+                let names = f.GetFontFamily(i)?.GetFamilyNames()?;
                 let (mut at, mut there) = (0, BOOL(0));
                 let _ = names.FindLocaleName(w!("en-us"), &mut at, &mut there);
                 let at = if there.as_bool() { at } else { 0 };
@@ -51,21 +82,24 @@ impl Text {
             }
             families.sort_by_key(|f| f.to_lowercase());
             families.dedup();
-            Ok(Text { dw, fonts, families, found: Default::default(), formats: Default::default() })
+            let steady = dw.CreateTypography().ok().filter(|t| t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 }).is_ok());
+            Ok(Text { dw, fonts, steady, families, found: Default::default(), formats: Default::default() })
         }
     }
 
-    /// The first font of a list like "Outfit, Bahnschrift" that this PC has.
-    pub fn family(&self, list: &str) -> HSTRING {
+    /// The first font of a list like "Outfit, Bahnschrift" that is there, and which collection has it.
+    pub fn family(&self, list: &str) -> (HSTRING, usize) {
         if let Some(f) = self.found.borrow().get(list) {
             return f.clone();
         }
-        let has = |f: &str| unsafe {
+        let has = |f: &str| {
+            let f = HSTRING::from(f);
             let (mut i, mut there) = (0, BOOL(0));
-            self.fonts.FindFamilyName(&HSTRING::from(f), &mut i, &mut there).is_ok() && there.as_bool()
+            let at = self.fonts.iter().position(|c| unsafe { c.FindFamilyName(&f, &mut i, &mut there) }.is_ok() && there.as_bool())?;
+            Some((f, at))
         };
-        let hit = list.split(',').chain(FALLBACK.split(',')).map(str::trim).find(|f| !f.is_empty() && has(f));
-        let hit = HSTRING::from(hit.unwrap_or("Segoe UI"));
+        let hit = list.split(',').chain(FALLBACK.split(',')).map(str::trim).filter(|f| !f.is_empty()).find_map(has);
+        let hit = hit.unwrap_or((HSTRING::from("Segoe UI"), self.fonts.len() - 1));
         self.found.borrow_mut().insert(list.into(), hit.clone());
         hit
     }
@@ -73,8 +107,10 @@ impl Text {
     /// Measure text. `width` is where it is cut with an ellipsis, or where it wraps when `wrap` is on.
     pub fn line(&self, text: &str, font: &str, size: f32, weight: f32, width: f32, wrap: bool) -> Result<Line> {
         unsafe {
-            let family = self.family(font);
+            let (family, from) = self.family(font);
             let size = (size * 4.0).round().max(4.0) as u32;
+            // letters made of dots need all the ink they can get
+            let weight = if family == *w!("Doto").to_string().unwrap_or_default().as_str() { 900.0 } else { weight };
             let key = (family.clone(), size, (weight as i32).clamp(100, 950));
             let cached = self.formats.borrow().get(&key).cloned();
             let format = match cached {
@@ -82,7 +118,7 @@ impl Text {
                 None => {
                     let f = self.dw.CreateTextFormat(
                         &family,
-                        None,
+                        &self.fonts[from],
                         DWRITE_FONT_WEIGHT(key.2),
                         DWRITE_FONT_STYLE_NORMAL,
                         DWRITE_FONT_STRETCH_NORMAL,
@@ -100,6 +136,10 @@ impl Text {
                 let dots = self.dw.CreateEllipsisTrimmingSign(&format)?;
                 let cut = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
                 layout.SetTrimming(&cut, &dots)?;
+            }
+            // a time, a speed, a percent
+            if text.starts_with(|c: char| c.is_ascii_digit()) || text.contains('%') {
+                if let Some(t) = &self.steady { layout.SetTypography(t, DWRITE_TEXT_RANGE { startPosition: 0, length: wide.len() as u32 })?; }
             }
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
@@ -124,7 +164,11 @@ impl Text {
             unsafe {
                 if s.bold { line.layout.SetFontWeight(DWRITE_FONT_WEIGHT(650), r)?; }
                 if s.slant { line.layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r)?; }
-                if s.code { line.layout.SetFontFamilyName(&self.family("Cascadia Mono, Consolas"), r)?; }
+                if s.code {
+                    let (f, from) = self.family(CODE);
+                    line.layout.SetFontCollection(&self.fonts[from], r)?;
+                    line.layout.SetFontFamilyName(&f, r)?;
+                }
                 if let Some(to) = &s.link {
                     line.layout.SetUnderline(true, r)?;
                     links.push((to.clone(), vec![[r.startPosition as f32, r.length as f32, 0.0, 0.0]]));

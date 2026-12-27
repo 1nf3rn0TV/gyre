@@ -288,7 +288,7 @@ impl Panel for Sticky {
             let c = PAPERS[self.paper].1;
             (if c[0] > 0.5 { [0.10, 0.09, 0.08] } else { [0.95; 3] }, c)
         };
-        let (p, w, h) = self.win.begin_on(gpu, text, ink, paper, 0.0)?;
+        let (p, w, h) = self.win.begin_on(gpu, text, dress, ink, paper, 0.0)?;
         let (s, dt) = (p.s, self.win.ui.dt);
         let whole = area(0.0, 0.0, w, h);
         p.fill(whole, 13.0, paper, 1.0);

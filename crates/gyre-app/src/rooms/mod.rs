@@ -102,7 +102,7 @@ impl Sheet<'_, '_> {
             }
             How::Folder => {
                 let bw = self.wide("Choose");
-                self.p.fill(area(cx, cy, cw - bw - 8.0, 36.0), 18.0, self.ink, 0.08);
+                self.p.glass(area(cx, cy, cw - bw - 8.0, 36.0), 11.0, self.ink, self.paper, 1.0);
                 let has = !now.is_empty();
                 self.p.say(if has { &now } else { "Not chosen" }, FALLBACK, 13.5, 500.0, cx + 16.0, cy + 8.5, cw - bw - if has { 68.0 } else { 36.0 }, false, self.ink, if has { 1.0 } else { 0.78 });
                 if has {

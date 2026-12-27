@@ -675,7 +675,7 @@ impl Panel for Float {
         let (ink, paper) = colours(page);
         let (glass, sounds) = (self.glass(), self.sounds() || matches!(self.shows, Shows::Film(_)) && !self.glass());
         let solid = self.was.solid;
-        let (p, w, h) = self.win.begin_on(gpu, text, ink, paper, 0.0)?;
+        let (p, w, h) = self.win.begin_on(gpu, text, dress, ink, paper, 0.0)?;
         let ui = &mut self.win.ui;
         let whole = area(0.0, 0.0, w, h);
         let r = 14.0;
@@ -729,7 +729,7 @@ impl Panel for Float {
                     let f = j.look(|s| s.fraction);
                     let f = ui.flow(40, f, 120.0, 22.0).clamp(0.0, 1.0);
                     p.fill(area(20.0, h - 38.0, w - 40.0, 5.0), 2.5, ink, 0.16);
-                    p.fill(area(20.0, h - 38.0, (w - 40.0) * f, 5.0), 2.5, ink, 1.0);
+                    ui.filled(&p, area(20.0, h - 38.0, (w - 40.0) * f, 5.0));
                     busy = true;
                 } else if ui.button(&p, 41, area(20.0, h - 62.0, 104.0, 42.0), "Get it", 1.0, ink, paper) {
                     *job = Some(jobs::fetch(Helper::Links, None));
@@ -1117,7 +1117,7 @@ impl Panel for Menu {
     }
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let (ink, paper) = colours(&dress.skin.page);
-        let (p, w, h) = self.win.begin_on(gpu, text, ink, paper, 0.0)?;
+        let (p, w, h) = self.win.begin_on(gpu, text, dress, ink, paper, 0.0)?;
         p.fill(area(0.0, 0.0, w, h), 16.0, paper, 0.98);
         p.ring(area(0.5, 0.5, w - 1.0, h - 1.0), 16.0, 1.0, ink, 0.16);
         let ui = &mut self.win.ui;

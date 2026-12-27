@@ -43,6 +43,12 @@ pub enum Behind {
 }
 
 impl Frame {
+    /// Only the ground, without a wheel. It bends this much around the pointer.
+    pub fn alone(&mut self, bend: f32, at: (f32, f32)) {
+        self.wheel[2] = 0.0;
+        self.shape[2] = bend;
+        self.mouse = [at.0, at.1, 0.0, 0.0];
+    }
     pub fn new(skin: &Skin, w: &Wheel, centre: (f32, f32), size: (u32, u32), radius: f32, time: f32, behind: Behind) -> Frame {
         let mut slice = [[0.0; 4]; MAX_SLICES];
         for (o, h) in slice.iter_mut().zip(&w.heat) {

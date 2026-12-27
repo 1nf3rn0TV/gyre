@@ -93,7 +93,7 @@ impl Panel for Pages {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         let ui = &mut self.win.ui;

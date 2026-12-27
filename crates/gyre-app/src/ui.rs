@@ -75,6 +75,74 @@ pub struct Input {
     pub chars: String,
 }
 
+// ---------- the accent ----------
+
+/// The colours of what is pressed, picked or on. They follow the accent of the skin.
+#[derive(Clone, Copy, Debug)]
+pub struct Tone {
+    /// A key's face runs from the first to the second.
+    pub lit: Rgb,
+    pub deep: Rgb,
+    /// What stands under a key.
+    pub side: Rgb,
+    /// Text on it.
+    pub text: Rgb,
+    /// For thin things on the page, such as a line that fills.
+    pub mark: Rgb,
+    /// How strong it lies under the picked line of a list.
+    pub beam: f32,
+}
+
+pub fn light(c: Rgb) -> f32 {
+    let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+}
+/// How well one colour can be read on another: 1 is not at all, 21 is black on white.
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+const BLACK: Rgb = [0.0; 3];
+const WHITE: Rgb = [1.0; 3];
+
+impl Tone {
+    pub fn of(skin: &gyre_skin::Skin) -> Tone {
+        let (ink, paper) = colours(&skin.page);
+        let accent = skin.color("accent");
+        // an accent that is hard to see on the page is of no use here
+        let seen = !crate::desk::high_contrast() && contrast(accent, paper) >= 2.4;
+        Tone::from(if seen { accent } else { ink }, paper)
+    }
+    pub fn from(accent: Rgb, paper: Rgb) -> Tone {
+        // white is easier to like on a colour, so the colour gives way a little for it
+        let face = (0..=8).map(|i| mix(accent, BLACK, i as f32 * 0.035)).find(|c| contrast(*c, WHITE) >= 4.6);
+        let (face, text) = match face {
+            Some(f) => (f, [1.0, 0.985, 0.985]),
+            None => (accent, [0.05, 0.04, 0.05]),
+        };
+        let white = text[0] > 0.5;
+        let lit = mix(face, WHITE, if white { 0.05 } else { 0.22 });
+        // the text of the page has to stay readable on a list's marker
+        let ink = if light(paper) < 0.2 { [0.93; 3] } else { [0.08; 3] };
+        let beam = [0.62, 0.5, 0.4, 0.32, 0.25].into_iter().find(|o| contrast(ink, mix(paper, lit, *o)) >= 5.0).unwrap_or(0.18);
+        Tone {
+            beam,
+            lit,
+            deep: mix(face, BLACK, if white { 0.46 } else { 0.10 }),
+            side: mix(face, BLACK, if white { 0.70 } else { 0.42 }),
+            text,
+            mark: if contrast(accent, paper) >= 3.0 { accent } else { mix(accent, if light(paper) < 0.2 { WHITE } else { BLACK }, 0.3) },
+        }
+    }
+}
+
+impl Default for Tone {
+    fn default() -> Tone {
+        Tone::from([1.0, 0.086, 0.149], [0.027, 0.016, 0.039])
+    }
+}
+
 // ---------- drawing ----------
 
 /// Draws in the window's own units; `s` turns them into pixels.
@@ -127,6 +195,31 @@ impl Pen<'_> {
         if let Some(b) = self.blend(a, across, stops) {
             unsafe { self.d.FillRoundedRectangle(&self.shape(a, r), &b) };
         }
+    }
+    /// A thin line around a shape that is lit from above.
+    pub fn rim(&self, a: Area, r: f32, width: f32, c: Rgb, top: f32, bottom: f32) {
+        let a = a.grow(-width / 2.0);
+        if let Some(b) = self.blend(a, false, &[(0.0, c, top), (0.5, c, bottom + (top - bottom) * 0.12), (1.0, c, bottom)]) {
+            unsafe { self.d.DrawRoundedRectangle(&self.shape(a, r - width / 2.0), &b, width * self.s, None) };
+        }
+    }
+    /// Light that falls on a shape from this point.
+    pub fn glow(&self, a: Area, r: f32, at: (f32, f32), far: f32, c: Rgb, o: f32) {
+        if o < 0.004 { return; }
+        let s = self.s;
+        let stops = [(0.0, o), (0.45, o * 0.42), (1.0, 0.0)].map(|(p, o)| D2D1_GRADIENT_STOP { position: p, color: rgba(c, o) });
+        let how = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2 { X: at.0 * s, Y: at.1 * s }, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: far * s, radiusY: far * s };
+        unsafe {
+            let Ok(t) = self.d.cast::<ID2D1RenderTarget>() else { return };
+            let Ok(g) = t.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            if let Ok(b) = t.CreateRadialGradientBrush(&how, None, &g) { self.d.FillRoundedRectangle(&self.shape(a, r), &b); }
+        }
+    }
+    /// A pane of dark glass, edged with light. `o` is how much of it there is.
+    pub fn glass(&self, a: Area, r: f32, ink: Rgb, paper: Rgb, o: f32) {
+        self.fill(a, r, paper, 0.52 * o);
+        self.fill(a, r, ink, 0.05 * o);
+        self.rim(a, r, 1.0, ink, 0.20 * o, 0.07 * o);
     }
     /// Everything drawn until `lift` fades out at the top and bottom of this area.
     pub fn veil(&self, a: Area, top: f32, bottom: f32) {
@@ -313,6 +406,11 @@ pub struct Win {
     stirred: Instant,
     /// Something in it moves by itself.
     pub lively: bool,
+    /// How far the ground has come in, and the closed wheel that carries it.
+    grown: f32,
+    ground: gyre_wheel::Wheel,
+    /// Where the pointer was last.
+    point: (f32, f32),
 }
 
 /// A debug build can pretend to be on a screen with larger pixels, for pictures and to see how things hold up there.
@@ -338,7 +436,7 @@ impl Win {
         let hwnd = window(title, style, ex, area(x as f32, y as f32, w as f32, h as f32), least)?;
         let mut c = RECT::default();
         unsafe { GetClientRect(hwnd, &mut c)? };
-        Ok(Win { hwnd, surface: Surface::new(gpu, hwnd, c.right.max(8) as u32, c.bottom.max(8) as u32)?, ui: Ui::new(scale), time: 0.0, colour: None, stirred: Instant::now(), lively: false })
+        Ok(Win { hwnd, surface: Surface::new(gpu, hwnd, c.right.max(8) as u32, c.bottom.max(8) as u32)?, ui: Ui::new(scale), time: 0.0, colour: None, stirred: Instant::now(), lively: false, grown: 0.0, ground: gyre_wheel::Wheel::new(1, 0.0), point: (0.0, 0.0) })
     }
 
     pub fn hear(&mut self, h: Heard) {
@@ -349,7 +447,8 @@ impl Win {
         self.stirred = Instant::now();
     }
     pub fn awake(&self) -> bool {
-        self.lively || self.stirred.elapsed().as_millis() < 1500 || self.ui.focus.is_some()
+        // the ground of the window in front moves, the others rest
+        self.lively || self.stirred.elapsed().as_millis() < 1500 || self.ui.focus.is_some() || (!self.ui.still && unsafe { GetForegroundWindow() } == self.hwnd)
     }
 
     pub fn show(&self) {
@@ -374,19 +473,21 @@ impl Win {
         }
     }
 
-    /// Start a frame. The pen draws until `end`.
-    pub fn begin<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb) -> Result<(Pen<'a>, f32, f32)> {
-        self.begin_on(gpu, text, ink, paper, 1.0)
+    /// Start a frame on the skin's own moving ground. The pen draws until `end`.
+    pub fn begin<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed) -> Result<(Pen<'a>, f32, f32)> {
+        self.begin_over(gpu, text, dress, None)
     }
     /// The same with a wheel behind everything.
-    pub fn begin_over<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
-        self.start(gpu, text, ink, paper, 1.0, peek)
+    pub fn begin_over<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
+        let (ink, paper) = colours(&dress.skin.page);
+        self.start(gpu, text, dress, ink, paper, 1.0, peek)
     }
-    /// The same on see-through ground.
-    pub fn begin_on<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, solid: f32) -> Result<(Pen<'a>, f32, f32)> {
-        self.start(gpu, text, ink, paper, solid, None)
+    /// The same on see-through ground, where the skin does not show.
+    pub fn begin_on<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32) -> Result<(Pen<'a>, f32, f32)> {
+        self.start(gpu, text, dress, ink, paper, solid, None)
     }
-    fn start<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, solid: f32, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
+    #[allow(clippy::too_many_arguments)]
+    fn start<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
         self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
         self.ui.last = Instant::now();
         self.time += self.ui.dt;
@@ -400,9 +501,28 @@ impl Win {
         }
         bar(self.hwnd, &mut self.colour, paper, ink);
         self.ui.start();
+        self.ui.tone = Tone::of(&dress.skin);
         let s = self.ui.scale;
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
+        if solid >= 1.0 && !crate::desk::high_contrast() {
+            // the middle lies outside, to the right, as on the pages of the big window
+            self.grown = if self.ui.still { 1.0 } else { (self.grown + self.ui.dt / 0.8).min(1.0) };
+            let (w, h) = (c.size.0 as f32, c.size.1 as f32);
+            let radius = (w.max(h) * 0.42).clamp(170.0 * s, 300.0 * s);
+            let at = (w + radius * 1.12, h * 0.40);
+            // it bends around the pointer like the glass of the wheel
+            let mouse = self.ui.input.at;
+            let inside = mouse.0 >= 0.0 && !self.ui.still;
+            if inside { self.point = mouse; }
+            let bend = self.ui.flow(u32::MAX, inside as i32 as f32, 60.0, 15.0);
+            let (px, py) = (self.ui.flow(u32::MAX - 1, self.point.0, 120.0, 21.0), self.ui.flow(u32::MAX - 2, self.point.1, 120.0, 21.0));
+            let reveal = 0.8 + (1.0 - (1.0 - self.grown).powi(3)) * (at.0.hypot(h) / radius + 0.6);
+            let mut f = crate::gpu::Frame::new(&dress.skin, &self.ground, at, c.size, radius, self.time + 9.0, crate::gpu::Behind::Ground { reveal });
+            f.alone(bend, ((px * s - at.0) / radius, (at.1 - py * s) / radius));
+            gpu.draw(c, &dress.ps, &f, None, None);
+        }
+        let calm = peek.is_none() && solid >= 1.0 && light(paper) > 0.2;
         if let Some(k) = peek {
             let at = (c.size.0 as f32 - k.from_right, k.top);
             let f = crate::gpu::Frame::new(&k.dress.skin, k.wheel, at, c.size, k.radius, self.time + 9.0, crate::gpu::Behind::Desktop);
@@ -412,7 +532,10 @@ impl Win {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
         }
-        Ok((Pen { d: &gpu.d2d, text, s }, self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s))
+        let (p, w, h) = (Pen { d: &gpu.d2d, text, s }, self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s);
+        // on light paper dark patterns fight with the text, so they stay back
+        if calm { p.fill(area(0.0, 0.0, w, h), 0.0, paper, 0.62); }
+        Ok((p, w, h))
     }
     pub fn end(&mut self, gpu: &Gpu) -> Result<()> {
         unsafe {
@@ -755,6 +878,9 @@ pub struct Ui {
     pub cursor: Option<PCWSTR>,
     /// A choice that is unfolded.
     pub open: Option<u32>,
+    pub tone: Tone,
+    /// The next row of choices is not in the colour of the accent.
+    pub quiet: bool,
     old_clip: Option<Area>,
 }
 
@@ -771,7 +897,7 @@ pub fn pen<'a>(gpu: &'a Gpu, text: &'a Text, s: f32) -> Pen<'a> {
 
 impl Ui {
     pub fn new(scale: f32) -> Ui {
-        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, cursor: None, open: None, old_clip: None }
+        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, cursor: None, open: None, tone: Tone::default(), quiet: false, old_clip: None }
     }
 
     pub fn hear(&mut self, h: Heard) {
@@ -863,15 +989,60 @@ impl Ui {
         (over, mine, mine && inside && self.input.up)
     }
 
+    /// A key: lit from above, with a side under it, and it goes down when it is pressed. `solid` is how much of the
+    /// accent is on it.
+    #[allow(clippy::too_many_arguments)]
     pub fn button(&mut self, p: &Pen, id: u32, a: Area, label: &str, solid: f32, ink: Rgb, paper: Rgb) -> bool {
         let (over, held, click) = self.touch(id, a);
-        let press = self.flow(id, if held { 1.0 } else { 0.0 }, 700.0, 30.0);
-        let glow = self.flow(id + 500, over as i32 as f32, 260.0, 30.0);
-        let k = press * 1.6;
-        let b = area(a.x + k, a.y + k * 0.5, a.w - k * 2.0, a.h - k);
-        p.fill(b, a.h, ink, 0.10 + 0.07 * glow + (0.90 - 0.13 * glow) * solid);
-        p.mid(label, if a.h > 44.0 { 15.5 } else { 13.5 }, 600.0, b.x + b.w / 2.0, b.y + b.h / 2.0, mix(ink, paper, solid), 1.0);
+        let press = self.flow(id, held as i32 as f32, 1100.0, 48.0).clamp(0.0, 1.1);
+        let glow = self.flow(id + 500, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
+        let t = self.tone;
+        let depth = if a.h >= 40.0 { 4.0 } else { 3.0 };
+        let r = if a.h >= 40.0 { 12.0 } else { 10.5 };
+        let down = depth * (0.28 * glow).max(press);
+        let b = area(a.x, a.y + down, a.w, a.h - depth);
+        let dark = light(paper) < 0.2;
+        // the plain key is a darker or lighter piece of the page
+        let (lit, deep, side) = (mix(paper, ink, if dark { 0.20 } else { 0.05 }), mix(paper, ink, if dark { 0.115 } else { 0.13 }), mix(paper, BLACK, if dark { 0.35 } else { 0.38 }));
+        let of = |plain: Rgb, key: Rgb| mix(plain, key, solid.clamp(0.0, 1.0));
+        p.fill(area(a.x, b.y, a.w, a.y + a.h - b.y), r, of(side, t.side), 1.0);
+        p.wash(b, r, false, &[(0.0, of(lit, t.lit), 1.0), (1.0, of(deep, t.deep), 1.0)]);
+        p.glow(b, r, (self.input.at.0.clamp(b.x, b.x + b.w), self.input.at.1.clamp(b.y, b.y + b.h)), 74.0, of(ink, mix(t.lit, WHITE, 0.35)), glow * (0.10 + 0.34 * solid));
+        p.rim(b, r, 1.0, WHITE, if dark || solid > 0.5 { 0.16 + 0.16 * solid } else { 0.7 }, 0.03);
+        p.mid(label, if a.h > 44.0 { 15.5 } else { 14.0 }, 620.0, b.x + b.w / 2.0, b.y + b.h / 2.0, of(ink, t.text), 1.0);
         click
+    }
+
+    /// A piece of a line that fills, in the colour of the accent.
+    pub fn filled(&self, p: &Pen, a: Area) {
+        p.wash(a, a.h / 2.0, true, &[(0.0, mix(self.tone.mark, self.tone.deep, 0.62), 1.0), (1.0, self.tone.mark, 1.0)]);
+    }
+    /// A card of glass that comes forward a little under the pointer.
+    pub fn card(&self, p: &Pen, a: Area, r: f32, ink: Rgb, paper: Rgb, g: f32) {
+        p.glass(a, r, ink, paper, 1.0);
+        p.glow(a, r, self.input.at, 190.0, ink, 0.07 * g);
+    }
+    /// What lies under the picked line of a list: the accent, running out to the right.
+    pub fn beam(&self, p: &Pen, a: Area, r: f32, ink: Rgb) {
+        let o = self.tone.beam;
+        p.wash(a, r, true, &[(0.0, self.tone.lit, o), (1.0, self.tone.deep, o * 0.32)]);
+        p.rim(a, r, 1.0, ink, 0.18, 0.04);
+    }
+    /// The cap of a key on the keyboard.
+    pub fn cap(&self, p: &Pen, a: Area, name: &str, ink: Rgb, paper: Rgb) {
+        let dark = light(paper) < 0.2;
+        p.fill(a, 9.0, mix(paper, BLACK, 0.4), 1.0);
+        let b = area(a.x, a.y, a.w, a.h - 3.0);
+        p.wash(b, 9.0, false, &[(0.0, mix(paper, ink, if dark { 0.24 } else { 0.03 }), 1.0), (1.0, mix(paper, ink, if dark { 0.15 } else { 0.10 }), 1.0)]);
+        p.rim(b, 9.0, 1.0, WHITE, if dark { 0.24 } else { 0.7 }, 0.03);
+        p.mid(name, 13.5, 620.0, b.x + b.w / 2.0, b.y + b.h / 2.0, ink, 1.0);
+    }
+
+    /// The lit piece that lies under what is picked.
+    pub fn marker(&self, p: &Pen, a: Area, r: f32, o: f32) {
+        let t = self.tone;
+        p.wash(a, r, false, &[(0.0, t.lit, o), (1.0, t.deep, o)]);
+        p.rim(a, r, 1.0, WHITE, 0.30 * o, 0.04 * o);
     }
 
     /// A row of choices with one marker that slides between them.
@@ -883,16 +1054,25 @@ impl Ui {
             widths.iter_mut().for_each(|w| *w += spare);
         }
         let total: f32 = widths.iter().sum();
-        p.fill(area(x, y, total + 6.0, h), h, ink, 0.10);
+        p.glass(area(x, y, total + 6.0, h), h, ink, paper, 1.0);
         let left: f32 = widths[..at].iter().sum();
         let mx = self.flow(id, left, 330.0, 30.0);
         let mw = self.flow(id + 1, widths[at], 330.0, 30.0);
-        p.fill(area(x + 3.0 + mx, y + 3.0, mw, h - 6.0), h, ink, 1.0);
+        let m = area(x + 3.0 + mx, y + 3.0, mw, h - 6.0);
+        // the way through the app is glass, like the bar of the website: red is for what is set or done
+        let quiet = std::mem::take(&mut self.quiet);
+        if quiet {
+            p.fill(m, h, ink, 0.17);
+            p.rim(m, h, 1.0, ink, 0.22, 0.04);
+        } else {
+            self.marker(p, m, h, 1.0);
+        }
+        let on = if quiet { ink } else { self.tone.text };
         let (mut cx, mut picked) = (x + 3.0, None);
         for (i, n) in names.iter().enumerate() {
             let (over, _, click) = self.touch(id + 10 + i as u32, area(cx, y, widths[i], h));
             // text turns to the other colour as the marker passes under it
-            p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, paper, under(cx - x - 3.0, widths[i], mx, mw)), if over || i == at { 1.0 } else { 0.82 });
+            p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, on, under(cx - x - 3.0, widths[i], mx, mw)), if over || i == at { 1.0 } else { 0.84 });
             if click && i != at {
                 picked = Some(i);
             }
@@ -907,9 +1087,15 @@ impl Ui {
         let g = self.flow(id + 1, over as i32 as f32, 260.0, 30.0);
         let squash = self.flow(id + 2, held as i32 as f32, 500.0, 30.0) * 4.0;
         let a = area(row.x + row.w - 48.0, row.y + (row.h - 28.0) / 2.0, 48.0, 28.0);
-        p.fill(a, 14.0, ink, 0.16 + 0.07 * g + 0.77 * t.clamp(0.0, 1.0));
+        let on = t.clamp(0.0, 1.0);
+        p.fill(a, 14.0, paper, 0.5);
+        p.fill(a, 14.0, ink, (0.13 + 0.07 * g) * (1.0 - on));
+        p.rim(a, 14.0, 1.0, ink, 0.16 * (1.0 - on), 0.08 * (1.0 - on));
+        self.marker(p, a, 14.0, on);
+        p.glow(a, 14.0, (a.x + a.w * 0.5, a.y), 40.0, WHITE, 0.16 * g * on);
         let (w, x) = (20.0 + squash, a.x + 4.0 + (20.0 - squash) * t);
-        p.fill(area(x, a.y + 4.0, w, 20.0), 10.0, mix(ink, paper, t.clamp(0.0, 1.0)), 1.0);
+        p.fill(area(x, a.y + 5.0, w, 20.0), 10.0, BLACK, 0.25);
+        p.fill(area(x, a.y + 4.0, w, 20.0), 10.0, mix(ink, self.tone.text, on), 1.0);
         click
     }
 
@@ -926,8 +1112,9 @@ impl Ui {
         let g = self.flow(id, mine as i32 as f32, 300.0, 28.0).clamp(0.0, 1.0);
         let h = self.flow(id + 1, inside as i32 as f32, 300.0, 28.0).clamp(0.0, 1.0);
         let r = 12.0;
-        p.fill(a, r, ink, 0.07 + 0.03 * h);
-        p.ring(area(a.x + 0.75, a.y + 0.75, a.w - 1.5, a.h - 1.5), r, 1.5, ink, 0.10 + 0.08 * h + 0.62 * g);
+        p.fill(a, r, paper, 0.55);
+        p.fill(a, r, ink, 0.05 + 0.03 * h);
+        p.ring(area(a.x + 0.75, a.y + 0.75, a.w - 1.5, a.h - 1.5), r, 1.5, mix(ink, self.tone.mark, g), 0.14 + 0.10 * h + 0.76 * g);
         let changed = mine && f.hear(&mut self.input);
         let row = p.text.line("Ag", FALLBACK, size * p.s, 500.0, 1000.0, false).map_or(size * 1.35, |l| l.h / p.s);
         let width = |t: &str| p.text.line(&format!("{t}\u{200b}."), FALLBACK, size * p.s, 500.0, 20_000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", FALLBACK, size * p.s, 500.0, 100.0, false).map_or(0.0, |l| l.w / p.s);
@@ -993,9 +1180,10 @@ impl Ui {
         let end = (now - min) / (max - min).max(1e-6);
         let t = self.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
         let (ty, x) = (a.y + a.h / 2.0, a.x + 8.0 + t * (a.w - 16.0));
-        p.fill(area(a.x, ty - 2.0, a.w, 4.0), 2.0, ink, 0.20);
-        p.fill(area(a.x, ty - 2.0, x - a.x, 4.0), 2.0, ink, 0.92);
-        p.dot(x, ty, 7.5 + 2.0 * g, ink, 1.0);
+        p.fill(area(a.x, ty - 2.5, a.w, 5.0), 2.5, ink, 0.18);
+        self.filled(p, area(a.x, ty - 2.5, x - a.x, 5.0));
+        p.dot(x, ty + 1.0, 8.0 + 2.0 * g, BLACK, 0.30);
+        p.dot(x, ty, 8.0 + 2.0 * g, ink, 1.0);
         if !held { return None; }
         let want = min + ((self.input.at.0 - a.x - 8.0) / (a.w - 16.0)).clamp(0.0, 1.0) * (max - min);
         let want = if step > 0.0 { min + ((want - min) / step).round() * step } else { want };
@@ -1015,7 +1203,8 @@ impl Ui {
         let t = self.flow(id + 3, open as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
         let (over, _, click) = self.touch(id, area(x, y, w, 36.0));
         let g = self.flow(id + 1, over as i32 as f32, 320.0, 24.0);
-        p.fill(area(x, y, w, 36.0), 18.0, ink, 0.10 + 0.07 * g);
+        p.glass(area(x, y, w, 36.0), 18.0, ink, paper, 1.0);
+        p.fill(area(x, y, w, 36.0), 18.0, ink, 0.03 + 0.05 * g);
         p.say(names.get(at).copied().unwrap_or("Pick one"), FALLBACK, 13.5, 600.0, x + 16.0, y + 8.5, w - 60.0, false, ink, 1.0);
         let (mx, my, d) = (x + w - 20.0, y + 18.0 - 2.0 + 4.0 * t, 4.0 * (1.0 - 2.0 * t));
         p.line((mx - 5.0, my - d / 2.0 + 1.0), (mx, my + d / 2.0 + 1.0), 1.8, ink, 0.9);
@@ -1023,16 +1212,25 @@ impl Ui {
         if click { self.open = (!open).then_some(id); }
         if t < 0.01 { return (36.0, None); }
         // the choices flow like words
-        let (mut cx, mut cy, mut picked) = (x, y + 44.0, None);
+        let (mut cx, mut cy, mut picked, mut rows) = (x, y + 44.0, None, vec![]);
         for (i, n) in names.iter().enumerate() {
             let cw = p.wide(n, 13.5, 600.0) + 26.0;
             if cx + cw > x + w && cx > x { (cx, cy) = (x, cy + 38.0); }
             let r = area(cx, y + (cy - y) * (0.6 + 0.4 * t), cw, 32.0);
             let (over, _, click) = if open { self.touch(id + 10 + i as u32, r) } else { (false, false, false) };
-            p.fill(r, 16.0, ink, t * if i == at { 1.0 } else if over { 0.20 } else { 0.10 });
-            p.mid(n, 13.5, 600.0, r.x + r.w / 2.0, r.y + 16.0, if i == at { paper } else { ink }, t);
+            p.fill(r, 16.0, paper, 0.45 * t);
+            p.fill(r, 16.0, ink, t * if over { 0.20 } else { 0.09 });
+            rows.push((r, *n));
             if click { picked = Some(i); self.open = None; }
             cx += cw + 6.0;
+        }
+        if let Some((r, _)) = rows.get(at) {
+            let to = [r.x - x, r.y - y, r.w];
+            let [gx, gy, gw] = std::array::from_fn(|i| self.flow(id + 5_000_000 * (i as u32 + 1), to[i], 420.0, 38.0));
+            self.marker(p, area(x + gx, y + gy, gw, 32.0), 16.0, t);
+        }
+        for (i, (r, n)) in rows.iter().enumerate() {
+            p.mid(n, 13.5, 600.0, r.x + r.w / 2.0, r.y + 16.0, if i == at { self.tone.text } else { ink }, t);
         }
         (36.0 + (cy + 38.0 - y - 36.0) * t, picked)
     }
@@ -1060,7 +1258,8 @@ impl Ui {
         let (x, y, w) = a;
         let row = 40.0;
         let my = self.flow(id, at as f32 * row, 330.0, 30.0);
-        p.fill(area(x, y + my, w, row - 4.0), 12.0, ink, 0.14);
+        let m = area(x, y + my, w, row - 4.0);
+        self.beam(p, m, 12.0, ink);
         let mut picked = None;
         for (i, n) in names.iter().enumerate() {
             let r = area(x, y + i as f32 * row, w, row - 4.0);
@@ -1188,4 +1387,26 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
 /// Text and paper of the windows: the skin's, or Windows' own for people who need strong contrast.
 pub fn colours(page: &gyre_skin::Page) -> (Rgb, Rgb) {
     if crate::desk::high_contrast() { crate::desk::system_colours() } else { (page.ink, page.paper) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_picked_can_be_read_in_every_skin() {
+        let more = std::fs::read_dir("../../workshop").unwrap().flatten().filter(|d| d.path().join("skin.toml").exists());
+        let skins: Vec<gyre_skin::Skin> = gyre_skin::built_in().into_iter().chain(more.map(|d| { let r = |n: &str| std::fs::read_to_string(d.path().join(n)).unwrap(); gyre_skin::Skin::parse("x", &r("skin.toml"), &r("wheel.glsl")).unwrap() })).collect();
+        assert!(skins.len() >= 12);
+        for s in &skins {
+            let (t, paper) = (Tone::of(s), s.page.paper);
+            for (what, a, b, least) in [
+                ("the top of a key", t.text, t.lit, 4.0), ("a key", t.text, t.deep, 4.0), ("a line that fills", t.mark, paper, 2.4),
+                ("the picked line", s.page.ink, mix(paper, t.lit, t.beam), 4.5),
+            ] {
+                let c = contrast(a, b);
+                assert!(c >= least, "{}: {what} has only {c:.1}", s.name);
+            }
+        }
+    }
 }

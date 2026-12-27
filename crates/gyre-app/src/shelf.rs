@@ -83,7 +83,7 @@ impl Panel for Shelf {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let ui = &mut self.win.ui;
         let esc = ui.key(VK_ESCAPE);
         self.checked += ui.dt;

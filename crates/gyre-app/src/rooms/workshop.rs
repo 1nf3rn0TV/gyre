@@ -270,7 +270,7 @@ impl Workshop {
             }).collect();
             let h = 32.0 + l + if rows > 0.0 { 12.0 + rows * 44.0 - 8.0 } else { 0.0 };
             let b = area(a.x, y, a.w, h * shown);
-            s.p.fill(b, 18.0, ink, 0.09);
+            s.p.glass(b, 18.0, ink, s.paper, 1.0);
             s.p.veil(b, 0.0, 0.0);
             s.p.say(&text, FALLBACK, 14.0, 400.0, a.x + 22.0, y + 16.0, a.w - 44.0, true, ink, shown);
             for ((i, w), (x, row)) in names.iter().zip(places) {

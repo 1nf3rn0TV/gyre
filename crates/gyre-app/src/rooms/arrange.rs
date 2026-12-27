@@ -121,7 +121,7 @@ impl Arrange {
                 let out = s.ui.touch(id, x).2;
                 let (over, _, click) = s.ui.touch(id + 1, r);
                 let g = s.ui.flow(id + 2, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
-                s.p.fill(r, 14.0, ink, 0.07 + 0.07 * g);
+                s.ui.card(s.p, r, 14.0, ink, paper, g);
                 s.p.say(&o.label, FALLBACK, 14.5, 600.0, r.x + 14.0, r.y + 8.0, r.w - 70.0, false, ink, 1.0);
                 s.p.say(&o.recipe, FALLBACK, 13.0, 400.0, r.x + 14.0, r.y + 29.0, r.w - 70.0, false, ink, 0.84);
                 s.p.cross(x.x + 17.0, x.y + 17.0, 4.5, ink, 0.9);
@@ -180,10 +180,11 @@ impl Arrange {
             let r = area(x - 6.0, ry, w + 12.0, ROW - 6.0);
             let on = !c.hidden.contains(&format!("{at}/{l}"));
             let sw = area(r.x + r.w - 62.0, r.y, 56.0, r.h);
-            if s.ui.switch(s.p, id + 5, sw, on, ink, s.paper) { hide = Some((l.clone(), on)); }
             let (over, grip, _) = s.ui.touch(id + 2, area(r.x, r.y, r.w - 66.0, r.h));
             let g = s.ui.flow(id + 3, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
-            s.p.fill(r, 13.0, ink, 0.05 + 0.05 * g + 0.10 * lift);
+            s.ui.card(s.p, r, 13.0, ink, s.paper, g);
+            s.p.fill(r, 13.0, ink, 0.02 + 0.10 * lift);
+            if s.ui.switch(s.p, id + 5, sw, on, ink, s.paper) { hide = Some((l.clone(), on)); }
             for n in 0..6 { s.p.dot(r.x + 16.0 + (n % 2) as f32 * 6.0, r.y + r.h / 2.0 - 6.0 + (n / 2) as f32 * 6.0, 1.5, ink, 0.45 + 0.4 * g); }
             s.p.say(&tr(l), FALLBACK, 14.5, 600.0, r.x + 38.0, r.y + 10.0, r.w - 120.0, false, ink, if on { 1.0 } else { 0.76 });
             if grip && s.ui.input.hit { self.drag = Some((l.clone(), s.ui.input.at.1 - r.y, false)); }
@@ -247,7 +248,7 @@ impl Arrange {
             let r = area(a.x - 6.0, y + i as f32 * 54.0 - off + 4.0, a.w + 12.0, 48.0);
             let (over, _, click) = s.ui.touch(440_100 + i as u32 * 2, r);
             let g = s.ui.flow(440_101 + i as u32 * 2, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
-            s.p.fill(r, 13.0, s.ink, 0.05 + 0.07 * g);
+            s.ui.card(s.p, r, 13.0, s.ink, s.paper, g);
             s.p.say(label, FALLBACK, 14.0, 600.0, r.x + 14.0, r.y + 5.0, r.w - 28.0, false, s.ink, 1.0);
             s.p.say(says, FALLBACK, 13.0, 400.0, r.x + 14.0, r.y + 25.0, r.w - 28.0, false, s.ink, 0.84);
             if click {
@@ -302,7 +303,7 @@ impl Watched {
         let mut gone = None;
         for (i, r) in rules.iter_mut().enumerate() {
             let row = area(x - 6.0, y, w + 12.0, 60.0);
-            s.p.fill(row, 14.0, s.ink, 0.07);
+            s.p.glass(row, 14.0, s.ink, s.paper, 1.0);
             s.p.say(&r.folder.display().to_string(), FALLBACK, 14.5, 600.0, row.x + 16.0, y + 9.0, w - 160.0, false, s.ink, 1.0);
             s.p.say(&tr(&r.name), FALLBACK, 13.5, 400.0, row.x + 16.0, y + 31.0, w - 160.0, false, s.ink, 0.84);
             let c = area(row.x + row.w - 46.0, y + 13.0, 34.0, 34.0);

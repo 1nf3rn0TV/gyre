@@ -125,11 +125,11 @@ impl Panel for Collage {
 
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let right = 292.0;
         let list = area(16.0, h - CELL - 24.0, w - right - 32.0, CELL + 12.0);
         let view = area(16.0, 14.0, w - right - 32.0, list.y - 26.0);
-        p.fill(view, 18.0, ink, 0.05);
+        p.glass(view, 18.0, ink, paper, 1.0);
         match &self.shown {
             Some((b, size)) => p.image(b, fit(view.grow(-18.0), *size), 0.0, 1.0),
             None => { let m = view.mid(); p.mid(if self.all.is_empty() { "Drop pictures here" } else { "Opening" }, 15.0, 500.0, m.0, m.1, ink, 0.86) }

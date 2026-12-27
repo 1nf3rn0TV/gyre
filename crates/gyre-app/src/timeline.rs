@@ -221,7 +221,7 @@ impl Panel for Timeline {
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
         let shown = self.picture(gpu);
-        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let dt = self.win.ui.dt;
         // the clock
         self.hold = (self.hold - dt).max(0.0);
@@ -251,7 +251,7 @@ impl Panel for Timeline {
         // the film
         if !sound {
             let view = area(x, 16.0, w - x * 2.0, bar_y - 26.0);
-            p.fill(view, 18.0, ink, 0.05);
+            p.glass(view, 18.0, ink, paper, 1.0);
             match (&shown, &self.error) {
                 (Some((b, size)), _) => p.image(b, fit(view, *size), 0.0, 1.0),
                 (_, e) => { let m = view.mid(); p.mid(e.as_deref().unwrap_or("Opening"), 15.0, 500.0, m.0, m.1, ink, 0.86) }
@@ -268,11 +268,12 @@ impl Panel for Timeline {
         let mut toggle = false;
         if !still {
             toggle = self.win.ui.button(&p, 1, play, "", 1.0, ink, paper);
+            let on = self.win.ui.tone.text;
             if self.playing {
-                p.fill(area(play.x + 13.5, play.y + 13.0, 4.5, 14.0), 1.5, paper, 1.0);
-                p.fill(area(play.x + 22.0, play.y + 13.0, 4.5, 14.0), 1.5, paper, 1.0);
+                p.fill(area(play.x + 13.5, play.y + 11.0, 4.5, 14.0), 1.5, on, 1.0);
+                p.fill(area(play.x + 22.0, play.y + 11.0, 4.5, 14.0), 1.5, on, 1.0);
             } else {
-                p.triangle(play.x + 15.0, play.y + 12.5, 13.0, 15.0, paper, 1.0);
+                p.triangle(play.x + 15.0, play.y + 10.5, 13.0, 15.0, on, 1.0);
             }
         }
         let tx = x + if still { 0.0 } else { 54.0 };

@@ -694,6 +694,7 @@ impl Overlay {
                 gpu.d2d.SetTarget(&c.bitmap);
                 gpu.d2d.BeginDraw();
                 let at = (half / self.scale, (half + self.radius * ROW) / self.scale + (1.0 - open) * 10.0);
+                self.ui.tone = crate::ui::Tone::of(&dress.skin);
                 let places = crate::look::names(&p, &mut self.ui, &dress.skin.page, &names, on, at, open.clamp(0.0, 1.0));
                 let end = gpu.d2d.EndDraw(None, None);
                 gpu.d2d.SetTarget(None);

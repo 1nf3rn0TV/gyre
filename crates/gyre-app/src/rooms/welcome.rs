@@ -56,8 +56,7 @@ impl Welcome {
                 y += s.body("Drag any file. Keep holding the mouse button and press a key: a wheel opens around the pointer. Drop the file on what you want.", x, y, w) + 22.0;
                 for (key, what) in [("Shift", "Convert to another format"), ("Ctrl", "Tools for this kind of file"), ("Alt", "Copy, move, zip, send and more"), ("Scroll", "Go to the next wheel"), ("Esc", "Close it")] {
                     let kw = 74.0;
-                    s.p.fill(area(x, y, kw, 32.0), 10.0, s.ink, 0.14);
-                    s.p.mid(key, 13.5, 600.0, x + kw / 2.0, y + 16.0, s.ink, 1.0);
+                    s.ui.cap(s.p, area(x, y, kw, 33.0), key, s.ink, s.paper);
                     s.p.say(what, FALLBACK, 14.5, 400.0, x + kw + 14.0, y + 6.0, w - kw - 14.0, false, s.ink, 0.92);
                     y += 40.0;
                 }
@@ -92,16 +91,18 @@ impl Welcome {
                     let t2 = s.ui.flow(id + 3, (self.open == Some(i)) as i32 as f32, 220.0, 27.0).clamp(0.0, 1.0);
                     let g = s.ui.flow(id + 1, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                     let t = s.ui.flow(id + 2, on as i32 as f32, 320.0, 28.0).clamp(0.0, 1.0);
-                    s.p.fill(area(r.x, r.y, r.w, r.h + self.tall * t2), 14.0, s.ink, 0.05 + 0.05 * g + 0.05 * t);
+                    let whole = area(r.x, r.y, r.w, r.h + self.tall * t2);
+                    s.ui.card(s.p, whole, 14.0, s.ink, s.paper, g);
+                    s.p.fill(whole, 14.0, s.ink, 0.04 * t);
                     // a drawn box with a drawn tick
                     let b = area(r.x + 14.0, r.y + r.h / 2.0 - 11.0, 22.0, 22.0);
-                    s.p.ring(b, 7.0, 1.8, s.ink, 0.6 + 0.4 * t);
-                    s.p.fill(b, 7.0, s.ink, t);
+                    s.p.ring(b, 7.0, 1.8, s.ink, 0.6 * (1.0 - t));
+                    s.ui.marker(s.p, b, 7.0, t);
                     let (cx, cy) = b.mid();
                     let mid = (cx - 1.2, cy + 3.8);
                     let (p1, p2) = ((t * 2.0).min(1.0), (t * 2.0 - 1.0).max(0.0));
-                    s.p.line((cx - 5.0, cy), (cx - 5.0 + (mid.0 - cx + 5.0) * p1, cy + (mid.1 - cy) * p1), 2.0, s.paper, p1);
-                    if p2 > 0.0 { s.p.line(mid, (mid.0 + 6.4 * p2, mid.1 - 7.6 * p2), 2.0, s.paper, 1.0); }
+                    s.p.line((cx - 5.0, cy), (cx - 5.0 + (mid.0 - cx + 5.0) * p1, cy + (mid.1 - cy) * p1), 2.0, s.ui.tone.text, p1);
+                    if p2 > 0.0 { s.p.line(mid, (mid.0 + 6.4 * p2, mid.1 - 7.6 * p2), 2.0, s.ui.tone.text, 1.0); }
                     s.p.say(h.title(), FALLBACK, 14.5, 600.0, r.x + 50.0, r.y + 8.0, w - 130.0, false, s.ink, 1.0);
                     s.p.say(h.info().does, FALLBACK, 13.0, 400.0, r.x + 50.0, r.y + 30.0, w - 100.0, true, s.ink, 0.84);
                     let size = if ready { "Installed".to_string() } else { format!("{} MB", h.left()) };
@@ -144,7 +145,7 @@ impl Welcome {
                 if let Some(p) = &mut self.plan {
                     y += s.p.say("Folder", FALLBACK, 15.0, 600.0, x, y, w, false, s.ink, 1.0).1 + 8.0;
                     let bw = s.wide("Choose");
-                    s.p.fill(area(x, y, w - bw - 8.0, 40.0), 20.0, s.ink, 0.08);
+                    s.p.glass(area(x, y, w - bw - 8.0, 40.0), 12.0, s.ink, s.paper, 1.0);
                     s.p.say(&p.to.display().to_string(), FALLBACK, 13.5, 500.0, x + 18.0, y + 10.5, w - bw - 44.0, false, s.ink, 1.0);
                     if s.button(452_200, area(x + w - bw, y, bw, 40.0), "Choose", 0.0) {
                         if let Ok(Some(d)) = shell::pick_folder("Choose") {

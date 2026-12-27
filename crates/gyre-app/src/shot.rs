@@ -109,7 +109,9 @@ pub fn shot(args: &[String]) -> Result<()> {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
             let p = crate::ui::pen(&gpu, &text, 1.0);
-            crate::look::names(&p, &mut crate::ui::Ui::new(1.0), &dressed.skin.page, &names, on.parse().unwrap_or(0), (far / 2.0, far / 2.0 + num("--radius", far / 2.0 / 1.55) * 1.8), 1.0);
+            let mut ui = crate::ui::Ui::new(1.0);
+            ui.tone = crate::ui::Tone::of(&dressed.skin);
+            crate::look::names(&p, &mut ui, &dressed.skin.page, &names, on.parse().unwrap_or(0), (far / 2.0, far / 2.0 + num("--radius", far / 2.0 / 1.55) * 1.8), 1.0);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
         }
