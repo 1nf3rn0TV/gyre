@@ -1,0 +1,8 @@
+{
+  "name": "Thumbnail",
+  "says": "16:9, 1280 by 720, JPG",
+  "steps": "crop 16:9 | resize 1280x720 fill | to jpg 90",
+  "kinds": "image",
+  "by": "1nf3rn0TV",
+  "added": "2026-12-27"
+}

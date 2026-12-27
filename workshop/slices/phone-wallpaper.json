@@ -1,0 +1,8 @@
+{
+  "name": "Phone wallpaper",
+  "says": "9:16 and large enough for any phone",
+  "steps": "crop 9:16 | resize 1440 | to jpg 92",
+  "kinds": "image",
+  "by": "1nf3rn0TV",
+  "added": "2026-12-27"
+}

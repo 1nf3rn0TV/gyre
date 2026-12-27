@@ -16,6 +16,7 @@ pub static GENERAL: &[Opt] = &[
     switch("app.sounds", "Sounds", "A tick on every slice, and a tone when work is done", "no"),
     pick("app.sound", "Which sounds", "You hear each one when you choose it", "soft", &[("soft", "Soft"), ("wood", "Wood"), ("glass", "Glass"), ("bubble", "Bubble"), ("click", "Click")]),
     slide("app.loud", "How loud", "", "60", 10.0, 100.0, 5.0, "%"),
+    Opt { key: "mod.folder", name: "Modules from a folder", says: "For PCs without the internet. Another PC fills the folder with: gyre modules save", how: How::Folder, usual: "" },
 ];
 pub static OPENING: &[Opt] = &[
     key("key.convert", "Convert wheel", "Pressed while you hold a file. Any key, several together, or a side button of the mouse", "shift"),

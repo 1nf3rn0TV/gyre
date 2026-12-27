@@ -157,6 +157,9 @@ impl Welcome {
                     let (h, hit) = s.switch(452_210, (x, y, w), "Icon on the desktop", "Gyre is always in the Start menu", p.desktop);
                     if hit { p.desktop = !p.desktop; }
                     y += h;
+                    let (h, hit) = s.switch(452_220, (x, y, w), "In every console", "Type gyre in a terminal, in any folder", p.typed);
+                    if hit { p.typed = !p.typed; }
+                    y += h;
                 }
                 let (start, menu) = self.plan.as_ref().map_or((self.at_start, self.in_menu), |p| (p.at_start, p.in_menu));
                 let (h, hit) = s.switch(452_000, (x, y, w), "Start with Windows", "Gyre waits in the tray until you need it", start);

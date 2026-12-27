@@ -300,6 +300,7 @@ pub fn panel(args: &[String]) -> Result<()> {
         "info" => Box::new(crate::tagger::Tagger::new(&gpu, files, &slice, Default::default())?),
         "facts" => Box::new(crate::facts::Facts::new(&gpu, files)?),
         "collage" => Box::new(crate::collage::Collage::new(&gpu, files, &slice, Default::default())?),
+        "order" => Box::new(crate::order::Order::new(&gpu, files, &slice, Default::default())?),
         "pages" => Box::new(crate::pages::Pages::new(&gpu, files, &slice, Default::default())?),
         "timeline" => Box::new(crate::timeline::Timeline::new(&gpu, files, arg(args, "--tool").unwrap_or("trim"), &slice, Default::default())?),
         "edit" => Box::new(crate::editor::Editor::new(&gpu, files, arg(args, "--tool").unwrap_or("crop"), &slice, Default::default())?),

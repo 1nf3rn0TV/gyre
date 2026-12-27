@@ -1,5 +1,6 @@
 //! What each wheel offers for the files at hand. The slices themselves are in `menu/menu.txt`.
 
+use crate::policy;
 use crate::kind::{every, ext_of, kind_of, show, usual, Kind};
 use crate::recipe::Recipe;
 use std::collections::{BTreeMap, HashSet};
@@ -158,8 +159,22 @@ fn lower(t: &str) -> String {
     match (c.next(), c.clone().next()) { (Some(a), Some(b)) if a.is_uppercase() && b.is_lowercase() => a.to_lowercase().chain(c).collect(), _ => t.into() }
 }
 
-/// One wheel for these files.
+/// One wheel for these files, without what the company does not want.
 pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
+    let mut v = whole(page, files);
+    if policy::any() {
+        let gone = |r: &str| Recipe::parse(r).is_ok_and(|r| crate::run::refused(files, &r));
+        v.retain_mut(|s| {
+            s.subs.retain(|s| !gone(&s.recipe));
+            if !gone(&s.recipe) { return true; }
+            // the slice does what the first of its ring does
+            match s.subs.first() { Some(f) => { s.recipe = f.recipe.clone(); true } None => false }
+        });
+    }
+    v
+}
+
+fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
     let Some(first) = files.first() else { return vec![] };
     let c = changes();
     let mut kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
@@ -250,20 +265,61 @@ pub const PRESETS: &[(&str, &str, &str, &str)] = &[
     ("E-mail PDF", "Small and without file info", "clean | compress strong", "pdf"),
 ];
 
+/// A slice somebody shared with everyone.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shared {
+    pub label: String,
+    pub says: String,
+    pub recipe: String,
+    pub kinds: String,
+    pub by: String,
+}
+
+impl Shared {
+    /// Only plain work on files goes around. Nothing that deletes, moves, sends, installs or names a place on a PC.
+    pub fn new(label: &str, says: &str, recipe: &str, kinds: &str, by: &str) -> anyhow::Result<Shared> {
+        const NOT: &[&str] = &["shred", "unblock", "install", "rename", "copy-to", "move-to", "open-with", "reveal", "terminal", "send", "phone", "load", "run", "paper", "print", "facts", "edit", "formats", "order", "password"];
+        let one = |what: &str, t: &str, most: usize| -> anyhow::Result<String> {
+            let t = t.trim();
+            if t.is_empty() { anyhow::bail!("Fill in {what}") }
+            if t.chars().count() > most { anyhow::bail!("{what} is longer than {most} letters") }
+            if t.chars().any(char::is_control) { anyhow::bail!("{what} has to stand on one line") }
+            Ok(t.into())
+        };
+        let s = Shared { label: one("the name", label, 24)?, says: one("what it does", says, 80)?, recipe: one("the steps", recipe, 300)?, kinds: one("the kinds of files", &kinds.split_whitespace().collect::<Vec<_>>().join(" "), 80)?, by: by.trim().into() };
+        let r = check(&s.recipe)?;
+        if let Some(v) = r.0.iter().find(|v| NOT.contains(&v.verb.as_str())) { anyhow::bail!("The step \"{}\" can not be shared, only used at home", v.verb) }
+        if let Some(a) = r.0.iter().flat_map(|v| &v.args).find(|a| a.contains(['\\', '/', ':']) && !a.split(':').all(|n| n.parse::<f64>().is_ok())) { anyhow::bail!("\"{a}\" looks like a place on your PC, which others do not have") }
+        let known = self::kinds();
+        if let Some(k) = s.kinds.split(' ').find(|k| !known.contains(k)) { anyhow::bail!("There is no kind of file called {k}. There are: {}", known.join(", ")) }
+        Ok(s)
+    }
+
+    pub fn read(v: &serde_json::Value) -> Option<Shared> {
+        let t = |k: &str| v[k].as_str().unwrap_or_default();
+        Shared::new(t("name"), t("says"), t("steps"), t("kinds"), t("by")).ok()
+    }
+}
+
 /// Is every step known, so a recipe someone typed can be saved?
 pub fn check(recipe: &str) -> anyhow::Result<Recipe> {
     const VERBS: &str = " to compress resize rotate mirror flip crop straighten frame meme caption sharpen denoise auto gray sepia invert adjust background hide scan round upscale strip shift read info count overlay \
         trim cut speed reverse boomerang loop smooth slow sound subs lut look steady fade pictures clean slowed nightcore silence channels bleep pages password stamp sign flatten searchable redact archive \
-        split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run stamp print motion rare rename unblock shred compare install paper copy copy-path copy-name copy-to move-to reveal terminal share shelf float load phone send facts edit open-with copy-picture copy-hash formats ";
+        split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run stamp print motion rare rename unblock shred compare install paper copy copy-path copy-name copy-to move-to reveal terminal share shelf float load phone send facts edit open-with copy-picture copy-hash formats called order ";
     let r = Recipe::parse(recipe)?;
     if r.0.is_empty() { anyhow::bail!("Write at least one step") }
     if let Some(s) = r.0.iter().find(|s| !VERBS.contains(&format!(" {} ", s.verb))) { anyhow::bail!("Gyre does not know the step \"{}\"", s.verb) }
+    if let Some(i) = r.0.iter().position(|s| s.verb == "called") {
+        if i == 0 || r.0[i + 1..].iter().any(|s| !is_app(&s.verb)) { anyhow::bail!("\"called\" comes last, after the work") }
+        if r.0[i].args.is_empty() { anyhow::bail!("Say how the result is called, such as: called \"{{name}} web\"") }
+        if is_app(&r.0[i - 1].verb) { anyhow::bail!("\"called\" needs a step that makes a file") }
+    }
     Ok(r)
 }
 
 /// Steps the app does itself, because they need a window or the clipboard.
 pub fn is_app(recipe: &str) -> bool {
-    matches!(recipe.split(' ').next().unwrap_or_default(), "edit" | "formats" | "facts" | "copy" | "copy-path" | "copy-name" | "copy-picture" | "copy-hash" | "copy-to" | "move-to" | "reveal" | "terminal" | "open-with" | "share" | "shelf" | "float" | "load" | "phone" | "send" | "rename" | "unblock" | "shred" | "compare" | "install" | "paper")
+    matches!(recipe.split(' ').next().unwrap_or_default(), "edit" | "formats" | "facts" | "copy" | "copy-path" | "copy-name" | "copy-picture" | "copy-hash" | "copy-to" | "move-to" | "reveal" | "terminal" | "open-with" | "share" | "shelf" | "float" | "load" | "phone" | "send" | "rename" | "unblock" | "shred" | "compare" | "install" | "paper" | "order")
 }
 
 /// A path that need not exist, for asking what a format could become.
@@ -287,6 +343,25 @@ mod tests {
             }
         }
         for p in PRESETS { check(p.2).unwrap(); }
+    }
+
+    #[test]
+    fn only_harmless_slices_go_around() {
+        let of = |r: &str, k: &str| Shared::new("Name", "What it does", r, k, "me").map(|_| ()).map_err(|e| e.to_string());
+        for good in ["crop 9:16 | sound even", "resize 1920 max | to webp 82 | copy", "trim 0:10 0:20", "compress 10mb | called \"{name} small\""] { assert_eq!(of(good, "video image"), Ok(()), "{good}"); }
+        for bad in ["shred", "to png | move-to D:\\x", "stamp C:/me/logo.png", "stamp \"\\\\pc\\logo.png\"", "to png | send Laptop", "fly", ""] { assert!(of(bad, "image").is_err(), "{bad}"); }
+        assert!(of("to png", "cars").is_err() && of("to png", "").is_err());
+        assert!(Shared::new("Two\nlines", "x", "to png", "image", "").is_err());
+    }
+
+    /// Every slice in the folder workshop/slices of the source.
+    #[test]
+    fn the_shared_slices_are_right() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workshop/slices");
+        for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let v: serde_json::Value = serde_json::from_slice(&std::fs::read(f.path()).unwrap()).unwrap_or_else(|e| panic!("{:?}: {e}", f.path()));
+            assert!(Shared::read(&v).is_some_and(|s| !s.by.is_empty()), "{:?}", f.path());
+        }
     }
 
     #[test]

@@ -56,6 +56,8 @@ pub struct State {
     /// Another title and other words than it began with.
     pub now: Option<(String, String)>,
     pub end: Option<std::result::Result<Finished, Why>>,
+    /// Files that did not work while others did, and why.
+    pub failed: Vec<(PathBuf, String)>,
 }
 
 pub struct Job {
@@ -113,9 +115,9 @@ pub fn start_over(recipe: Recipe, says: &str, files: Vec<PathBuf>, over: bool) -
 }
 
 /// The same, with the results in this folder.
-pub fn start_in(recipe: Recipe, says: &str, files: Vec<PathBuf>, to: &Path) -> Arc<Job> {
+pub fn start_in(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str, to: &Path, over: bool) -> Arc<Job> {
     let _ = std::fs::create_dir_all(to);
-    let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to.into()), over: false };
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to.into()), over };
     begin(job, work)
 }
 
@@ -371,9 +373,17 @@ fn work(job: &Job) -> Result<Finished> {
     }
     let bytes: u64 = done.files.iter().map(|f| weight(f)).sum();
     let mut made = place.deliver(done.files)?;
+    crate::watch::mine(&made);
     let mut binned = vec![];
-    if (job.over || prefs::get("save.where") == "replace") && job.to.is_none() && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
-        (made, binned) = replace(&job.files, made)?;
+    let good: Vec<PathBuf> = job.files.iter().filter(|f| { let f = std::path::absolute(f).unwrap_or_else(|_| f.to_path_buf()); !done.failed.iter().any(|x| x.0 == f) }).cloned().collect();
+    let last = job.recipe.0.iter().rev().find(|s| s.verb != "called").map_or("", |s| &s.verb);
+    if (job.over || prefs::get("save.where") == "replace" && job.to.is_none()) && made.len() == good.len() && !run::is_group(last) {
+        (made, binned) = replace(&good, made)?;
+        crate::watch::mine(&made);
+    }
+    if !done.failed.is_empty() {
+        let v = done.failed.iter().map(|(f, e)| (f.clone(), plain(e))).collect();
+        job.change(|s| s.failed = v);
     }
     next(job, made.clone());
     if prefs::on("save.copy") && job.to.is_none() {
@@ -440,6 +450,14 @@ pub fn remember(p: Past) {
     }
 }
 
+/// The original of this result was put away afterwards, so taking it back brings it home too.
+pub fn moved(made: &[PathBuf], from: &Path, to: &Path) {
+    let mut v = PAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = v.iter_mut().rev().find(|p| p.made == made) {
+        p.moved.push((from.into(), to.into()));
+    }
+}
+
 /// Newest first.
 pub fn past() -> Vec<(usize, Past)> {
     PAST.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().enumerate().rev().collect()
@@ -455,6 +473,9 @@ pub fn undo(i: usize) -> Result<String> {
     if !there.is_empty() {
         desk::recycle(&there)?;
     }
+    // they come back to where they were, not as new work
+    crate::watch::mine(&p.binned);
+    crate::watch::mine(&p.moved.iter().map(|m| m.0.clone()).collect::<Vec<_>>());
     for f in &p.binned {
         desk::restore(f)?;
     }

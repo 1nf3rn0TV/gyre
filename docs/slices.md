@@ -31,7 +31,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Read | Copy text, QR code, Text file, Word file |
 | Info | Edit, Take it all out, Shift the time |
 | Print | 10 x 15, 13 x 18, 20 x 25, A4, Letter, Wallet, Passport 35 x 45, Passport 2 x 2 in, Passport sheet, Wallet sheet, Print now |
-| Together (several files) | One PDF, Collage, By hand, Side by side, Stack, Contact sheet, GIF, Video |
+| Together (several files) | One PDF, PDF in your order, Collage, By hand, Side by side, Stack, Contact sheet, GIF, Video |
 
 ## GIFs
 
@@ -60,7 +60,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Frame | By hand, Soft, Dark, Glow, White, Window, Polaroid, Border |
 | Pictures | First, Middle, Last, Every frame, Sheet |
 | Enhance | Upscale 2x, Upscale 4x, Sharpen, Gray |
-| Join (several files) | One after the other, Blended |
+| Join (several files) | One after the other, In your order, Blended |
 
 ## Video
 
@@ -92,7 +92,7 @@ MP4, MOV, MKV, WebM, AVI and more.
 | Look | Steady, Upscale 2x, Colour file, S-Log3, Gray, Sharpen, Denoise, Fade in and out |
 | Edit | Text, Meme, Draw, Frame, Watermark, Signed, Logo, Title and author, Take info out |
 | Pictures | Best, First, Middle, Last, Every second, Every scene, Every frame, Sheet, Motion photo, Live Photo |
-| Join (several files) | One after the other, Blended |
+| Join (several files) | One after the other, In your order, Blended |
 
 ## Sound
 
@@ -124,7 +124,7 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Pitch | +1, +2, +5, +12, -1, -2, -5, -12 |
 | Effects | Slowed + reverb, Nightcore, Bass, Treble, Reverb, Echo, 8D, Phone, Robot, Reverse |
 | Text | Text file, Copy text, Subtitles |
-| Join (several files) | One after the other, Blended, At the same time |
+| Join (several files) | One after the other, In your order, Blended, At the same time |
 
 ## MIDI
 
@@ -163,7 +163,7 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Look | Gray, Flatten, Clean scan, All as pictures, Trim edges, By hand, For archives, Pictures inside, Edit info, No info |
 | Read | Copy text, Searchable, QR code, Word count |
 | Edit | Draw, Text, Sign, Hide, Hide private data |
-| Join (several files) |  |
+| Join (several files) | One after the other, In your order |
 
 ## Documents
 
@@ -194,7 +194,7 @@ Word, OpenDocument, RTF, Markdown, HTML, text, e-books, comics and mail.
 | QR code (Markdown, HTML, TXT) |  |
 | Mend (Markdown, TXT) |  |
 | Minify (HTML) |  |
-| Join (several files) | One document, One PDF |
+| Join (several files) | One document, In your order, One PDF |
 
 ## Slides
 
@@ -246,7 +246,7 @@ Excel, OpenDocument, CSV and TSV.
 | Take out (XLSX, ODS) |  |
 | Info (XLSX, ODS) |  |
 | Mend (CSV) |  |
-| Join (several files) |  |
+| Join (several files) | One after the other, In your order |
 
 ## Data
 
@@ -270,7 +270,7 @@ JSON, YAML, TOML, XML and more.
 | Minify (JSON, XML) |  |
 | Sort |  |
 | Check |  |
-| Join (several files) |  |
+| Join (several files) | One after the other, In your order |
 
 ## Code
 
@@ -283,14 +283,14 @@ Source files of most languages.
 | Word |  |
 | Markdown |  |
 | Text |  |
-| RST |  |
+| DOCM |  |
 
 | Tools | On the outer ring |
 |---|---|
 | Minify (JS) |  |
 | Pretty (JS) |  |
 | QR code |  |
-| Join (several files) | One file, One PDF |
+| Join (several files) | One file, In your order, One PDF |
 
 ## Subtitles
 

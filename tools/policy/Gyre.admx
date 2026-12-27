@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="gyre" namespace="Gyre.Policies" />
+    <using prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="Gyre2" displayName="$(string.Gyre2)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Gyre" displayName="$(string.Gyre)" />
+  </categories>
+  <policies>
+    <policy name="NoInternet" class="Both" displayName="$(string.NoInternet)" explainText="$(string.NoInternet_Help)" key="Software\Policies\Gyre" valueName="NoInternet">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoUpdates" class="Both" displayName="$(string.NoUpdates)" explainText="$(string.NoUpdates_Help)" key="Software\Policies\Gyre" valueName="NoUpdates">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoNews" class="Both" displayName="$(string.NoNews)" explainText="$(string.NoNews_Help)" key="Software\Policies\Gyre" valueName="NoNews">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoWorkshop" class="Both" displayName="$(string.NoWorkshop)" explainText="$(string.NoWorkshop_Help)" key="Software\Policies\Gyre" valueName="NoWorkshop">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoDownloads" class="Both" displayName="$(string.NoDownloads)" explainText="$(string.NoDownloads_Help)" key="Software\Policies\Gyre" valueName="NoDownloads">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoDevices" class="Both" displayName="$(string.NoDevices)" explainText="$(string.NoDevices_Help)" key="Software\Policies\Gyre" valueName="NoDevices">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoPhone" class="Both" displayName="$(string.NoPhone)" explainText="$(string.NoPhone_Help)" key="Software\Policies\Gyre" valueName="NoPhone">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoAi" class="Both" displayName="$(string.NoAi)" explainText="$(string.NoAi_Help)" key="Software\Policies\Gyre" valueName="NoAi">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="NoModules" class="Both" displayName="$(string.NoModules)" explainText="$(string.NoModules_Help)" key="Software\Policies\Gyre" valueName="NoModules">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="ModulesFolder" class="Both" displayName="$(string.ModulesFolder)" explainText="$(string.ModulesFolder_Help)" presentation="$(presentation.ModulesFolder)" key="Software\Policies\Gyre">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <elements>
+        <text id="Folder" valueName="ModulesFolder" required="true" expandable="true" />
+      </elements>
+    </policy>
+    <policy name="Settings" class="Both" displayName="$(string.Settings)" explainText="$(string.Settings_Help)" presentation="$(presentation.Settings)" key="Software\Policies\Gyre">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <elements>
+        <list id="List" key="Software\Policies\Gyre\Settings" explicitValue="true" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

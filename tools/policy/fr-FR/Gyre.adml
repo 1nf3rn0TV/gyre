@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Gyre</displayName>
+  <description>Gyre</description>
+  <resources>
+    <stringTable>
+      <string id="Gyre">Gyre</string>
+      <string id="Gyre2">Gyre 0.2.0 ou plus récent</string>
+      <string id="NoInternet">Pas d'internet du tout</string>
+      <string id="NoInternet_Help">Gyre ne va jamais en ligne : ni mises à jour, ni messages, ni atelier, ni téléchargements, ni liens, ni modules du web. Les appareils ne sont trouvés que sur le même réseau.</string>
+      <string id="NoUpdates">Pas de mises à jour</string>
+      <string id="NoUpdates_Help">Gyre ne cherche pas de nouvelles versions. Pour ceux qui les déploient eux-mêmes.</string>
+      <string id="NoNews">Pas de messages de l'auteur</string>
+      <string id="NoNews_Help">La carte avec les nouvelles de Gyre ne paraît jamais.</string>
+      <string id="NoWorkshop">Pas d'atelier</string>
+      <string id="NoWorkshop_Help">Les thèmes et les tranches d'autres personnes ne peuvent pas être pris.</string>
+      <string id="NoDownloads">Pas de films depuis des liens</string>
+      <string id="NoDownloads_Help">La page Téléchargements et tout ce qui enregistre ou lit un film depuis un lien disparaît.</string>
+      <string id="NoDevices">Pas d'appareils</string>
+      <string id="NoDevices_Help">Gyre ne parle pas à d'autres PC.</string>
+      <string id="NoPhone">Pas de téléphone</string>
+      <string id="NoPhone_Help">Pas de code pour un téléphone, et pas de lien vers un fichier de ce PC.</string>
+      <string id="NoAi">Pas d'IA</string>
+      <string id="NoAi_Help">L'agrandissement, le retrait du fond, le mouvement fluide et la transcription disparaissent. Ils travaillent sur ce PC, sans internet.</string>
+      <string id="NoModules">Pas de nouveaux modules</string>
+      <string id="NoModules_Help">Ce qui est sur le PC marche, et rien de nouveau ne peut être ajouté.</string>
+      <string id="ModulesFolder">Modules depuis un dossier</string>
+      <string id="ModulesFolder_Help">Un dossier, aussi sur un serveur, qu'un autre PC a rempli avec : gyre modules save \\serveur\gyre. Chaque fichier est comparé à son empreinte avant de servir.</string>
+      <string id="Settings">Réglages qui ne peuvent pas être changés</string>
+      <string id="Settings_Help">Un réglage par ligne : son nom à gauche, sa valeur à droite, par exemple jpg.quality et 90. Les noms se trouvent dans le fichier settings.toml après avoir changé un réglage une fois.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="ModulesFolder">
+        <textBox refId="Folder"><label>Dossier</label></textBox>
+      </presentation>
+      <presentation id="Settings">
+        <listBox refId="List">Réglages qui ne peuvent pas être changés</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

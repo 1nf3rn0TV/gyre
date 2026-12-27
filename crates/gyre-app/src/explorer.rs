@@ -5,7 +5,7 @@ use crate::{setup, shell};
 use crate::words::tr;
 use anyhow::Result;
 use gyre_tools::menu::{self, Page, Slice};
-use gyre_tools::{kind, prefs};
+use gyre_tools::{kind, policy, prefs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -92,7 +92,7 @@ fn plan(exe: &str, full: bool) -> (Writes, Vec<String>) {
     one(&mut w, "folder", FOLDERS, std::env::temp_dir());
 
     head(&mut w, DESKTOP, "Gyre", Some("desktop"));
-    for (i, (name, go)) in GO.iter().enumerate() {
+    for (i, (name, go)) in GO.iter().filter(|g| !policy::stops(g.1)).enumerate() {
         let at = format!(r"{TREES}\desktop\shell\{i:02}");
         w.push((at.clone(), "MUIVerb", tr(name).into()));
         w.push((format!(r"{at}\command"), "", command(exe, "--go", go)));
@@ -108,7 +108,7 @@ fn mark(exe: &str, full: bool) -> String {
     let c = menu::changes();
     let mut hidden: Vec<&String> = c.hidden.iter().collect();
     hidden.sort();
-    let all = format!("{exe} {full} {} {} {hidden:?} {:?} {:?} {}", env!("CARGO_PKG_VERSION"), tr("Open in Gyre"), c.order, c.own, gyre_tools::archive::winrar().is_some());
+    let all = format!("{exe} {full} {:?} {} {} {hidden:?} {:?} {:?} {}", policy::OFF.map(|o| policy::off(o.0)), env!("CARGO_PKG_VERSION"), tr("Open in Gyre"), c.order, c.own, gyre_tools::archive::winrar().is_some());
     let mut h = std::hash::DefaultHasher::new();
     all.hash(&mut h);
     format!("{:016x}", h.finish())

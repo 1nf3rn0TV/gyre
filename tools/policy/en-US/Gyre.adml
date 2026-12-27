@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Gyre</displayName>
+  <description>Gyre</description>
+  <resources>
+    <stringTable>
+      <string id="Gyre">Gyre</string>
+      <string id="Gyre2">Gyre 0.2.0 or newer</string>
+      <string id="NoInternet">No internet at all</string>
+      <string id="NoInternet_Help">Gyre never goes online: no updates, messages, workshop, downloads, links or modules from the web. Devices are found on the same network only.</string>
+      <string id="NoUpdates">No updates</string>
+      <string id="NoUpdates_Help">Gyre does not look for new versions. Use this when you roll out versions yourself.</string>
+      <string id="NoNews">No messages from the maker</string>
+      <string id="NoNews_Help">The card with news about Gyre never shows.</string>
+      <string id="NoWorkshop">No workshop</string>
+      <string id="NoWorkshop_Help">Skins and slices from other people can not be fetched.</string>
+      <string id="NoDownloads">No films from links</string>
+      <string id="NoDownloads_Help">The page Downloads and everything that saves or plays a film from a link is gone.</string>
+      <string id="NoDevices">No devices</string>
+      <string id="NoDevices_Help">Gyre does not talk to other PCs.</string>
+      <string id="NoPhone">No phone</string>
+      <string id="NoPhone_Help">No code for a phone, and no link to a file on this PC.</string>
+      <string id="NoAi">No AI</string>
+      <string id="NoAi_Help">Upscaling, removing a background, smooth motion and speech to text are gone. They work on this PC, without the internet.</string>
+      <string id="NoModules">No new modules</string>
+      <string id="NoModules_Help">What is on the PC works, and nothing new can be added.</string>
+      <string id="ModulesFolder">Modules from a folder</string>
+      <string id="ModulesFolder_Help">A folder, on a server too, that another PC filled with: gyre modules save \\server\gyre. Every file is compared with its fingerprint before it is used.</string>
+      <string id="Settings">Settings that can not be changed</string>
+      <string id="Settings_Help">One setting in each line: its name on the left, its value on the right, such as jpg.quality and 90. The names stand in the file settings.toml after a setting was changed once.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="ModulesFolder">
+        <textBox refId="Folder"><label>Folder</label></textBox>
+      </presentation>
+      <presentation id="Settings">
+        <listBox refId="List">Settings that can not be changed</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

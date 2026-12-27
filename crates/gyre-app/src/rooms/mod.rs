@@ -12,6 +12,7 @@ use crate::app::{send, Event};
 use crate::{keys, options, shell};
 use crate::text::FALLBACK;
 use crate::ui::*;
+use crate::words::tr;
 use gyre_tools::prefs::{self, How, Opt};
 
 thread_local! {
@@ -61,6 +62,19 @@ impl Sheet<'_, '_> {
     /// One setting out of the table. What is changed is kept at once. Gives the height.
     pub fn opt(&mut self, id: u32, (x, y, w): (f32, f32, f32), o: &'static Opt) -> f32 {
         let now = prefs::get(o.key);
+        if gyre_tools::policy::locked(o.key) {
+            let shown = match &o.how {
+                How::Switch => if now == "yes" { "On" } else { "Off" }.to_string(),
+                How::Pick(of) => of.iter().find(|v| v.0 == now).map_or(now.clone(), |v| tr(v.1).into_owned()),
+                How::Slide { unit, .. } => format!("{now} {unit}"),
+                How::Key(_) => keys::show(keys::read(&now)),
+                _ => now.clone(),
+            };
+            // a switch stands at the far right, its word does too
+            let at = if let How::Switch = o.how { x + w - self.p.wide(&shown, 14.0, 600.0) - 18.0 } else if w > 620.0 { x + w - (w * 0.46).min(380.0) } else { x + w * 0.6 };
+            self.p.say(&shown, FALLBACK, 14.0, 600.0, at + 16.0, y + 2.0, x + w - at - 16.0, false, self.ink, 0.78);
+            return self.words((x, y, at - x - 36.0), o.name, "Set by your company") + 24.0;
+        }
         let keep = |v: &str, done: bool| {
             prefs::set(o.key, v);
             if done {

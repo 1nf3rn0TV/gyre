@@ -1,0 +1,8 @@
+{
+  "name": "Ringtone",
+  "says": "The first 30 seconds with a soft end",
+  "steps": "trim 0 30 | fade out 2 | to mp3",
+  "kinds": "audio",
+  "by": "1nf3rn0TV",
+  "added": "2026-12-27"
+}

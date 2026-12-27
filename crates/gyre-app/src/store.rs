@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
+use crate::watch::Then;
 use gyre_tools::{menu, prefs};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -84,7 +85,7 @@ impl Settings {
         });
         crate::watch::set(t.get("watch").and_then(Value::as_array).into_iter().flatten().filter_map(|o| {
             let get = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-            Some(crate::watch::Rule { folder: PathBuf::from(get("folder")), name: get("name"), recipe: get("recipe"), kinds: get("kinds"), on: o.get("on").and_then(Value::as_bool).unwrap_or(true) }).filter(|r| r.folder.is_absolute() && menu::check(&r.recipe).is_ok())
+            Some(crate::watch::Rule { folder: PathBuf::from(get("folder")), name: get("name"), recipe: get("recipe"), kinds: get("kinds"), on: o.get("on").and_then(Value::as_bool).unwrap_or(true), then: Then::read(&get("then")), deep: o.get("deep").and_then(Value::as_bool).unwrap_or(false), only: get("only"), out: PathBuf::from(get("out")), called: get("called") }).filter(|r| r.folder.is_absolute() && crate::watch::steps(&r.recipe).is_ok())
         }).collect());
         Settings {
             skin: t.get("skin").and_then(Value::as_str).unwrap_or("spiral-glass").to_string(),
@@ -117,8 +118,9 @@ impl Settings {
         }).collect()));
         t.insert("wheel".into(), Value::Table(w));
         t.insert("watch".into(), Value::Array(crate::watch::rules().into_iter().map(|r| {
-            let mut o: Table = [("folder", r.folder.display().to_string()), ("name", r.name), ("recipe", r.recipe), ("kinds", r.kinds)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect();
+            let mut o: Table = [("folder", r.folder.display().to_string()), ("name", r.name), ("recipe", r.recipe), ("kinds", r.kinds), ("then", r.then.id().into()), ("only", r.only), ("out", r.out.display().to_string()), ("called", r.called)].into_iter().filter(|(k, v)| !v.is_empty() || matches!(*k, "folder" | "name" | "recipe" | "kinds")).map(|(k, v)| (k.to_string(), Value::String(v))).collect();
             o.insert("on".into(), Value::Boolean(r.on));
+            o.insert("deep".into(), Value::Boolean(r.deep));
             Value::Table(o)
         }).collect()));
         t.to_string()

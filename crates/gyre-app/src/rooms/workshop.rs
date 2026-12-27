@@ -9,6 +9,7 @@ use crate::ui::*;
 use crate::{shell, store};
 use anyhow::{bail, Context, Result};
 use gyre_skin::Skin;
+use gyre_tools::menu::Shared;
 use gyre_tools::net;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 
 const SITE: &str = "https://1nf3rn0tv.github.io/gyre/workshop";
 const FORM: &str = "https://github.com/1nf3rn0TV/gyre/issues/new?template=skin.yml";
+const SLICE: &str = "https://github.com/1nf3rn0TV/gyre/issues/new?template=slice.yml";
 /// GitHub refuses addresses that are longer than about this.
 const LONGEST: usize = 7000;
 const GAP: f32 = 24.0;
@@ -149,8 +151,26 @@ fn picture(o: &Offer) -> Option<image::RgbaImage> {
     Some(r.decode().ok()?.to_rgba8())
 }
 
+/// Slices somebody shared, or the ones from last time when there is no connection. Each one is checked again here.
+pub fn slices() -> Vec<Shared> {
+    let kept = store::workshop_dir().join("slices.json");
+    let bytes = match file("slices.json", 1 << 20) {
+        Ok(b) => {
+            if local("").is_none() { let _ = store::write(&kept, &String::from_utf8_lossy(&b)); }
+            b
+        }
+        Err(_) => std::fs::read(&kept).unwrap_or_default(),
+    };
+    serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| Some(v["slices"].as_array()?.iter().filter_map(Shared::read).collect())).unwrap_or_default()
+}
+
+/// The form for a slice of your own, filled in.
+pub fn share_slice(name: &str, recipe: &str, kinds: &str) {
+    shell::open(&format!("{SLICE}&title={}&name={}&steps={}&kinds={}", escaped(&format!("Slice: {name}")), escaped(name), escaped(recipe), escaped(kinds)));
+}
+
 /// For an address: everything but letters and digits as %XX.
-fn escaped(t: &str) -> String {
+pub fn escaped(t: &str) -> String {
     t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

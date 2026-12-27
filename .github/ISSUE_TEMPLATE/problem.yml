@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Version of Gyre
-      description: It is at the bottom of the settings.
+      description: "Settings, About. The button Report a problem fills this in for you."
       placeholder: "0.2.0"
     validations:
       required: true
@@ -26,5 +26,5 @@ body:
     id: log
     attributes:
       label: problems.txt
-      description: "Press Win + R, type `%APPDATA%\\Gyre` and open `problems.txt`. It names files you used, so read it before you paste it."
+      description: "Settings, About, Open the log. It can name files you used, so read it before you paste it."
       render: text

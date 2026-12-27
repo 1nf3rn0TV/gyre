@@ -1,0 +1,40 @@
+name: Share a slice
+description: Put a slice of your own into the list that everyone sees in Gyre.
+title: "Slice: "
+labels: [slice]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In Gyre, open **Wheel**, **Your own**, press one of your slices and then **Share**. This form opens with everything filled in but the line about what it does.
+        After you send it, a robot checks the steps. Then a person looks at it.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: What stands on the wheel. At most 24 letters.
+    validations:
+      required: true
+  - type: input
+    id: says
+    attributes:
+      label: What it does
+      description: One line, at most 80 letters.
+      placeholder: At most 1920 pixels, no camera info, WebP
+    validations:
+      required: true
+  - type: input
+    id: steps
+    attributes:
+      label: The steps
+      placeholder: resize 1920 max | strip | to webp 82
+    validations:
+      required: true
+  - type: input
+    id: kinds
+    attributes:
+      label: For which files
+      description: Such as image, video or audio, with a space between them.
+      placeholder: image
+    validations:
+      required: true

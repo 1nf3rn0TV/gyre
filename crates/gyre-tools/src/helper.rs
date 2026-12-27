@@ -548,7 +548,7 @@ impl Helper {
     }
     /// Those that make sense on this PC.
     pub fn offered() -> Vec<Helper> {
-        Helper::ALL.into_iter().filter(|h| !h.cuda() || X64 && crate::win::nvidia()).collect()
+        Helper::ALL.into_iter().filter(|h| (!h.cuda() || X64 && crate::win::nvidia()) && !crate::policy::refuses(*h)).collect()
     }
     /// Ticked at first, because many tools want it.
     pub fn usual(self) -> bool {
@@ -659,6 +659,7 @@ pub fn is_ready(h: Helper) -> bool {
 
 /// The program, or the model when there is only that.
 pub fn need(h: Helper) -> Result<PathBuf> {
+    if crate::policy::refuses(h) { bail!(crate::policy::WORDS) }
     if !is_ready(h) {
         return Err(anyhow!(Missing(h)));
     }
@@ -708,6 +709,7 @@ fn files(parts: &'static [Part]) -> Vec<&'static str> {
 
 /// Fetch what is missing: the program, and the model in use.
 pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
+    if crate::policy::refuses(h) || crate::policy::off("modules") { bail!(crate::policy::WORDS) }
     let i = h.info();
     let program = !ready(h);
     let model = h.model().filter(|m| !has_model(h, m));
@@ -716,6 +718,7 @@ pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
         fetch(t, Cx { say: &|f| (cx.say)(f * (1.0 - own)), cancel: cx.cancel })?;
         return fetch(h, Cx { say: &|f| (cx.say)(1.0 - own + f * own), cancel: cx.cancel });
     }
+    if let Some(from) = shelf(h) { return bring(h, &from, cx); }
     if let [Part::Engine(id)] = i.parts {
         return if program { crate::rare::engine(id, cx) } else { Ok(()) };
     }
@@ -735,7 +738,72 @@ pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
     if is_ready(h) { Ok(()) } else { bail!("{} did not arrive whole", i.name) }
 }
 
+/// The folder of this module on the shelf the person or the company chose, for PCs without the internet.
+fn shelf(h: Helper) -> Option<PathBuf> {
+    let d = prefs::get("mod.folder");
+    Some(PathBuf::from(d.trim()).join(h.id())).filter(|p| !d.trim().is_empty() && p.join(LIST).is_file())
+}
+/// Every file with its size and its sum, so nothing half copied is ever started.
+const LIST: &str = "files.json";
+
+fn below(d: &std::path::Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    for e in std::fs::read_dir(d)? {
+        let e = e?;
+        if e.file_type()?.is_dir() { below(&e.path(), out)?; } else { out.push(e.path()); }
+    }
+    Ok(())
+}
+
+/// Put what this PC has of a module on a shelf, from which PCs without the internet can take it.
+pub fn save(h: Helper, to: &std::path::Path, cx: Cx) -> Result<()> {
+    let from = folder(h);
+    let (mut files, to) = (vec![], to.join(h.id()));
+    if from.is_dir() { below(&from, &mut files)?; }
+    if files.is_empty() { bail!("{} was not installed by Gyre, so there is nothing to copy", h.info().name) }
+    if to.exists() {
+        if !to.join(LIST).is_file() { bail!("{} is there already, and it is something else", to.display()) }
+        std::fs::remove_dir_all(&to)?;
+    }
+    let mut list = serde_json::Map::new();
+    for (i, f) in files.iter().enumerate() {
+        cx.go_on()?;
+        let name = f.strip_prefix(&from)?;
+        let dst = to.join("files").join(name);
+        std::fs::create_dir_all(dst.parent().context("no folder")?)?;
+        std::fs::copy(f, &dst)?;
+        list.insert(name.to_string_lossy().replace('\\', "/"), net::hash_file(f)?.into());
+        (cx.say)((i + 1) as f32 / files.len() as f32);
+    }
+    // the list comes last, so a shelf without one is not whole
+    std::fs::write(to.join(LIST), serde_json::to_string_pretty(&serde_json::json!({ "module": h.id(), "gyre": env!("CARGO_PKG_VERSION"), "files": list }))?)?;
+    Ok(())
+}
+
+fn bring(h: Helper, from: &std::path::Path, cx: Cx) -> Result<()> {
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(from.join(LIST))?)?;
+    let files = v["files"].as_object().context("The list of this module cannot be read")?;
+    let work = dir().join(format!("{}.new", h.info().folder));
+    if work.exists() { std::fs::remove_dir_all(&work)?; }
+    for (i, (name, sum)) in files.iter().enumerate() {
+        cx.go_on()?;
+        if wanted(name, &[("**", "")]).is_none() { bail!("The list of this module names a file outside its folder") }
+        let dst = work.join(name);
+        std::fs::create_dir_all(dst.parent().context("no folder")?)?;
+        std::fs::copy(from.join("files").join(name), &dst).with_context(|| format!("{name} could not be copied"))?;
+        if !net::hash_file(&dst)?.eq_ignore_ascii_case(sum.as_str().unwrap_or_default()) {
+            let _ = std::fs::remove_dir_all(&work);
+            bail!("{name} is not as it should be. Nothing was installed");
+        }
+        (cx.say)((i + 1) as f32 / files.len() as f32);
+    }
+    // files of an earlier version go, those the person has beside them stay
+    merge(&work, &folder(h))?;
+    tools::look_again();
+    if is_ready(h) { Ok(()) } else { bail!("What {} needs is not all in that folder. Save it there again", h.info().name) }
+}
+
 pub fn fetch_model(h: Helper, m: &Model, cx: Cx) -> Result<()> {
+    if crate::policy::refuses(h) || crate::policy::off("modules") { bail!(crate::policy::WORDS) }
     parts(m.parts, &folder(h), cx)
 }
 

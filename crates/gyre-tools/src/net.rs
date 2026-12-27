@@ -91,6 +91,7 @@ fn call(verb: &str, url: &str, head: &str, body: Option<&[u8]>) -> Result<Answer
 type Writer<'a> = &'a mut dyn FnMut(&dyn Fn(&[u8]) -> Result<()>) -> Result<()>;
 
 fn talk(verb: &str, url: &str, head: &str, body: Option<&[u8]>, slow: Option<Writer>) -> Result<Answer> {
+    crate::policy::allow("internet")?;
     // a test may talk to a server on this PC
     let near = url.strip_prefix("http://127.0.0.1:").filter(|_| cfg!(debug_assertions));
     let rest = near.or_else(|| url.strip_prefix("https://")).ok_or_else(|| anyhow!("Gyre only talks to https addresses"))?;

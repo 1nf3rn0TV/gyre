@@ -4,7 +4,7 @@ use crate::doc::{self, Block, Doc, Run};
 use crate::kind::ext_of;
 use crate::recipe::Step;
 use crate::xml::{esc, El};
-use crate::{print, Cx, To};
+use crate::{prefs, print, Cx, To};
 use anyhow::{anyhow, bail, Result};
 use calamine::{Data, Reader};
 use serde_json::{Map, Value};
@@ -27,6 +27,9 @@ impl Cell {
         let s = t.trim();
         if s.is_empty() {
             return Cell::Empty;
+        }
+        if !prefs::on("table.numbers") {
+            return Cell::Text(t.into());
         }
         match s {
             "true" | "TRUE" => return Cell::Bool(true),
@@ -360,6 +363,23 @@ fn ods(s: &[Sheet]) -> Result<Vec<u8>> {
     crate::office::pack(&[("mimetype".into(), kind.into()), ("content.xml".into(), content.into_bytes()), ("META-INF/manifest.xml".into(), man.into_bytes())])
 }
 
+/// Which way the paper lies. `wide` is what suits the table.
+pub fn sideways(wide: bool) -> bool {
+    match prefs::get("table.page").as_str() { "up" => false, "side" => true, _ => wide }
+}
+
+/// Tables that are wider than `most` columns, cut into several. The first column names the rows, so it comes along.
+fn apart(s: &[Sheet], most: usize) -> Vec<Sheet> {
+    s.iter().flat_map(|t| {
+        let wide = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+        if wide <= most { return vec![t.clone()]; }
+        let rest: Vec<usize> = (1..wide).collect();
+        let parts = rest.chunks(most - 1);
+        let n = parts.len();
+        parts.enumerate().map(|(i, c)| Sheet { name: format!("{} ({}/{n})", t.name, i + 1), rows: t.rows.iter().map(|r| std::iter::once(0).chain(c.iter().copied()).map(|x| r.get(x).cloned().unwrap_or(Cell::Empty)).collect()).collect() }).collect()
+    }).collect()
+}
+
 pub fn page(s: &[Sheet], title: &str) -> Doc {
     let mut d = Doc { title: title.into(), ..Default::default() };
     for t in s {
@@ -389,9 +409,13 @@ pub fn write(s: &[Sheet], target: &str, how: &Step, to: &To) -> Result<Vec<PathB
             }
         }
         "pdf" => {
+            let side = sideways(s.iter().flat_map(|s| &s.rows).map(Vec::len).max().unwrap_or(1) > 6);
+            // letters keep their size when the columns go on to a next page
+            let parts = if prefs::on("table.fit") { vec![] } else { apart(s, if side { 9 } else { 6 }) };
+            let s = if parts.is_empty() { s } else { &parts[..] };
             let d = page(s, &to.stem);
             let wide = s.iter().flat_map(|s| &s.rows).map(Vec::len).max().unwrap_or(1);
-            let h = doc::to_html(&d, &to.stem).replace("</head>", &format!("<style>@page{{size:A4{};margin:12mm}}body{{max-width:none;padding:0;font-size:{}px}}table{{width:100%}}tr{{break-inside:avoid}}</style></head>", if wide > 6 { " landscape" } else { "" }, (15 - wide.min(18) / 3).max(8)));
+            let h = doc::to_html(&d, &to.stem).replace("</head>", &format!("<style>@page{{size:A4{};margin:12mm}}body{{max-width:none;padding:0;font-size:{}px}}table{{width:100%}}tr{{break-inside:avoid}}table~h2{{break-before:{}}}</style></head>", if side { " landscape" } else { "" }, if prefs::on("table.fit") { (15 - wide.min(18) / 3).max(8) } else { 13 }, if parts.is_empty() { "auto" } else { "page" }));
             print::html(&h, &p)?;
         }
         "html" => std::fs::write(&p, doc::to_html(&page(s, &to.stem), &to.stem))?,
@@ -512,6 +536,14 @@ pub fn xml_rows(t: &El) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_tables_go_on() {
+        let t = Sheet { name: "T".into(), rows: (0..3).map(|y| (0..14).map(|x| Cell::Num((y * 100 + x) as f64)).collect()).collect() };
+        let p = apart(&[t.clone()], 6);
+        assert_eq!(p.iter().map(|p| (p.name.as_str(), p.rows[1].iter().map(Cell::text).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>(), [("T (1/3)", "100 101 102 103 104 105".into()), ("T (2/3)", "100 106 107 108 109 110".into()), ("T (3/3)", "100 111 112 113".to_string())]);
+        assert_eq!(apart(&[t], 14).len(), 1);
+    }
 
     #[test]
     fn numbers_are_told_from_ids() {

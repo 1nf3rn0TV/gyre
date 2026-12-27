@@ -361,6 +361,9 @@ pub fn follow_exe() {
     if lost(reg_get(RUN, "Gyre")) {
         let _ = set_at_start(true);
     }
+    if lost(crate::cli::everywhere_exe()) {
+        let _ = crate::cli::set_everywhere(true);
+    }
 }
 
 // ---------- tray ----------
@@ -450,9 +453,9 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
         let _ = SetMenuDefaultItem(m, 1, 0);
         let _ = add(7, "Shelf", false);
         let _ = add(9, "New sticky note", false);
-        let _ = add(12, "Download what I copied", false);
-        let _ = add(13, "Send what I copied", false);
-        let _ = add(14, "Connect a phone", false);
+        for (id, name, what) in [(12, "Download what I copied", "load"), (13, "Send what I copied", "send"), (14, "Connect a phone", "phone")] {
+            if !gyre_tools::policy::stops(what) { let _ = add(id, name, false); }
+        }
         let _ = add(11, "Float what I copied", false);
         let _ = add(10, "Read a QR code on the screen", false);
         let _ = line();

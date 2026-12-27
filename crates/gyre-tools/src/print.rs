@@ -190,6 +190,24 @@ mod com {
     fn _is(_: &impl Interface) {}
 }
 
+/// The settings for tables on paper, for every sheet of a workbook. What the workbook says itself counts for "By their width".
+fn paper(book: &com::Thing) {
+    use windows::Win32::System::Variant::VARIANT;
+    let (way, fit) = (crate::prefs::get("table.page"), crate::prefs::on("table.fit"));
+    let Ok(sheets) = book.thing("Worksheets", &[]) else { return };
+    let many = sheets.call("Count", &[]).ok().and_then(|c| i32::try_from(&c).ok()).unwrap_or(0);
+    for i in 1..=many.min(200) {
+        let Ok(p) = sheets.thing("Item", &[VARIANT::from(i)]).and_then(|s| s.thing("PageSetup", &[])) else { continue };
+        if way != "auto" { let _ = p.set("Orientation", if way == "side" { 2 } else { 1 }); }
+        if fit {
+            // as many pages down as it takes, and one across
+            let _ = p.set("Zoom", false);
+            let _ = p.set("FitToPagesWide", 1);
+            let _ = p.set("FitToPagesTall", false);
+        }
+    }
+}
+
 fn automate(a: App, n: i32, src: &Path, dst: &Path) -> Result<()> {
     use windows::Win32::System::Com::*;
     use windows::Win32::System::Variant::VARIANT;
@@ -210,6 +228,7 @@ fn automate(a: App, n: i32, src: &Path, dst: &Path) -> Result<()> {
             App::Excel => {
                 app.set("DisplayAlerts", false)?;
                 let d = app.thing("Workbooks", &[])?.thing("Open", &[com::text(src), v(0), true.into(), v(5), "?".into()])?;
+                if n == -1 { paper(&d); }
                 let r = if n == -1 { d.call("ExportAsFixedFormat", &[v(0), com::text(dst)]) } else { d.call("SaveAs", &[com::text(dst), v(n)]) };
                 let _ = d.call("Close", &[false.into()]);
                 r?;

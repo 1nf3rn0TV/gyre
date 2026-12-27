@@ -17,6 +17,7 @@ use anyhow::Result;
 use gyre_skin::{Kind, Skin, SkinError, Value};
 use gyre_tools::helper::Helper;
 use gyre_tools::menu::Slice;
+use gyre_tools::policy;
 use gyre_wheel::{Phase, Spring, Wheel};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,6 +36,10 @@ const THUMB: f32 = 84.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
 const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
 pub const TABS: [&str; 7] = ["Skins", "Wheel", "Workshop", "Downloads", "Devices", "Modules", "Settings"];
+/// The pages there are, without those the company does not want.
+fn tabs() -> Vec<usize> {
+    (0..TABS.len()).filter(|t| !match *t { WORKSHOP => policy::off("workshop"), DOWNLOADS => policy::off("downloads"), DEVICES => policy::off("devices"), _ => false }).collect()
+}
 const SKINS: usize = 0;
 const WHEEL: usize = 1;
 const WORKSHOP: usize = 2;
@@ -310,6 +315,8 @@ impl Studio {
     /// Show a page other than the one for skins.
     pub fn go(&mut self, to: Room) {
         self.welcome = None;
+        let what = match &to { Room::Workshop => "workshop", Room::Downloads(_) => "downloads", Room::Devices => "devices", _ => "" };
+        if policy::off(what) { return self.tell(policy::WORDS.into(), None); }
         match to {
             Room::Workshop => self.tab = WORKSHOP,
             Room::Downloads(url) => {
@@ -801,7 +808,7 @@ impl Studio {
         let kinds_w: f32 = 6.0 + kinds.iter().map(|k| wide(text, &tr(k), s) + 28.0).sum::<f32>();
         let views_w = 62.0 + wide(text, &tr("Page"), s) + wide(text, &tr("Desktop"), s);
         // beside the tabs, or under them where the window is narrow
-        let tabs_w: f32 = 6.0 + TABS.iter().map(|k| wide(text, &tr(k), s) + 28.0).sum::<f32>();
+        let tabs_w: f32 = 6.0 + tabs().iter().map(|k| wide(text, &tr(TABS[*k]), s) + 28.0).sum::<f32>();
         let beside = X + tabs_w + 18.0;
         let fits = beside + kinds_w + 18.0 < w - 32.0 - if shelf { views_w } else { 0.0 };
         let (kinds_x, kinds_y) = if fits { ((SIDE + 10.0).max(beside), 32.0) } else { (SIDE + 10.0, 80.0) };
@@ -865,8 +872,10 @@ impl Studio {
         }
         if step.is_none() {
             self.ui.quiet = true;
-            if let (_, Some(i)) = self.ui.segments(&p, 80, X, 32.0, 36.0, &TABS, self.tab, ink, paper, None) {
-                self.todo.push(Todo::Tab(i));
+            let tabs = tabs();
+            let names: Vec<&str> = tabs.iter().map(|t| TABS[*t]).collect();
+            if let (_, Some(i)) = self.ui.segments(&p, 80, X, 32.0, 36.0, &names, tabs.iter().position(|t| *t == self.tab).unwrap_or(0), ink, paper, None) {
+                self.todo.push(Todo::Tab(tabs[i]));
             }
         }
         // a page comes in softly from the side it stands on

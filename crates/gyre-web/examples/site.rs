@@ -27,7 +27,7 @@ fn main() {
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).unwrap();
     let mut list: Vec<Value> = vec![];
-    for d in std::fs::read_dir(from).into_iter().flatten().flatten().map(|d| d.path()).filter(|d| d.is_dir()) {
+    for d in std::fs::read_dir(from).into_iter().flatten().flatten().map(|d| d.path()).filter(|d| d.is_dir() && !d.ends_with("slices")) {
         let id = d.file_name().unwrap().to_string_lossy().into_owned();
         let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_else(|e| panic!("workshop/{id}/{f}: {e}")).replace("\r\n", "\n");
         let skin = Skin::parse(&id, &read("skin.toml"), &read("wheel.glsl")).unwrap_or_else(|e| panic!("workshop/{id}: {e}"));
@@ -44,6 +44,11 @@ fn main() {
         std::fs::copy(d.join("preview.jpg"), dir.join("preview.jpg")).unwrap_or_else(|e| panic!("workshop/{id}/preview.jpg: {e}"));
         list.push(json!({"id": id, "name": skin.name, "author": skin.author, "by": about["by"], "about": skin.about, "license": skin.license, "added": about["added"], "hash": hash}));
     }
+    // slices of the wheel that people shared; the tests of gyre-tools look at what they do
+    let mut slices: Vec<Value> = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workshop/slices")).into_iter().flatten().flatten()
+        .map(|f| serde_json::from_slice(&std::fs::read(f.path()).unwrap()).unwrap_or_else(|e| panic!("{:?}: {e}", f.path()))).collect();
+    slices.sort_by_key(|s| s["name"].as_str().unwrap_or_default().to_lowercase());
+    std::fs::write(out.join("slices.json"), json!({"gyre": 1, "slices": slices}).to_string()).unwrap();
     // the newest first
     list.sort_by_key(|s| (std::cmp::Reverse(s["added"].as_str().unwrap_or_default().to_string()), s["name"].as_str().unwrap_or_default().to_lowercase()));
     println!("{} skins, {} in the workshop", skins.len(), list.len());

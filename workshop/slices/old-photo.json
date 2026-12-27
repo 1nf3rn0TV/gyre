@@ -1,0 +1,8 @@
+{
+  "name": "Old photo",
+  "says": "Less noise, twice the size, better colours",
+  "steps": "denoise | upscale 2x | auto",
+  "kinds": "image",
+  "by": "1nf3rn0TV",
+  "added": "2026-12-27"
+}

@@ -38,16 +38,18 @@ pub struct Plan {
     pub desktop: bool,
     pub at_start: bool,
     pub in_menu: bool,
+    /// `gyre` can be typed in every console.
+    pub typed: bool,
     pub modules: Vec<Helper>,
 }
 
 impl Plan {
     pub fn new() -> Plan {
         let there = installed().is_some();
-        Plan { to: usual(), desktop: there && shortcut(true).is_some_and(|p| p.exists()), at_start: !there || shell::starts_something(), in_menu: !there || shell::menu_of_something(), modules: vec![] }
+        Plan { to: usual(), desktop: there && shortcut(true).is_some_and(|p| p.exists()), at_start: !there || shell::starts_something(), in_menu: !there || shell::menu_of_something(), typed: crate::cli::everywhere(), modules: vec![] }
     }
 
-    /// `/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /NOSTART /NOMENU`
+    /// `/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /PATH /NOSTART /NOMENU`
     pub fn read(args: &[String]) -> Result<Plan> {
         let mut p = Plan::new();
         for a in args {
@@ -57,6 +59,7 @@ impl Plan {
                 "d" | "dir" => p.to = Some(PathBuf::from(v)).filter(|d| d.is_absolute()).context("/DIR wants a whole path, such as C:\\Tools\\Gyre")?,
                 "modules" => p.modules = modules(v)?,
                 "desktop" => p.desktop = true,
+                "path" => p.typed = true,
                 "nostart" => p.at_start = false,
                 "nomenu" => p.in_menu = false,
                 o => bail!("The setup does not know {o}"),
@@ -123,6 +126,7 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
     crate::explorer::set_of(&text, p.in_menu)?;
     shell::set_links_of(&text)?;
     shell::set_at_start_of(&text, p.at_start)?;
+    crate::cli::set_everywhere_of(&text, p.typed)?;
     Ok(exe)
 }
 
@@ -235,8 +239,8 @@ mod tests {
     #[test]
     fn a_quiet_setup_reads_its_wishes() {
         let a = |t: &str| t.split(' ').map(String::from).collect::<Vec<_>>();
-        let p = Plan::read(&a(r"/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /NOSTART /NOMENU")).unwrap();
-        assert_eq!(p, Plan { to: r"C:\Tools\Gyre".into(), desktop: true, at_start: false, in_menu: false, modules: vec![Helper::Ffmpeg, Helper::Upscale] });
+        let p = Plan::read(&a(r"/S /DIR=C:\Tools\Gyre /MODULES=ffmpeg,upscale /DESKTOP /PATH /NOSTART /NOMENU")).unwrap();
+        assert_eq!(p, Plan { to: r"C:\Tools\Gyre".into(), desktop: true, at_start: false, in_menu: false, typed: true, modules: vec![Helper::Ffmpeg, Helper::Upscale] });
         for bad in ["/S /DIR=here", "/S /MODULES=ffmpeg,virus", "/S /FORMAT"] {
             assert!(Plan::read(&a(bad)).is_err(), "{bad}");
         }

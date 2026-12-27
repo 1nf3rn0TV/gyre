@@ -26,6 +26,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre watch <folder> --do "<steps>"     work on every file that arrives there
   gyre modules                           what is on this PC
   gyre modules add <name>                fetch one, such as ffmpeg or upscale
+  gyre modules save <folder> [names]     put modules in a folder for PCs without the internet
   gyre modules remove <name>
   gyre wheel <files>                     open the wheel for these files
   gyre download <link> [1080] [mp4]      save a film, or its sound with mp3
@@ -39,11 +40,17 @@ Files can be written as *.png, and a folder stands for the files in it.
 
   --out <folder>       where results go. Without it they land next to the file
   --replace            results take the place of the files, which go to the bin
+  --name <pattern>     how results are called, such as "{name} web" or "photo {n}"
   --password <word>    for PDFs and archives that are locked
   --deep               folders with everything inside them
   --set <name>=<value> a setting for this time, such as jpg.quality=95
   --json               one line of JSON for every file
   --quiet              only say what went wrong
+
+With watch you can also use
+
+  --only <names>       just these files, such as "heic, scan_*"
+  --move               each file goes to a folder named Originals when it is done
 
 Examples
 
@@ -88,6 +95,10 @@ struct Wish {
     replace: bool,
     password: String,
     deep: bool,
+    /// Originals go to a folder of their own.
+    mv: bool,
+    only: String,
+    name: String,
     json: bool,
     quiet: bool,
     set: Vec<(String, String)>,
@@ -116,6 +127,9 @@ fn read(args: &[String]) -> Result<Wish> {
                 w.set.push((k.into(), v.into()));
             }
             "replace" => w.replace = true,
+            "move" => w.mv = true,
+            "only" => w.only = value()?,
+            "name" => w.name = value()?,
             "deep" => w.deep = true,
             "json" => w.json = true,
             "quiet" => w.quiet = true,
@@ -126,7 +140,7 @@ fn read(args: &[String]) -> Result<Wish> {
 }
 
 /// `a*b?.png` against a name, letters large or small.
-fn like(name: &str, pattern: &str) -> bool {
+pub fn like(name: &str, pattern: &str) -> bool {
     let (n, p): (Vec<char>, Vec<char>) = (name.to_lowercase().chars().collect(), pattern.to_lowercase().chars().collect());
     let (mut i, mut j, mut star) = (0, 0, None);
     while i < n.len() {
@@ -237,7 +251,8 @@ fn tell(w: &Wish, from: &str, end: &Result<Finished, Why>) -> bool {
 
 /// Work through the files. True when everything went well.
 fn go(w: &Wish, steps: &str, all: Vec<PathBuf>) -> Result<bool> {
-    let r = menu::check(steps)?;
+    let mut r = menu::check(steps)?;
+    if !w.name.trim().is_empty() && !menu::is_app(steps.trim_start()) { r.0.push(Step { verb: "called".into(), args: vec![w.name.trim().into()] }); }
     if let Some(a) = r.asks().first() { bail!("Write the answer in place of {a}") }
     if w.out.is_some() && w.replace { bail!("--out and --replace do not go together") }
     if let Some(d) = &w.out { std::fs::create_dir_all(d).with_context(|| format!("Gyre cannot make {}", d.display()))?; }
@@ -309,6 +324,18 @@ fn modules(args: &[String]) -> Result<bool> {
             }
             Ok(good)
         }
+        Some("save") => {
+            let to = std::path::absolute(args.get(1).context("Say where: gyre modules save D:\\modules ffmpeg")?)?;
+            // the ones that were named, or all that Gyre has fetched here
+            let which = if args.len() > 2 { args[2..].iter().map(which).collect::<Result<Vec<_>>>()? } else { Helper::offered().into_iter().filter(|h| helper::is_ready(*h) && helper::fetched(*h)).collect() };
+            if which.is_empty() { bail!("There is nothing to save yet. Say which ones: gyre modules save D:\\modules ffmpeg upscale") }
+            let mut good = true;
+            for h in which {
+                if !helper::is_ready(h) { follow(&jobs::fetch(h, None), h.id(), false).map_err(|e| anyhow::anyhow!("{}: {}", h.id(), e.words()))?; }
+                match helper::save(h, &to, gyre_tools::Cx { say: &|_| {}, cancel: &Default::default() }) { Ok(()) => line(&format!("{} is saved", h.id())), Err(e) => { eprintln!("{}: {}", h.id(), jobs::plain(&e)); good = false; } }
+            }
+            Ok(good)
+        }
         Some("remove") => {
             for h in args[1..].iter().map(which).collect::<Result<Vec<_>>>()? {
                 helper::remove(h)?;
@@ -323,17 +350,23 @@ fn modules(args: &[String]) -> Result<bool> {
 fn keep_watch(w: &Wish) -> Result<()> {
     let folder = std::path::absolute(w.files.first().context("Say which folder")?)?;
     if !folder.is_dir() { bail!("There is no folder {}", folder.display()) }
-    let steps = match (&w.steps, &w.to) { (Some(s), _) => s.clone(), (_, Some(t)) => format!("to {}", quote(t)), _ => bail!("Say what to do: --do \"to jpg\"") };
-    menu::check(&steps)?;
-    let rule = watch::Rule { folder: folder.clone(), name: "watch".into(), recipe: steps.clone(), on: true, ..Default::default() };
-    let mut eye = watch::Watcher::default();
-    let here = Wish { out: w.out.clone().or_else(|| (!w.replace).then(|| folder.join(watch::DONE))), replace: w.replace, password: w.password.clone(), json: w.json, quiet: w.quiet, ..Default::default() };
-    eye.look(std::slice::from_ref(&rule));
+    if w.replace && (w.mv || w.out.is_some()) { bail!("--replace does not go together with --move or --out") }
+    let recipe = match (&w.steps, &w.to) { (Some(s), _) => s.clone(), (_, Some(t)) => format!("to {}", quote(t)), _ => bail!("Say what to do: --do \"to jpg\"") };
+    watch::steps(&recipe)?;
+    let then = if w.replace { watch::Then::Replace } else if w.mv { watch::Then::Move } else { watch::Then::Keep };
+    let out = w.out.as_ref().map(std::path::absolute).transpose()?.unwrap_or_default();
+    watch::set(vec![watch::Rule { folder: folder.clone(), name: "watch".into(), recipe, on: true, then, deep: w.deep, only: w.only.clone(), out, called: w.name.clone(), ..Default::default() }]);
     if !w.quiet && !w.json { eprintln!("Watching {}. Stop with Ctrl + C.", folder.display()); }
-    loop {
-        std::thread::sleep(Duration::from_millis(900));
-        for (_, f) in eye.look(std::slice::from_ref(&rule)) { go(&here, &steps, vec![f])?; }
-    }
+    let (json, quiet) = (w.json, w.quiet);
+    watch::keep(&w.password, move |job| {
+        std::thread::spawn(move || {
+            let end = follow(&job, &job.title, true);
+            let from = if let [one] = &job.files[..] { one.display().to_string() } else { job.title.clone() };
+            tell(&Wish { json, quiet, ..Default::default() }, &from, &end);
+            for (f, e) in job.look(|s| s.failed.clone()) { eprintln!("{}: {e}", f.display()); }
+        });
+    }, || true);
+    Ok(())
 }
 
 /// Everything a person can type. Gives the number that says how it went.
@@ -347,6 +380,7 @@ pub fn main(args: &[String]) -> i32 {
     if prefs::get("save.where") == "ask" { prefs::set("save.where", "beside"); }
     let r = (|| -> Result<bool> {
         let word = args.first().map(String::as_str).unwrap_or("help");
+        gyre_tools::policy::allow(word)?;
         if word == "modules" { return modules(&args[1..]); }
         let mut w = read(&args[1..])?;
         for (k, v) in &w.set { prefs::set(k, v); }
@@ -468,6 +502,25 @@ fn list_with(old: &str, dir: &str, on: bool) -> String {
 pub fn everywhere() -> bool {
     let d = dir().display().to_string();
     dir().join("gyre.cmd").exists() && shell::reg_raw(PLACE, "Path").ok().flatten().is_some_and(|(v, _)| list_with(&v, &d, true) == v)
+}
+
+/// For the workshop: `gyre --slice slice.json` reads a slice somebody sent and answers with it, or with what is wrong.
+pub fn slice(args: &[String]) -> Result<()> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(args.first().context("which slice?")?)?)?;
+    let t = |k: &str| v[k].as_str().unwrap_or_default();
+    let s = gyre_tools::menu::Shared::new(t("name"), t("says"), t("steps"), t("kinds"), "")?;
+    if gyre_tools::menu::PRESETS.iter().any(|p| p.0.eq_ignore_ascii_case(&s.label)) { bail!("{} is the name of a slice that comes with Gyre", s.label) }
+    println!("{}", serde_json::json!({"id": gyre_skin::slug(&s.label), "name": s.label, "says": s.says, "steps": s.recipe, "kinds": s.kinds}));
+    Ok(())
+}
+
+pub fn set_everywhere(on: bool) -> Result<()> {
+    set_everywhere_of(&std::env::current_exe()?.display().to_string(), on)
+}
+
+/// The exe the small file starts, when it is there.
+pub fn everywhere_exe() -> Option<String> {
+    Some(std::fs::read_to_string(dir().join("gyre.cmd")).ok()?.trim_start_matches('@').to_string())
 }
 
 /// The console waits for this small file; it would not wait for a program with windows.

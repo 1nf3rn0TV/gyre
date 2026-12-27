@@ -32,6 +32,15 @@ pub fn nvidia_memory() -> u64 {
     })
 }
 
+/// The names of the graphics cards.
+pub fn cards() -> Vec<String> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    let Ok(f) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return vec![] };
+    let mut v: Vec<String> = (0..).map_while(|i| unsafe { f.EnumAdapters1(i) }.ok()).filter_map(|a| unsafe { a.GetDesc1() }.ok()).filter(|d| d.Flags & 2 == 0).map(|d| String::from_utf16_lossy(&d.Description).trim_end_matches('\0').trim().to_string()).collect();
+    v.dedup();
+    v
+}
+
 fn factory() -> Result<IWICImagingFactory> {
     keep_com();
     Ok(unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? })

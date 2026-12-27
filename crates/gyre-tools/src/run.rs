@@ -5,7 +5,7 @@ use crate::helper::{self, Helper};
 use crate::kind::{ext_of, kind_of, native, usual, Kind};
 use crate::pic::{self, Save};
 use crate::recipe::{number, Recipe, Step};
-use crate::{archive, av, data, doc, exif, font, frames, layout, mail, minify, motion, paint, pdf, prefs, print, rare, sheet, subs, tags, text, win, Cx, Temp, To};
+use crate::{archive, av, data, doc, exif, font, frames, layout, mail, minify, motion, names, paint, pdf, policy, prefs, print, rare, sheet, subs, tags, text, win, Cx, Temp, To};
 use anyhow::{anyhow, bail, Context, Error, Result};
 use image::{DynamicImage, GenericImageView};
 use rayon::prelude::*;
@@ -34,12 +34,14 @@ pub fn is_group(verb: &str) -> bool {
 /// Run a recipe over files. Results go to `dir`.
 pub fn run(files: &[PathBuf], recipe: &Recipe, dir: &Path, password: &str, cx: Cx) -> Result<Done> {
     if files.is_empty() { bail!("There are no files"); }
+    if refused(files, recipe) { bail!(policy::WORDS) }
     // programs that help run in folders of their own
     let whole: Vec<PathBuf> = files.iter().map(|f| std::path::absolute(f).unwrap_or_else(|_| f.clone())).collect();
     let (files, dir) = (&whole[..], &*std::path::absolute(dir).unwrap_or_else(|_| dir.into()));
     if let Some(a) = recipe.asks().first() { bail!("This step needs {}", a.trim_start_matches('?').split(':').next().unwrap_or_default()); }
     let mut parts: Vec<&[Step]> = Vec::new();
-    let steps = &recipe.0;
+    // how the results are called comes last
+    let (steps, called) = match recipe.0.split_last() { Some((s, rest)) if s.verb == "called" && !rest.is_empty() => (rest, Some(s.args.join(" "))), _ => (&recipe.0[..], None) };
     let mut from = 0;
     for (i, s) in steps.iter().enumerate() {
         if is_group(&s.verb) {
@@ -53,6 +55,8 @@ pub fn run(files: &[PathBuf], recipe: &Recipe, dir: &Path, password: &str, cx: C
     let n = parts.len() as f32;
     let (mut now, mut done) = (files.to_vec(), Done::default());
     let mut keep = Vec::new();
+    // the name each result comes from, and which file of all that was
+    let mut origin: Vec<(String, usize)> = Vec::new();
     for (k, part) in parts.iter().enumerate() {
         let last = k + 1 == parts.len();
         let say = |f: f32| (cx.say)((k as f32 + f) / n);
@@ -63,11 +67,15 @@ pub fn run(files: &[PathBuf], recipe: &Recipe, dir: &Path, password: &str, cx: C
             let mut to = To { dir: out, stem: group_name(files), word: String::new(), draft: !last };
             if files.len() == 1 && part[0].verb != "zip" { to.stem = crate::stem(&files[0]); }
             now = group(&now, &part[0], &to, password, cx)?;
+            origin = vec![(to.stem.clone(), 0); now.len()];
         } else {
             let r = each(&now, part, &out, last, password, cx);
             done.text = r.iter().filter_map(|(_, r)| r.as_ref().ok()).map(|o| o.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\r\n\r\n");
             now = Vec::new();
-            for (f, r) in r { match r { Ok(o) => now.extend(o.files), Err(e) => done.failed.push((f, e)) } }
+            origin.clear();
+            for (i, (f, r)) in r.into_iter().enumerate() {
+                match r { Ok(o) => { origin.extend(o.files.iter().map(|_| (crate::stem(&f), i))); now.extend(o.files) } Err(e) => done.failed.push((f, e)) }
+            }
         }
         keep.push(t);
         if cx.cancel.is_cancelled() { bail!("Cancelled"); }
@@ -75,6 +83,19 @@ pub fn run(files: &[PathBuf], recipe: &Recipe, dir: &Path, password: &str, cx: C
     }
     if now.is_empty() && done.text.is_empty() {
         return Err(if done.failed.is_empty() { anyhow!("Nothing was made") } else { done.failed.remove(0).1 });
+    }
+    if let (Some(p), Some(part)) = (&called, parts.last()) {
+        let (t, word, wide) = (names::now(), word(part), files.len().to_string().len());
+        for (f, (stem, i)) in now.iter_mut().zip(&origin).filter(|(f, _)| keep.last().is_some_and(|t| f.starts_with(&t.0))) {
+            let own = names::clean(&names::fill(p, &|k| Some(match k { "name" => stem.clone(), "word" => word.clone(), "date" => t[..10].into(), "time" => t[11..].into(), "n" => format!("{:0wide$}", i + 1), _ => return None })));
+            let ext = if f.is_dir() { String::new() } else { crate::kind::ext_of(f) };
+            // a folder of its own, so that the name is free
+            let d = f.with_file_name(format!("called {i}"));
+            let _ = std::fs::create_dir(&d);
+            let to = crate::free_name(&d, if own.is_empty() { stem } else { &own }, &ext);
+            std::fs::rename(&*f, &to)?;
+            *f = to;
+        }
     }
     // only what is finished ever shows up beside the originals
     done.files = now.iter().map(|f| if f.starts_with(dir) && keep.last().is_some_and(|t| f.starts_with(&t.0)) { crate::settle(f, dir) } else { Ok(f.clone()) }).collect::<Result<_>>()?;
@@ -206,6 +227,8 @@ pub fn open_picture(src: &Path, cx: Cx) -> Result<DynamicImage> {
     let own = pic::open(src);
     let Err(e) = own else { return own };
     if rare::plain(&ext) != Some("png") { return Err(e); }
+    // Windows and FFmpeg know these well, so a module would hardly help
+    if !helper::is_ready(Helper::Rare) && matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico") { bail!("This picture is damaged, or it is something else"); }
     let t = Temp::new()?;
     let p = rare::convert(src, "png", &To::new(&t.0, src, ""), "", cx)?;
     pic::open(p.first().filter(|p| p.is_file()).ok_or(e)?)
@@ -874,8 +897,17 @@ pub fn qr(t: &str) -> Result<String> {
 
 /// The modules a recipe needs for these files and that are not there yet.
 pub fn missing(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
+    needed(files, recipe).into_iter().filter(|h| !helper::is_ready(*h) && !policy::refuses(*h)).collect()
+}
+
+/// Whether the company lets nobody do this.
+pub fn refused(files: &[PathBuf], recipe: &Recipe) -> bool {
+    policy::any() && (recipe.0.iter().any(|s| policy::stops(&s.verb)) || needed(files, recipe).into_iter().any(policy::refuses))
+}
+
+fn needed(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
     let mut v = Vec::new();
-    let mut add = |h: Helper| if !helper::is_ready(h) && !v.contains(&h) { v.push(h) };
+    let mut add = |h: Helper| if !v.contains(&h) { v.push(h) };
     let kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
     if kinds.iter().any(|k| matches!(k, Kind::Gif | Kind::Video | Kind::Audio)) || recipe.first() == "film" { add(Helper::Ffmpeg); }
     for s in &recipe.0 {
@@ -926,6 +958,19 @@ mod tests {
         assert!(go(&[p.clone()], "info", &t.0).unwrap().text.contains("Pixels: 320 x 200"));
         assert!(go(&[p.clone()], "nonsense", &t.0).is_err());
         assert!(go(&[p], "caption ?text", &t.0).err().unwrap().to_string().contains("text"));
+    }
+
+    #[test]
+    fn results_are_called_what_was_asked() {
+        let t = Temp::new().unwrap();
+        let a: Vec<PathBuf> = ["a.png", "b.png"].iter().map(|n| photo(&t.0, n)).collect();
+        let names = |r: Done| r.files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(names(go(&a, "resize 50% | to jpg | called \"{name} web {n}\"", &t.0).unwrap()), ["a web 1.jpg", "b web 2.jpg"]);
+        assert_eq!(names(go(&a, "to jpg | called holiday", &t.0).unwrap()), ["holiday.jpg", "holiday (1).jpg"]);
+        assert_eq!(names(go(&a, "pdf | called \"all of it\"", &t.0).unwrap()), ["all of it.pdf"]);
+        assert_eq!(names(go(&a[..1], "rotate left | called \"{name}: {word}?\"", &t.0).unwrap()), ["a- turned-.png"]);
+        for bad in ["called x", "to jpg | called", "called x | to jpg", "copy | called x"] { assert!(crate::menu::check(bad).is_err(), "{bad}"); }
+        assert!(crate::menu::check("to jpg | called x | copy").is_ok());
     }
 
     #[test]

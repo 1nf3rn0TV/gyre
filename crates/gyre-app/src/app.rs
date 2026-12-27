@@ -433,6 +433,7 @@ impl App {
             Event::Leave => self.overlay.left(),
             Event::Files(f) => self.wait_for(String::new(), f)?,
             Event::Outside(r, f) => self.wait_for(r, f)?,
+            Event::Go(w) if gyre_tools::policy::stops(w.split(' ').next().unwrap_or_default()) => self.tell("Not done", gyre_tools::policy::WORDS)?,
             Event::Go(w) => match w.as_str() {
                 "copied" => self.hotkey()?,
                 "float" => self.float_copied()?,
@@ -443,6 +444,8 @@ impl App {
                 "load" => self.load_copied()?,
                 "send" => self.send_copied()?,
                 "devices" => send(Event::Room(Room::Devices)),
+                "workshop" => send(Event::Room(Room::Workshop)),
+                w if w.starts_with("module ") => { if let Some(h) = gyre_tools::helper::Helper::by_id(&w[7..]) { send(Event::Room(Room::Module(h))) } }
                 "phone" => { let p = Phone::new(&self.gpu, vec![])?; self.open(p)?; }
                 w if w.starts_with("tell ") => self.tell_device(&w[5..])?,
                 "downloads" => send(Event::Room(Room::Downloads(String::new()))),
@@ -808,6 +811,7 @@ impl App {
     fn act_now(&mut self, slice: &Slice, files: Vec<PathBuf>) -> Result<()> {
         let mut recipe = Recipe::parse(&slice.recipe)?;
         let is_app = |s: &Step| menu::is_app(&s.verb);
+        for s in &recipe.0 { gyre_tools::policy::allow(&s.verb)?; }
         if recipe.0.first().is_some_and(is_app) {
             let first = recipe.0.remove(0);
             return self.step(first, recipe, slice, files);
@@ -900,6 +904,11 @@ impl App {
                     Ok(jobs::Finished { title: "The same file".into(), note: format!("{} matches", kind.to_uppercase()), files: vec![] })
                 });
                 self.follow(job)?;
+            }
+            "order" => {
+                self.overlay.close();
+                let p = crate::order::Order::new(&self.gpu, files, slice, rest)?;
+                self.open(p)?;
             }
             "rename" => match rename::read(&first) {
                 Some(p) => {
@@ -1392,6 +1401,24 @@ pub fn log(text: &str) {
     }
     let _ = std::fs::create_dir_all(store::home());
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = writeln!(f, "{text}");
+        let _ = writeln!(f, "{}  {}  {text}", gyre_tools::names::now(), env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// The form for a problem, with what everybody is asked first already in it.
+pub fn report() -> String {
+    let of = |n: &str| shell::reg_machine(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", n).unwrap_or_default();
+    let mut pc = vec![format!("Windows {} {} ({})", if crate::desk::windows_11() { 11 } else { 10 }, of("DisplayVersion"), of("CurrentBuild"))];
+    pc.extend(gyre_tools::win::cards());
+    format!("https://github.com/1nf3rn0TV/gyre/issues/new?template=problem.yml&version={}&pc={}", env!("CARGO_PKG_VERSION"), crate::rooms::workshop::escaped(&pc.join(", ")))
+}
+
+#[cfg(test)]
+mod report_tests {
+    #[test]
+    fn a_report_starts_with_the_facts() {
+        let r = super::report();
+        assert!(r.contains(concat!("version=", env!("CARGO_PKG_VERSION"))) && r.contains("&pc=Windows%201"), "{r}");
+        assert!(!r.contains(' ') && r.is_ascii());
     }
 }

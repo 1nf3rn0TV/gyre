@@ -123,8 +123,14 @@ pub static PICTURES: &[Opt] = &[
     slide("pdf.dpi", "Pictures from PDF", "Dots per inch", "200", 72.0, 600.0, 1.0, "dpi"),
 ];
 
+pub static TABLES: &[Opt] = &[
+    switch("table.numbers", "Numbers in tables", "A cell such as 3.50 becomes a number to count with. Off keeps every letter as it is", "yes"),
+    pick("table.page", "Tables on paper", "", "auto", &[("auto", "By their width"), ("up", "Upright"), ("side", "Sideways")]),
+    switch("table.fit", "All columns on one page", "Off keeps the size of the letters, and wide tables go on to a next page", "yes"),
+];
+
 /// Every group, with its title.
-pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED), ("", LENT)];
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Tables", TABLES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED), ("", LENT)];
 
 type Group = (&'static str, &'static [Opt]);
 static MORE: OnceLock<&'static [Group]> = OnceLock::new();
@@ -155,6 +161,12 @@ pub fn opt(key: &str) -> Option<&'static Opt> {
     ALL.iter().chain(MORE.get().copied().unwrap_or_default()).flat_map(|g| g.1).find(|o| o.key == key)
 }
 pub fn get(key: &str) -> String {
+    let now = chosen(key);
+    if !crate::policy::any() { return now; }
+    crate::policy::fixed(key, &now).unwrap_or(now)
+}
+/// What the person chose, whatever the company says.
+fn chosen(key: &str) -> String {
     SET.read().ok().and_then(|s| s.get(key).cloned()).unwrap_or_else(|| opt(key).map_or(String::new(), |o| o.usual.into()))
 }
 pub fn num(key: &str) -> f64 {

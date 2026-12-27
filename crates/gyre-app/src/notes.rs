@@ -158,13 +158,12 @@ pub fn blocks(md: &str) -> Vec<Block> {
                 out.push(Block::Text { level, mark: std::mem::take(&mut mark), deep: lists.len() as u8, quote, spans: std::mem::take(&mut spans) });
             }
             spans.clear();
-            level = 0;
         };
     }
     for e in Parser::new_ext(md, Options::ENABLE_STRIKETHROUGH) {
         match e {
             E::Start(Tag::Heading { level: l, .. }) => { done!(); level = match l { HeadingLevel::H1 => 1, HeadingLevel::H2 => 2, _ => 3 }; }
-            E::End(TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::Item) => { done!(); }
+            E::End(TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::Item) => { done!(); level = 0; }
             E::Start(Tag::List(n)) => { done!(); lists.push(n); }
             E::End(TagEnd::List(_)) => { lists.pop(); }
             E::Start(Tag::Item) => {

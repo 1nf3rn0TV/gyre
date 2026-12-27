@@ -27,6 +27,7 @@ mod look;
 mod marks;
 mod media;
 mod options;
+mod order;
 mod overlay;
 mod page;
 mod pages;
@@ -46,6 +47,7 @@ mod sticky;
 mod store;
 mod studio;
 mod surface;
+mod table;
 mod text;
 mod timeline;
 mod ui;
@@ -92,6 +94,7 @@ fn main() {
         Some("--shot-panel") => shot::panel(&args[1..]),
         Some("--check") => shot::check(&args[1..]),
         Some("--pack") => shot::pack(&args[1..]),
+        Some("--slice") => cli::slice(&args[1..]),
         // from the website: gyre://skin/vinyl
         Some("--link") => app::run_link(args.get(1).map_or("", String::as_str)),
         // from the right click menu: gyre --do "to png" file, once for each file

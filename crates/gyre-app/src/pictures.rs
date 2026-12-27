@@ -77,13 +77,14 @@ impl Pictures {
     pub fn busy(&self) -> bool {
         self.0.values().any(|s| matches!(s, Slot::Coming(_)))
     }
-    pub fn forget(&mut self, key: &str) {
-        self.0.remove(key);
-    }
 }
 
 /// The small picture Explorer has for a file, or its icon. Call it on a thread with COM.
 pub fn thumb(p: &Path, side: u32) -> Option<RgbaImage> {
+    // Windows shows a plain icon for most PDFs, and the first page says more
+    if gyre_tools::kind::ext_of(p) == "pdf" {
+        if let Ok(i) = gyre_tools::pdf::Book::open(p, "").and_then(|b| b.small(0, side)) { return Some(i.to_rgba8()); }
+    }
     unsafe {
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(p), None).ok()?;
         let h = f.GetImage(SIZE { cx: side as i32, cy: side as i32 }, SIIGBF_BIGGERSIZEOK).ok()?;

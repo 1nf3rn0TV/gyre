@@ -100,10 +100,16 @@ fn clean() {
 
 /// Look for a newer version and for messages. `asked` when a person pressed the button.
 pub fn look(asked: bool) {
+    if gyre_tools::policy::off("updates") && gyre_tools::policy::off("news") {
+        if asked { set(State::Failed(gyre_tools::policy::WORDS.into())); }
+        return;
+    }
     if BUSY.swap(true, Relaxed) {
         return;
     }
-    if !matches!(state(), State::Ready(..)) {
+    if gyre_tools::policy::off("updates") {
+        if asked { set(State::Failed(gyre_tools::policy::WORDS.into())); }
+    } else if !matches!(state(), State::Ready(..)) {
         if asked {
             set(State::Looking);
         }
@@ -113,7 +119,7 @@ pub fn look(asked: bool) {
             set(if asked { State::Failed(e) } else { State::Quiet });
         }
     }
-    if let Err(e) = messages() {
+    if let Err(e) = gyre_tools::policy::allow("news").and_then(|_| messages()) {
         crate::app::log(&format!("no messages: {e:#}"));
     }
     BUSY.store(false, Relaxed);

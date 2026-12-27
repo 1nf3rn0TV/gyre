@@ -1,7 +1,8 @@
 name: Workshop
 
-# Someone sends a skin with the form "Publish a skin". It is checked, drawn, and answered with a picture. When the
-# label "accepted" is put on it, it goes into the folder workshop, and with that onto the website and into the app.
+# Someone sends a skin with the form "Publish a skin", or a slice with "Share a slice". It is checked, a skin is drawn,
+# and the robot answers. When the label "accepted" is put on it, it goes into the folder workshop, and with that onto
+# the website and into the app.
 on:
   issues:
     types: [opened, edited, reopened, labeled]
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   # a skin is code from a stranger: this job can read this repository and nothing else
   check:
-    if: github.event.action != 'labeled' && github.event.issue.state == 'open' && contains(github.event.issue.body, '### The skin')
+    if: github.event.action != 'labeled' && github.event.issue.state == 'open' && (contains(github.event.issue.body, '### The skin') || contains(github.event.issue.body, '### The steps'))
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -31,7 +32,7 @@ jobs:
         run: |
           gh release download --repo "$GITHUB_REPOSITORY" --pattern Gyre-Setup-x64.exe --dir gyre
           mv gyre/Gyre-Setup-x64.exe gyre/gyre.exe
-      - name: Check the skin and draw it
+      - name: Check it, and draw a skin
         shell: bash
         env:
           # there is no graphics card here
@@ -61,7 +62,7 @@ jobs:
         run: python3 tools/workshop.py answer out
 
   publish:
-    if: github.event.action == 'labeled' && github.event.label.name == 'accepted' && contains(github.event.issue.body, '### The skin')
+    if: github.event.action == 'labeled' && github.event.label.name == 'accepted' && (contains(github.event.issue.body, '### The skin') || contains(github.event.issue.body, '### The steps'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

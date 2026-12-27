@@ -19,17 +19,21 @@ pub struct Page {
     in_menu: bool,
     at_start: bool,
     classic: bool,
+    /// Whether `gyre` can be typed in every console.
+    typed: bool,
     note: Option<String>,
+    /// The settings from before they were restored.
+    had: Option<std::collections::BTreeMap<String, String>>,
     /// The files of the sticky notes, read when the page opens.
     notes: Option<Vec<std::path::PathBuf>>,
     watch: super::arrange::Watched,
 }
 
-const GROUPS: [&str; 11] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Devices", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
+const GROUPS: [&str; 11] = ["General", "Opening the wheel", "Saving", "Pictures, PDF, tables", "Video and sound", "Devices", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
 
 impl Page {
     pub fn new() -> Page {
-        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, notes: None, watch: Default::default() }
+        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, typed: crate::cli::everywhere(), notes: None, watch: Default::default(), had: None }
     }
     #[cfg(test)]
     pub fn at(&self) -> usize {
@@ -69,6 +73,9 @@ impl Page {
                     if hit { fail(desk::set_classic_menu(!self.classic), &mut self.note); self.classic = desk::classic_menu(); }
                     y += h;
                 }
+                let (h, hit) = s.switch(id + 40, (x, y, w), "In every console", "Type gyre in a terminal, in any folder. See what it can do with: gyre help", self.typed);
+                if hit { fail(crate::cli::set_everywhere(!self.typed), &mut self.note); self.typed = crate::cli::everywhere(); }
+                y += h;
                 let (h, hit) = s.switch(id + 30, (x, y, w), "Pause", "No wheel until you turn this off", paused);
                 if hit { acts.push(Act::Pause(!paused)); }
                 y += h;
@@ -87,7 +94,10 @@ impl Page {
                 y = s.opts(id + 100, (x, y, w), options::OPENING);
             }
             2 => y = s.opts(id + 100, (x, y, w), options::SAVING),
-            3 => y = s.opts(id + 100, (x, y, w), prefs::PICTURES),
+            3 => {
+                y = s.opts(id + 100, (x, y, w), prefs::PICTURES);
+                y = s.opts(id + 600, (x, y, w), prefs::TABLES);
+            }
             4 => y = s.opts(id + 100, (x, y, w), prefs::VIDEO),
             5 => y = s.opts(id + 100, (x, y, w), prefs::DEVICES),
             6 => y = self.watch.paint(s, id, (x, y, w)),
@@ -138,6 +148,23 @@ impl Page {
                     }
                 }
                 y += 58.0;
+                y += 10.0;
+                y += s.title("Start over", x, y, w, 21.0) + 6.0;
+                y += s.body("Every setting goes back to the way it came. Your skins, slices, notes, devices and watched folders stay as they are.", x, y, w) + 14.0;
+                let bw = s.wide("Restore defaults");
+                if s.button(id + 10, area(x, y, bw, 42.0), "Restore defaults", 0.0) {
+                    let had = prefs::saved();
+                    self.note = Some(if had.is_empty() { "All settings are the way they came".into() } else { "Done. All settings are the way they came".into() });
+                    if !had.is_empty() { self.had = Some(had); }
+                    prefs::load(Default::default());
+                    send(Event::Changed);
+                }
+                if self.had.is_some() && s.button(id + 15, area(x + bw + 8.0, y, s.wide("Take it back"), 42.0), "Take it back", 1.0) {
+                    if let Some(had) = self.had.take() { prefs::load(had); }
+                    self.note = Some("Your settings are back".into());
+                    send(Event::Changed);
+                }
+                y += 58.0;
             }
             _ => {
                 y += s.body(&format!("Version {}. Free and open source, under the Apache 2.0 licence.", env!("CARGO_PKG_VERSION")), x, y, w) + 16.0;
@@ -154,6 +181,21 @@ impl Page {
                     y += s.p.say(&t, FALLBACK, 14.0, 600.0, x, y, w, true, s.ink, 1.0).1 + 8.0;
                 }
                 y += 14.0;
+                y += s.title("Something wrong?", x, y, w, 21.0) + 6.0;
+                y += s.body("A report opens as a form on GitHub, with your versions filled in. Nothing is sent until you press the button there.", x, y, w) + 14.0;
+                let mut bx = x;
+                for (i, (name, solid)) in [("Report a problem", 1.0), ("Suggest something", 0.0), ("Open the log", 0.0)].into_iter().enumerate() {
+                    let bw = s.wide(name);
+                    if s.button(id + 90 + i as u32 * 5, area(bx, y, bw, 42.0), name, solid) {
+                        match i {
+                            0 => shell::open(&crate::app::report()),
+                            1 => shell::open("https://github.com/1nf3rn0TV/gyre/issues/new?template=idea.yml"),
+                            _ => { let p = store::home().join("problems.txt"); if p.is_file() { shell::open(&p.display().to_string()) } else { self.note = Some("Nothing has gone wrong yet, so there is no log".into()) } }
+                        }
+                    }
+                    bx += bw + 8.0;
+                }
+                y += 66.0;
                 y += s.title("Links", x, y, w, 21.0) + 10.0;
                 for (i, (name, to)) in [("Website", ""), ("Help", "docs/"), ("Everyone whose work is in Gyre", "docs/credits/"), ("Privacy", "docs/privacy/")].into_iter().enumerate() {
                     if s.button(id + 40 + i as u32 * 5, area(x, y, 280.0, 38.0), name, 0.0) { shell::open(&format!("https://1nf3rn0tv.github.io/gyre/{to}")); }

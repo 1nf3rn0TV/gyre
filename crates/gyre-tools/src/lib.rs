@@ -27,6 +27,7 @@ pub mod onnx;
 pub mod paint;
 pub mod pdf;
 pub mod pic;
+pub mod policy;
 pub mod prefs;
 pub mod print;
 pub mod rare;
