@@ -4,7 +4,7 @@ A skin is one piece of text. Copy it, send it anywhere, and paste it into Gyre.
 
 ## Send one
 
-Press **Copy skin** in Gyre, or on the [skins page](https://1nf3rn0tv.github.io/gyre/skins/). Paste it into a chat, a gist or a forum. Your changes to the settings are included.
+Press **Copy skin** in Gyre, or on the [skins page](https://gyre.rip/skins/). Paste it into a chat, a gist or a forum. Your changes to the settings are included.
 
 ## Add one
 

@@ -59,7 +59,7 @@ Examples
   gyre do "compress 10mb" film.mp4
   gyre do "pdf a4" scans\*.jpg
 
-How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
+How to write steps: https://gyre.rip/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {

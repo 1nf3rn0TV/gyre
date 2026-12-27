@@ -13,7 +13,7 @@ fetches it by itself. The rest is for the workflow:
 import datetime, hashlib, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO, SITE = "1nf3rn0TV/gyre", "https://1nf3rn0tv.github.io/gyre"
+REPO, SITE = "1nf3rn0TV/gyre", "https://gyre.rip"
 NOTES, NEWS = f"{ROOT}/.github/releases", f"{ROOT}/news"
 
 INSTALL = f"""## Install

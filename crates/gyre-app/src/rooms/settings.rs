@@ -198,7 +198,7 @@ impl Page {
                 y += 66.0;
                 y += s.title("Links", x, y, w, 21.0) + 10.0;
                 for (i, (name, to)) in [("Website", ""), ("Help", "docs/"), ("Everyone whose work is in Gyre", "docs/credits/"), ("Privacy", "docs/privacy/")].into_iter().enumerate() {
-                    if s.button(id + 40 + i as u32 * 5, area(x, y, 280.0, 38.0), name, 0.0) { shell::open(&format!("https://1nf3rn0tv.github.io/gyre/{to}")); }
+                    if s.button(id + 40 + i as u32 * 5, area(x, y, 280.0, 38.0), name, 0.0) { shell::open(&format!("https://gyre.rip/{to}")); }
                     y += 46.0;
                 }
                 if s.button(id + 70, area(x, y, 280.0, 38.0), "Source code", 0.0) { shell::open("https://github.com/1nf3rn0TV/gyre"); }

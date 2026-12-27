@@ -8,7 +8,7 @@ Open Gyre from the tray. The round keys on either side of the wheel go to the sk
 
 **All skins** shows every skin on one page, with a search box. The search looks at names, authors and descriptions.
 
-Move your pointer over the wheel to feel a skin, and choose **Use this skin** when you like it. 55 skins come with Gyre, and the [workshop](https://1nf3rn0tv.github.io/gyre/workshop/) has more.
+Move your pointer over the wheel to feel a skin, and choose **Use this skin** when you like it. 55 skins come with Gyre, and the [workshop](https://gyre.rip/workshop/) has more.
 
 Switch between **Page** and **Desktop** at the top to see how it looks over your own desktop.
 

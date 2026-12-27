@@ -5,7 +5,7 @@
 //! ---
 //! title: The big one
 //! picture: ring.webp
-//! button: See the new wheel | https://1nf3rn0tv.github.io/gyre/
+//! button: See the new wheel | https://gyre.rip/
 //! ---
 //! Text with **bold**, lists, links and pictures.
 //! ```
@@ -16,7 +16,7 @@ use serde_json::Value;
 use std::sync::Mutex;
 
 /// Where pictures of a note are when it names only a file.
-const PICTURES: &str = "https://1nf3rn0tv.github.io/gyre/news/";
+const PICTURES: &str = "https://gyre.rip/news/";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Note {
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn a_note_is_read_with_its_head() {
         let n = Note::read("0.3.0", true, "2027-01-02", "---\r\ntitle: The big one\r\npicture: ring.webp\r\nbutton: See it | https://example.org/a\r\n---\r\n\r\nHello **you**.\r\n\r\n- one\r\n- two\r\n\r\n## Install\r\n\r\n1. x\r\n\r\n## Code signing policy\r\n\r\ny\r\n");
-        assert_eq!((n.title.as_str(), n.picture.as_str()), ("The big one", "https://1nf3rn0tv.github.io/gyre/news/ring.webp"));
+        assert_eq!((n.title.as_str(), n.picture.as_str()), ("The big one", "https://gyre.rip/news/ring.webp"));
         assert_eq!(n.button, Some(("See it".into(), "https://example.org/a".into())));
         assert_eq!(n.text, "Hello **you**.\n\n- one\n- two");
         assert_eq!(n.start(), "Hello you.");
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!((text(2), text(3)), ((0, "1.".into(), 1, false, "one".into()), (0, "2.".into(), 1, false, "two".into())));
         assert_eq!(text(4), (0, "•".into(), 2, false, "deep".into()));
         assert_eq!(text(5).3, true);
-        assert_eq!(b[6], Block::Picture("https://1nf3rn0tv.github.io/gyre/news/a.png".into()));
+        assert_eq!(b[6], Block::Picture("https://gyre.rip/news/a.png".into()));
         assert_eq!((&b[7], &b[8]), (&Block::Code("let x;".into()), &Block::Line));
     }
 

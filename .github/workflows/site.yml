@@ -59,6 +59,8 @@ jobs:
           cp target/wasm32-unknown-unknown/web/gyre_web.wasm site/data/checker.wasm
       - name: Build the pages
         working-directory: site
+        env:
+          GYRE_FORWARD: "1"
         run: |
           npm ci
           npm run build

@@ -14,9 +14,9 @@
 </p>
 
 <a href="https://github.com/1nf3rn0TV/gyre/releases/latest"><img src="docs/images/readme/key-download.svg" alt="Download"></a>
-<a href="https://1nf3rn0tv.github.io/gyre/"><img src="docs/images/readme/key-website.svg" alt="Website"></a>
-<a href="https://1nf3rn0tv.github.io/gyre/docs/"><img src="docs/images/readme/key-docs.svg" alt="Docs"></a>
-<a href="https://1nf3rn0tv.github.io/gyre/skins/"><img src="docs/images/readme/key-skins.svg" alt="Skins"></a>
+<a href="https://gyre.rip/"><img src="docs/images/readme/key-website.svg" alt="Website"></a>
+<a href="https://gyre.rip/docs/"><img src="docs/images/readme/key-docs.svg" alt="Docs"></a>
+<a href="https://gyre.rip/skins/"><img src="docs/images/readme/key-skins.svg" alt="Skins"></a>
 <a href="#credits"><img src="docs/images/readme/key-credits.svg" alt="Credits"></a>
 
 <br>
@@ -89,7 +89,7 @@ Drag many files at once and Gyre shows what works for all of them.
 | Zip | Makes one zip beside the files |
 | Terminal | Opens a terminal in that folder |
 
-The wheel shows up to eight slices that fit your file. [Formats and tools](https://1nf3rn0tv.github.io/gyre/docs/formats/) has the rest.
+The wheel shows up to eight slices that fit your file. [Formats and tools](https://gyre.rip/docs/formats/) has the rest.
 
 </details>
 
@@ -119,7 +119,7 @@ This guide covers 0.2.0. If GitHub still lists 0.1.0, the website preview is a s
 <h3>Make it yours</h3>
 
 Gyre comes with 55 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
-or [try them in your browser](https://1nf3rn0tv.github.io/gyre/skins/) first.
+or [try them in your browser](https://gyre.rip/skins/) first.
 
 <br>
 
@@ -147,10 +147,10 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 
 **No code needed.** Press **Copy AI prompt**, paste it into any AI chat and say what you want. The prompt holds the whole skin manual, and Gyre checks the answer before it runs.
 
-- [Change a skin](https://1nf3rn0tv.github.io/gyre/docs/change-a-skin/)
-- [Let an AI write a skin](https://1nf3rn0tv.github.io/gyre/docs/ai/)
-- [Making a Gyre skin](https://1nf3rn0tv.github.io/gyre/docs/make-a-skin/), the full manual
-- [Share skins](https://1nf3rn0tv.github.io/gyre/docs/share/) in the free workshop.
+- [Change a skin](https://gyre.rip/docs/change-a-skin/)
+- [Let an AI write a skin](https://gyre.rip/docs/ai/)
+- [Making a Gyre skin](https://gyre.rip/docs/make-a-skin/), the full manual
+- [Share skins](https://gyre.rip/docs/share/) in the free workshop.
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -185,7 +185,7 @@ cd gyre
 cargo run
 ```
 
-[Build from source](https://1nf3rn0tv.github.io/gyre/docs/build/) covers release builds, tests and what is in each folder. Ideas and bugs are welcome in [Issues](https://github.com/1nf3rn0TV/gyre/issues).
+[Build from source](https://gyre.rip/docs/build/) covers release builds, tests and what is in each folder. Ideas and bugs are welcome in [Issues](https://github.com/1nf3rn0TV/gyre/issues).
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -287,6 +287,6 @@ The red keys follow the "learn more" button by Madflows on [Uiverse](https://uiv
 
 Gyre is free and open source under [Apache-2.0](LICENSE). Code from other projects keeps its own licence, see [NOTICE.md](NOTICE.md).
 
-[Code signing policy](https://1nf3rn0tv.github.io/gyre/docs/signing/) &nbsp;&nbsp; [Privacy](https://1nf3rn0tv.github.io/gyre/docs/privacy/) &nbsp;&nbsp; [Uninstall](https://1nf3rn0tv.github.io/gyre/docs/uninstall/)
+[Code signing policy](https://gyre.rip/docs/signing/) &nbsp;&nbsp; [Privacy](https://gyre.rip/docs/privacy/) &nbsp;&nbsp; [Uninstall](https://gyre.rip/docs/uninstall/)
 
 </div>

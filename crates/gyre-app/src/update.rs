@@ -15,7 +15,7 @@ use std::time::Duration;
 
 pub const HERE: &str = env!("CARGO_PKG_VERSION");
 const RELEASE: &str = "https://github.com/1nf3rn0TV/gyre/releases/latest/download/update.json";
-const NEWS: &str = "https://1nf3rn0tv.github.io/gyre/news.json";
+const NEWS: &str = "https://gyre.rip/news.json";
 pub const PAGE: &str = "https://github.com/1nf3rn0TV/gyre/releases/latest";
 
 #[derive(Clone, Debug, PartialEq)]

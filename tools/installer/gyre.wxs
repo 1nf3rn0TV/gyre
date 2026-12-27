@@ -12,8 +12,8 @@
 
     <Icon Id="gyre.ico" SourceFile="$(var.Assets)\gyre.ico" />
     <Property Id="ARPPRODUCTICON" Value="gyre.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://1nf3rn0tv.github.io/gyre/" />
-    <Property Id="ARPHELPLINK" Value="https://1nf3rn0tv.github.io/gyre/docs/" />
+    <Property Id="ARPURLINFOABOUT" Value="https://gyre.rip/" />
+    <Property Id="ARPHELPLINK" Value="https://gyre.rip/docs/" />
     <Property Id="ARPNOMODIFY" Value="1" />
 
     <!-- the next version goes where this one is -->

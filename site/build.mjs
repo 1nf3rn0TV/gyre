@@ -86,6 +86,17 @@ async function make() {
   writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
   writeFileSync('dist/.nojekyll', '');
   links(pages.length + 5);
+  // Only the old GitHub Pages site forwards. Keep JSON, pictures and workshop files for earlier app builds.
+  if (process.env.GYRE_FORWARD === '1') {
+    if (SITE !== 'https://gyre.rip/') throw new Error('Unexpected forwarding destination');
+    for (const file of readdirSync('dist', { recursive: true }).filter((f) => f.endsWith('.html'))) {
+      const path = file.replaceAll('\\', '/').replace(/index\.html$/, '');
+      const to = SITE + (path === '404.html' ? '' : path);
+      writeFileSync(join('dist', file), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Gyre has moved</title>
+<link rel="canonical" href="${to}"><script>location.replace("${to}" + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0;url=${to}"><a href="${to}">Continue to Gyre</a></html>`);
+    }
+  }
 }
 
 /** Every link and file a page names has to exist. */

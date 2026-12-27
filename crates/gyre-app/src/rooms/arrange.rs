@@ -250,7 +250,7 @@ impl Arrange {
             _ => "Every word is explained in the guide.".into(),
         };
         y += s.body(&word, a.x, y, a.w - 90.0).max(36.0) + 4.0;
-        if s.button(440_020, area(a.x + a.w - 78.0, y - 42.0, 78.0, 34.0), "Guide", 0.0) { shell::open("https://1nf3rn0tv.github.io/gyre/docs/recipes/"); }
+        if s.button(440_020, area(a.x + a.w - 78.0, y - 42.0, 78.0, 34.0), "Guide", 0.0) { shell::open("https://gyre.rip/docs/recipes/"); }
         let name = d.kinds.split(' ').map(|k| tr(kind(k).0).to_lowercase()).collect::<Vec<_>>().join(", ");
         let (h, hit) = s.switch(440_030, (a.x, y, a.w), &format!("Only for {name}"), "", d.only);
         if hit { d.only = !d.only; }

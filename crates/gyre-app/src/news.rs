@@ -221,7 +221,7 @@ impl Panel for News {
             }
             bx += bw + 8.0;
         }
-        for (i, (name, to)) in [("All versions", update::PAGE.trim_end_matches("/latest")), ("Website", "https://1nf3rn0tv.github.io/gyre/")].into_iter().enumerate() {
+        for (i, (name, to)) in [("All versions", update::PAGE.trim_end_matches("/latest")), ("Website", "https://gyre.rip/")].into_iter().enumerate() {
             let bw = p.wide(&tr(name), 14.0, 600.0) + 40.0;
             if ui.button(&p, 5 + i as u32 * 5, area(bx, h - 60.0, bw, 42.0), name, 0.0, ink, paper) { shell::open(to); }
             bx += bw + 8.0;

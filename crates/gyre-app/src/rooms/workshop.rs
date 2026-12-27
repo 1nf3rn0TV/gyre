@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-const SITE: &str = "https://1nf3rn0tv.github.io/gyre/workshop";
+const SITE: &str = "https://gyre.rip/workshop";
 const FORM: &str = "https://github.com/1nf3rn0TV/gyre/issues/new?template=skin.yml";
 const SLICE: &str = "https://github.com/1nf3rn0TV/gyre/issues/new?template=slice.yml";
 /// GitHub refuses addresses that are longer than about this.

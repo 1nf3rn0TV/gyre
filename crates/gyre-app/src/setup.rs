@@ -114,8 +114,8 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
         ("InstallLocation", p.to.display().to_string()),
         ("UninstallString", format!("\"{text}\" --uninstall")),
         ("QuietUninstallString", format!("\"{text}\" --uninstall /S")),
-        ("URLInfoAbout", "https://1nf3rn0tv.github.io/gyre/".into()),
-        ("HelpLink", "https://1nf3rn0tv.github.io/gyre/docs/".into()),
+        ("URLInfoAbout", "https://gyre.rip/".into()),
+        ("HelpLink", "https://gyre.rip/docs/".into()),
         ("URLUpdateInfo", crate::update::PAGE.into()),
     ] {
         shell::reg_set(LISTED, k, &v)?;

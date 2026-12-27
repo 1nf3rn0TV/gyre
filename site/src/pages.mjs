@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 export const REPO = 'https://github.com/1nf3rn0TV/gyre';
 /** Where the website stands. `GYRE_SITE=https://gyre.rip/` builds it for that address. */
-export const SITE = process.env.GYRE_SITE ?? 'https://1nf3rn0tv.github.io/gyre/';
+export const SITE = process.env.GYRE_SITE ?? 'https://gyre.rip/';
 const FILE = `${REPO}/releases/latest/download/`;
 /** `GYRE_ZIP=<path>`: the website carries the program itself, as files/gyre-windows-x64.zip. */
 const ZIP = process.env.GYRE_ZIP ? '{root}files/gyre-windows-x64.zip' : '';
