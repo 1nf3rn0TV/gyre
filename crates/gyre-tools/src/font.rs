@@ -137,6 +137,11 @@ pub fn name(f: &[u8]) -> String {
 }
 
 /// The letters of a font on one page.
+/// The name Windows lists a font under.
+pub fn full_name(p: &Path) -> Result<String> {
+    Ok(name(&plain(p)?))
+}
+
 pub fn sheet(f: &[u8]) -> Result<String> {
     let face = ttf_parser::Face::parse(f, 0).map_err(|_| anyhow!("This font is damaged"))?;
     struct Pen(String, f32, f32, f32);

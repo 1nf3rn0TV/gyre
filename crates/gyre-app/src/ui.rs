@@ -611,6 +611,10 @@ impl Field {
         self.at = text.chars().count();
         self.mark = self.at;
     }
+    /// Write this where the caret is.
+    pub fn insert(&mut self, text: &str) {
+        self.put(text);
+    }
     /// Pick everything, so the next letter replaces it.
     pub fn all(&mut self) {
         (self.mark, self.at) = (0, self.text.chars().count());

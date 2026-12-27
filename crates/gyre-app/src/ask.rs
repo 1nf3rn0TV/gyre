@@ -23,6 +23,8 @@ enum Kind {
     Size,
     Number,
     Colour,
+    /// No answer to write, only yes or no.
+    Sure,
 }
 
 enum Then {
@@ -90,11 +92,11 @@ impl Ask {
     fn next(&mut self) -> bool {
         let Some(ask) = self.recipe.asks().into_iter().next() else { return false };
         let (kind, prompt) = parts(&ask);
-        self.kind = match kind { "password" => Kind::Password, "size" => Kind::Size, "number" => Kind::Number, "colour" => Kind::Colour, _ => Kind::Text };
+        self.kind = match kind { "password" => Kind::Password, "size" => Kind::Size, "number" => Kind::Number, "colour" => Kind::Colour, "sure" => Kind::Sure, _ => Kind::Text };
         self.prompt = prompt.into();
         self.field = Field::default();
         self.field.hide = self.kind == Kind::Password;
-        self.win.ui.focus = (self.kind != Kind::Colour).then_some(10);
+        self.win.ui.focus = (!matches!(self.kind, Kind::Colour | Kind::Sure)).then_some(10);
         (self.wrong, self.show) = (None, false);
         true
     }
@@ -102,7 +104,7 @@ impl Ask {
     fn go(&mut self) {
         let t = self.field.text.trim().to_string();
         let ok = match self.kind {
-            Kind::Colour => true,
+            Kind::Colour | Kind::Sure => true,
             Kind::Size => recipe::number(&t).is_some_and(|n| n >= 1000.0),
             Kind::Number => recipe::number(&t).is_some() || t.strip_prefix('-').is_some_and(|t| recipe::number(t).is_some()),
             _ => !t.is_empty(),
@@ -112,7 +114,7 @@ impl Ask {
             self.shake = 1.0;
             return;
         }
-        let answer = match self.kind { Kind::Colour => gyre_skin::hex(self.picked), Kind::Password => self.field.text.clone(), Kind::Size => t.replace(' ', ""), _ => t };
+        let answer = match self.kind { Kind::Colour => gyre_skin::hex(self.picked), Kind::Password => self.field.text.clone(), Kind::Sure => "yes".into(), Kind::Size => t.replace(' ', ""), _ => t };
         if let Some(a) = self.recipe.asks().into_iter().next() {
             self.recipe.answer(&a, &answer);
         }
@@ -154,7 +156,9 @@ impl Panel for Ask {
         y += p.say(&self.about, FALLBACK, 13.5, 400.0, x, y, w - x * 2.0, false, ink, 0.86).1 + 18.0;
         self.shake = (self.shake - ui.dt * 2.6).max(0.0);
         let off = if ui.still { 0.0 } else { (self.shake * 26.0).sin() * 7.0 * self.shake };
-        if self.kind == Kind::Colour {
+        if self.kind == Kind::Sure {
+            y += p.say(&self.prompt, FALLBACK, 14.5, 400.0, x, y, w - x * 2.0, true, ink, 0.95).1 + 8.0;
+        } else if self.kind == Kind::Colour {
             self.colour.chase(self.picked, ui.dt, ui.still);
             p.say(&self.prompt, FALLBACK, 13.5, 500.0, x, y, w - 140.0, false, ink, 0.92);
             let hex = if self.colour.typed.is_empty() { gyre_skin::hex(self.picked) } else { format!("#{}", self.colour.typed) };
@@ -196,7 +200,8 @@ impl Panel for Ask {
             p.say(t, FALLBACK, 13.5, 500.0, x, y, w - x * 2.0, false, ink, told);
         }
         y += 26.0 * told + 10.0;
-        let (word, cancel) = ("Go on", "Cancel");
+        // a yes to something that can not be undone says what it does
+        let (word, cancel) = (if self.kind == Kind::Sure { self.title.as_str() } else { "Go on" }, "Cancel");
         let (bw, cw) = (p.wide(word, 13.5, 600.0) + 48.0, p.wide(cancel, 13.5, 600.0) + 36.0);
         go |= ui.button(&p, 1, area(w - x - bw, y, bw, 40.0), word, 1.0, ink, paper);
         let stop = ui.button(&p, 3, area(w - x - bw - 10.0 - cw, y, cw, 40.0), cancel, 0.0, ink, paper) || esc;

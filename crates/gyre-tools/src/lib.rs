@@ -30,6 +30,7 @@ pub mod rare;
 pub mod recipe;
 pub mod rtf;
 pub mod run;
+pub mod safe;
 pub mod sheet;
 pub mod subs;
 pub mod svg;

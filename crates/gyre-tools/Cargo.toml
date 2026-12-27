@@ -44,6 +44,10 @@ wuff = "0.2"
 ttf2woff2 = "0.14"
 outlook-pst = "1"
 sha2 = "0.10"
+digest = "0.11"
+sha2_new = { package = "sha2", version = "0.11" }
+sha1 = "0.11"
+md5 = { package = "md-5", version = "0.11" }
 rayon = "1"
 jxl-oxide = { version = "0.12", default-features = false, features = ["rayon", "image"] }
 tiff = "0.11"

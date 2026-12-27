@@ -278,6 +278,8 @@ pub fn panel(args: &[String]) -> Result<()> {
     let slice = gyre_tools::menu::Slice { label: arg(args, "--label").unwrap_or("Stamp").into(), recipe: recipe.into(), ..Default::default() };
     let mut p: Box<dyn Panel> = match name.as_str() {
         "ask" => Box::new(crate::ask::Ask::new(&gpu, gyre_tools::recipe::Recipe::parse(recipe)?, &slice, files)?),
+        "rename" => Box::new(crate::rename::Rename::new(&gpu, files)?),
+        "info" => Box::new(crate::tagger::Tagger::new(&gpu, files, &slice, Default::default())?),
         "facts" => Box::new(crate::facts::Facts::new(&gpu, files)?),
         "collage" => Box::new(crate::collage::Collage::new(&gpu, files, &slice, Default::default())?),
         "pages" => Box::new(crate::pages::Pages::new(&gpu, files, &slice, Default::default())?),

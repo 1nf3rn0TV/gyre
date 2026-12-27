@@ -554,3 +554,21 @@ mod bin {
         std::fs::remove_dir_all(d).unwrap();
     }
 }
+
+/// Install fonts for this person only, as Windows does without admin rights.
+pub fn install_fonts(files: &[PathBuf]) -> Result<usize> {
+    use windows::Win32::Graphics::Gdi::AddFontResourceW;
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Windows has no folder for fonts")?).join("Microsoft\\Windows\\Fonts");
+    std::fs::create_dir_all(&dir)?;
+    for f in files {
+        let name = gyre_tools::font::full_name(f)?;
+        let to = dir.join(f.file_name().context("no name")?);
+        if to != *f { std::fs::copy(f, &to)?; }
+        let kind = if gyre_tools::kind::ext_of(f) == "otf" { "OpenType" } else { "TrueType" };
+        crate::shell::reg_set("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", &format!("{name} ({kind})"), &to.display().to_string())?;
+        if unsafe { AddFontResourceW(&HSTRING::from(to.as_path())) } == 0 { anyhow::bail!("Windows does not take this font") }
+    }
+    // apps that listen show it at once
+    unsafe { let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None); }
+    Ok(files.len())
+}

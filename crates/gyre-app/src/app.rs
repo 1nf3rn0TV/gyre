@@ -19,6 +19,8 @@ use crate::facts::Facts;
 use crate::float::Float;
 use crate::formats::Formats;
 use crate::phone::Phone;
+use crate::rename::{self, Rename};
+use crate::tagger::Tagger;
 use crate::news::News;
 use crate::notes::{self, Note};
 use crate::setup::{self, Plan};
@@ -27,7 +29,7 @@ use crate::{ask, desk, hook, options, shell, update};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
 use gyre_tools::menu::{self, Slice};
-use gyre_tools::prefs;
+use gyre_tools::{prefs, safe};
 use gyre_tools::recipe::{Recipe, Step};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -640,12 +642,69 @@ impl App {
                 self.follow(job)?;
             }
             "copy-hash" => {
-                let job = jobs::quick(&name, &slice.says, vec![one.clone()], move |_| {
-                    let h = gyre_tools::net::hash_file(&one)?;
+                let kind = to.to_string();
+                let job = jobs::quick(&name, &slice.says, vec![one.clone()], move |j| {
+                    let h = safe::sum(&one, &kind, j.cx(&|f| j.at(f)))?;
                     shell::copy_text(&h)?;
                     Ok(jobs::Finished { title: "Copied".into(), note: format!("{}...", &h[..16]), files: vec![] })
                 });
                 self.follow(job)?;
+            }
+            "compare" => {
+                let (want, kind) = shell::paste_text().as_deref().and_then(safe::find_sum).context("Copy the checksum from the web page first, then try again")?;
+                let job = jobs::quick(&name, &slice.says, vec![one.clone()], move |j| {
+                    let own = safe::sum(&one, kind, j.cx(&|f| j.at(f)))?;
+                    if own != want { anyhow::bail!("This is not the same file. Its checksum is another one") }
+                    Ok(jobs::Finished { title: "The same file".into(), note: format!("{} matches", kind.to_uppercase()), files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            "rename" => match rename::read(&first) {
+                Some(p) => {
+                    let job = jobs::quick(&name, &slice.says, files, move |j| rename::go(&j.files, &gyre_tools::names::plan(&j.files, &p)));
+                    self.follow(job)?;
+                }
+                None => {
+                    self.overlay.close();
+                    let p = Rename::new(&self.gpu, files)?;
+                    self.open(p)?;
+                }
+            },
+            "unblock" => {
+                let job = jobs::quick(&name, &slice.says, files, |j| {
+                    let n = safe::unblock(&j.files, j.cx(&|_| {}))?;
+                    Ok(jobs::Finished { title: if n == 0 { "Nothing was blocked" } else { "Not blocked any more" }.into(), note: match n { 0 => String::new(), 1 => "1 file".into(), n => format!("{n} files") }, files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            "shred" => {
+                if files.len() > safe::MOST { anyhow::bail!("Gyre shreds {} files at once at most", safe::MOST) }
+                if let Some(w) = files.iter().find_map(|f| safe::keep(f)) { anyhow::bail!("{w}") }
+                if to != "yes" {
+                    self.overlay.close();
+                    let what = if files.len() == 1 { format!("\"{}\" is", one.file_name().unwrap_or_default().to_string_lossy()) } else { format!("{} files are", files.len()) };
+                    let says = format!("{what} written over and deleted for good. This can not be undone, and nothing goes to the bin. On an SSD, traces can stay inside the drive for a while.").replace(':', " ");
+                    let r = Recipe(vec![Step { verb: "shred".into(), args: vec![format!("?sure:{says}")] }]);
+                    let p = ask::Ask::new(&self.gpu, r, &Slice { label: "Shred".into(), ..slice.clone() }, files)?;
+                    return self.open(p);
+                }
+                let job = jobs::quick(&name, &slice.says, files, |j| {
+                    let n = safe::shred(&j.files, j.cx(&|f| j.at(f)))?;
+                    Ok(jobs::Finished { title: "Gone for good".into(), note: if n == 1 { "1 file".into() } else { format!("{n} files") }, files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            "install" => {
+                let job = jobs::quick(&name, &slice.says, files, |j| {
+                    let n = desk::install_fonts(&j.files)?;
+                    Ok(jobs::Finished { title: "Installed".into(), note: if n == 1 { "Apps show it when they start again".into() } else { format!("{n} fonts") }, files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            "paper" => {
+                self.overlay.close();
+                if let Some(f) = files.iter().find(|f| !crate::paper::can(f)) { anyhow::bail!("{} files have no pages to print", gyre_tools::kind::ext_of(f).to_uppercase()) }
+                if let Some(job) = crate::paper::ask(self.main, files)? { self.watch(job)?; }
             }
             v @ ("copy-to" | "move-to") => {
                 let mv = v == "move-to";
@@ -722,6 +781,7 @@ impl App {
                 }
                 match to {
                     "trim" | "cut" | "bleep" => { let p = Timeline::new(&self.gpu, files, to, slice, rest)?; self.open(p)? }
+                    "info" => { let p = Tagger::new(&self.gpu, files, slice, rest)?; self.open(p)? }
                     "collage" => { let p = Collage::new(&self.gpu, files, slice, rest)?; self.open(p)? }
                     "pages" => { let p = Pages::new(&self.gpu, files, slice, rest)?; self.open(p)? }
                     _ => { let p = Editor::new(&self.gpu, files, to, slice, rest)?; self.open(p)? }
