@@ -22,7 +22,7 @@ use gyre_wheel::{Phase, Spring, Wheel};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -248,6 +248,12 @@ fn wallpaper(gpu: &Gpu, w: u32, h: u32) -> Option<ID3D11ShaderResourceView> {
     let img = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8();
     let bgra: Vec<u8> = img.pixels().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     gpu.picture(&bgra, w, h).ok()
+}
+
+/// The time from one picture of the big window to the next.
+fn pace(front: bool, over: bool, away: Duration) -> Duration {
+    let used = (front && away < Duration::from_secs(60)) || (over && away < Duration::from_secs(3));
+    if used { Duration::ZERO } else { Duration::from_millis(250) }
 }
 
 impl Studio {
@@ -544,6 +550,16 @@ impl Studio {
     }
 
     // ----- a whole frame -----
+
+    /// How long until the next picture. Every one costs power, so this window is only smooth while somebody has it
+    /// in front or the mouse on it. Behind other windows, or when nobody is there, it only keeps up to date.
+    pub fn rests(&self) -> Duration {
+        let (front, over) = unsafe {
+            let mut at = POINT::default();
+            (GetForegroundWindow() == self.hwnd, GetCursorPos(&mut at).is_ok() && WindowFromPoint(at) == self.hwnd)
+        };
+        pace(front, over, crate::desk::away()).saturating_sub(self.ui.last.elapsed())
+    }
 
     pub fn frame(&mut self, gpu: &Gpu, text: &Text, settings: &mut Settings, worn: &mut Dressed) -> Result<()> {
         self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
@@ -1355,6 +1371,16 @@ fn mini(skin: &Skin) -> Wheel {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn the_big_window_is_smooth_only_while_somebody_uses_it() {
+        let s = Duration::from_secs;
+        assert!(pace(true, false, s(5)).is_zero(), "in front");
+        assert!(pace(false, true, s(1)).is_zero(), "the mouse moves over it");
+        for (front, over, away) in [(false, false, s(0)), (true, true, s(90)), (false, true, s(10))] {
+            assert_eq!(pace(front, over, away).as_millis(), 250);
+        }
+    }
 
     #[test]
     fn colours_survive_the_picker() {

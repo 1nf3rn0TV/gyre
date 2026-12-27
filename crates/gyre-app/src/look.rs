@@ -127,8 +127,8 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         let (bold, plain) = k.centre;
         let long = plain.chars().count() > 22;
         let title = text.line(bold, font, big, weight.max(600.0), r * 0.62, false)?;
-        let note = text.line(plain, font, if long { big * 0.76 } else { big * 0.88 }, (weight - 100.0).max(400.0), r * 0.62, long)?;
-        let note = if long { note.centred() } else { note };
+        let (small, light, across) = (if long { big * 0.76 } else { big * 0.88 }, (weight - 100.0).max(400.0), r * 0.62);
+        let note = if long { text.centred(plain, font, small, light, across)? } else { text.line(plain, font, small, light, across, false)? };
         let tall = title.h + if plain.is_empty() { 0.0 } else { note.h };
         title.middle(&gpu.d2d, k.at.0, k.at.1 - tall / 2.0 + title.h / 2.0, 1.0, ink, show);
         if !plain.is_empty() {

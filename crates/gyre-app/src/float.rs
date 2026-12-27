@@ -782,8 +782,7 @@ impl Panel for Float {
                     let now: Vec<&str> = self.cues.iter().filter(|c| c.from <= t && t < c.to).map(|c| c.text.as_str()).collect();
                     if !now.is_empty() && glass {
                         let size = (w * 0.042).clamp(12.0, 34.0);
-                        if let Ok(l) = p.text.line(&now.join("\n"), FALLBACK, size * p.s, 600.0, w * 0.88 * p.s, true) {
-                            let l = l.centred();
+                        if let Ok(l) = p.text.centred(&now.join("\n"), FALLBACK, size * p.s, 600.0, w * 0.88 * p.s) {
                             let (tw, th) = (l.w / p.s, l.h / p.s);
                             let y = h - th - 14.0 - 40.0 * bars.max(0.0) - h * 0.02;
                             p.fill(area((w - tw) / 2.0 - 10.0, y - 4.0, tw + 20.0, th + 8.0), 9.0, [0.0; 3], 0.62);

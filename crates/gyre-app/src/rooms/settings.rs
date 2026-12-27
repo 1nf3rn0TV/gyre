@@ -35,10 +35,6 @@ impl Page {
     pub fn new() -> Page {
         Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, typed: crate::cli::everywhere(), notes: None, watch: Default::default(), had: None }
     }
-    #[cfg(test)]
-    pub fn at(&self) -> usize {
-        self.at
-    }
     pub fn show(&mut self, name: &str) {
         self.at = GROUPS.iter().position(|g| *g == name).unwrap_or(0);
     }

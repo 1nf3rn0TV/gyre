@@ -3,8 +3,9 @@
 use anyhow::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR};
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D1_GRADIENT_STOP};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -35,6 +36,57 @@ pub struct Text {
     pub families: Vec<String>,
     found: RefCell<HashMap<String, (HSTRING, usize)>>,
     formats: RefCell<HashMap<(HSTRING, u32, i32), IDWriteTextFormat>>,
+    /// Lines that were measured before, each with its words.
+    known: RefCell<Known<(Rc<str>, Line)>>,
+    /// The colours of blends, and the drawing device they were made for.
+    blends: RefCell<(Option<ID2D1DeviceContext>, Known<ID2D1GradientStopCollection>)>,
+}
+
+/// Things that take a while to make and are asked for again with every picture, up to 240 times a second. What was not
+/// asked for during the last few hundred new ones is forgotten.
+pub struct Known<V> {
+    new: HashMap<u64, V>,
+    old: HashMap<u64, V>,
+}
+const KEPT: usize = 400;
+
+impl<V> Default for Known<V> {
+    fn default() -> Self {
+        Known { new: HashMap::new(), old: HashMap::new() }
+    }
+}
+
+impl<V: Clone> Known<V> {
+    fn get(&mut self, key: u64) -> Option<V> {
+        if let Some(v) = self.new.get(&key) {
+            return Some(v.clone());
+        }
+        let v = self.old.remove(&key)?;
+        self.put(key, v.clone());
+        Some(v)
+    }
+    fn put(&mut self, key: u64, v: V) {
+        if self.new.len() >= KEPT {
+            self.old = std::mem::take(&mut self.new);
+        }
+        self.new.insert(key, v);
+    }
+}
+
+fn number(of: impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    of.hash(&mut h);
+    h.finish()
+}
+
+/// How a line is laid out. Lines that change after they were measured have a kind of their own, or stay out of the memory.
+#[derive(Clone, Copy, PartialEq, Hash)]
+enum How {
+    Cut,
+    Wrap,
+    Centred,
+    TwoRows,
 }
 
 fn ours(dw: &IDWriteFactory) -> Result<IDWriteFontCollection> {
@@ -57,7 +109,7 @@ pub struct Line {
     pub w: f32,
     pub h: f32,
     /// The words themselves, kept only while a screen reader listens.
-    said: Option<std::rc::Rc<str>>,
+    said: Option<Rc<str>>,
 }
 
 pub fn rgba(c: [f32; 3], a: f32) -> D2D1_COLOR_F {
@@ -85,7 +137,7 @@ impl Text {
             families.sort_by_key(|f| f.to_lowercase());
             families.dedup();
             let steady = dw.CreateTypography().ok().filter(|t| t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 }).is_ok());
-            Ok(Text { dw, fonts, steady, families, found: Default::default(), formats: Default::default() })
+            Ok(Text { dw, fonts, steady, families, found: Default::default(), formats: Default::default(), known: Default::default(), blends: Default::default() })
         }
     }
 
@@ -108,6 +160,56 @@ impl Text {
 
     /// Measure text. `width` is where it is cut with an ellipsis, or where it wraps when `wrap` is on.
     pub fn line(&self, text: &str, font: &str, size: f32, weight: f32, width: f32, wrap: bool) -> Result<Line> {
+        let how = if wrap { How::Wrap } else { How::Cut };
+        self.once(how, text, font, size, weight, width, || self.made(text, font, size, weight, width, wrap))
+    }
+
+    /// Wrapped text, each row centred.
+    pub fn centred(&self, text: &str, font: &str, size: f32, weight: f32, width: f32) -> Result<Line> {
+        self.once(How::Centred, text, font, size, weight, width, || {
+            let l = self.made(text, font, size, weight, width, true)?;
+            unsafe {
+                l.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                l.layout.SetMaxWidth(l.w.ceil() + 1.0)?;
+            }
+            Ok(l)
+        })
+    }
+
+    /// From the memory, or made now.
+    #[allow(clippy::too_many_arguments)]
+    fn once(&self, how: How, text: &str, font: &str, size: f32, weight: f32, width: f32, make: impl FnOnce() -> Result<Line>) -> Result<Line> {
+        let key = number((how, text, font, size.to_bits(), weight.to_bits(), width.to_bits()));
+        let hit = self.known.borrow_mut().get(key).filter(|k| *k.0 == *text);
+        let (words, l) = match hit {
+            Some(k) => k,
+            None => {
+                let k = (Rc::from(text), make()?);
+                self.known.borrow_mut().put(key, k.clone());
+                k
+            }
+        };
+        Ok(Line { said: crate::speak::takes().then_some(words), ..l })
+    }
+
+    /// The colours of a blend, ready for a brush. Making them costs more than drawing with them.
+    pub fn stops(&self, d: &ID2D1DeviceContext, stops: &[D2D1_GRADIENT_STOP]) -> Option<ID2D1GradientStopCollection> {
+        let mut b = self.blends.borrow_mut();
+        if b.0.as_ref() != Some(d) {
+            *b = (Some(d.clone()), Known::default());
+        }
+        let key = number(stops.iter().map(|s| [s.position, s.color.r, s.color.g, s.color.b, s.color.a].map(f32::to_bits)).collect::<Vec<_>>());
+        if let Some(g) = b.1.get(key) {
+            return Some(g);
+        }
+        let t: ID2D1RenderTarget = d.cast().ok()?;
+        let g = unsafe { t.CreateGradientStopCollection(stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }.ok()?;
+        b.1.put(key, g.clone());
+        Some(g)
+    }
+
+    /// Measured anew, for text that is changed afterwards.
+    fn made(&self, text: &str, font: &str, size: f32, weight: f32, width: f32, wrap: bool) -> Result<Line> {
         unsafe {
             let (family, from) = self.family(font);
             let size = (size * 4.0).round().max(4.0) as u32;
@@ -158,15 +260,19 @@ impl Text {
         // the break that leaves the shorter longest line
         let longest = |i: usize| text[..i].chars().count().max(text[i + 1..].chars().count());
         let Some(at) = text.match_indices(' ').map(|m| m.0).min_by_key(|i| longest(*i)).filter(|_| fit < 0.92) else { return Ok((one, fit)) };
-        let mut two = self.line(&format!("{}\n{}", &text[..at], &text[at + 1..]), font, size, weight, width, false)?;
+        let rows = format!("{}\n{}", &text[..at], &text[at + 1..]);
+        let two = self.once(How::TwoRows, &rows, font, size, weight, width, || {
+            let mut two = self.made(&rows, font, size, weight, width, false)?;
+            unsafe {
+                two.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                two.layout.SetMaxWidth(two.w)?;
+                two.layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * 1.08, size * 0.86)?;
+            }
+            two.h = size * 2.16;
+            Ok(two)
+        })?;
         let small = (room / two.w).min(1.0);
         if small < fit * 1.12 { return Ok((one, fit)); }
-        unsafe {
-            two.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            two.layout.SetMaxWidth(two.w)?;
-            two.layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * 1.08, size * 0.86)?;
-        }
-        two.h = size * 2.16;
         Ok((two, small))
     }
 }
@@ -178,7 +284,7 @@ impl Text {
     /// Wrapped text with bold words, code and links in it.
     pub fn rich(&self, spans: &[crate::notes::Span], font: &str, size: f32, weight: f32, width: f32) -> Result<(Line, Vec<Link>)> {
         let whole: String = spans.iter().map(|s| s.text.as_str()).collect();
-        let line = self.line(&whole, font, size, weight, width, true)?;
+        let line = self.made(&whole, font, size, weight, width, true)?;
         let mut links: Vec<Link> = vec![];
         let mut at = 0;
         for s in spans {
@@ -216,7 +322,7 @@ impl Text {
     /// Wrapped text whose letters look different: how many letters, and how they look (see `page.rs`).
     pub fn styled(&self, text: &str, size: f32, weight: f32, width: f32, looks: &[(u32, u8)], right: bool) -> Result<Line> {
         use crate::page::*;
-        let line = self.line(text, FALLBACK, size, weight, width, true)?;
+        let line = self.made(text, FALLBACK, size, weight, width, true)?;
         let mut at = 0;
         for (n, look) in looks {
             let r = DWRITE_TEXT_RANGE { startPosition: at, length: *n };
@@ -258,13 +364,6 @@ impl Line {
         found[..(count as usize).min(64)].iter().map(|m| [m.left, m.top, m.width, m.height]).collect()
     }
 
-    /// Wrapped text, each row centred.
-    pub fn centred(self) -> Line {
-        let _ = unsafe { self.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER) };
-        let _ = unsafe { self.layout.SetMaxWidth(self.w.ceil() + 1.0) };
-        self
-    }
-
     pub fn draw(&self, d: &ID2D1DeviceContext, x: f32, y: f32, c: [f32; 3], a: f32) {
         self.zoomed(d, x, y, 1.0, c, a);
     }
@@ -297,5 +396,40 @@ impl Wide {
     }
     pub fn ptr(&self) -> PCWSTR {
         PCWSTR(self.0.as_ptr())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_line_is_measured_once() {
+        let t = Text::new().unwrap();
+        let ask = |w: f32| t.line("Turn it into a PNG", FALLBACK, 14.0, 400.0, w, true).unwrap();
+        let (a, b) = (ask(300.0), ask(300.0));
+        assert_eq!(a.layout, b.layout);
+        assert_ne!(a.layout, ask(60.0).layout, "another width breaks elsewhere");
+        // a centred one is another line, and leaves the plain one as it was
+        let c = t.centred("Turn it into a PNG", FALLBACK, 14.0, 400.0, 300.0).unwrap();
+        assert_ne!(a.layout, c.layout);
+        assert_eq!(unsafe { ask(300.0).layout.GetTextAlignment() }, DWRITE_TEXT_ALIGNMENT_LEADING);
+        // two rows on a slice are kept as well
+        let two = || t.label("Remove background", FALLBACK, 14.0, 600.0, 400.0, 70.0).unwrap().0;
+        assert_eq!(two().layout, two().layout);
+        assert!((two().h - 14.0 * 2.16).abs() < 0.01);
+    }
+
+    #[test]
+    fn lines_nobody_asks_for_any_more_are_forgotten() {
+        let t = Text::new().unwrap();
+        let ask = |s: &str| t.line(s, FALLBACK, 14.0, 400.0, 300.0, false).unwrap();
+        let kept = ask("always there");
+        for i in 0..KEPT * 5 {
+            ask(&format!("{i} of many"));
+            assert_eq!(ask("always there").layout, kept.layout);
+        }
+        let k = t.known.borrow();
+        assert!(k.new.len() <= KEPT && k.old.len() <= KEPT);
     }
 }

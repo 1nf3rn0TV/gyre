@@ -609,7 +609,10 @@ impl App {
                         if let Some(exe) = exe { std::process::Command::new(exe).arg("--again").spawn()?; }
                         unsafe { DestroyWindow(self.main)? };
                     }
-                    Err(e) => self.tell("No update", &jobs::plain(&e))?,
+                    Err(e) => {
+                        log(&format!("no update: {e:#}"));
+                        if !calm || update::failed_quietly() { self.tell("No update", &jobs::plain(&e))?; }
+                    }
                 }
             }
             Event::Install(p) => {
@@ -1143,7 +1146,7 @@ impl App {
     fn ready(&mut self) -> Vec<(Which, HANDLE)> {
         let mut v: Vec<(Which, HANDLE)> = self.overlay.ready().map(|h| (Which::Wheel, h)).into_iter().collect();
         v.extend(self.cards.iter().map(|c| (Which::Card(c.hwnd.0 as isize), c.surface.ready)));
-        v.extend(self.studio.as_ref().filter(|s| s.visible()).map(|s| (Which::Studio, s.surface.ready)));
+        v.extend(self.studio.as_ref().filter(|s| s.visible() && s.rests().is_zero()).map(|s| (Which::Studio, s.surface.ready)));
         v.extend(self.panels.iter_mut().filter_map(|p| {
             let w = p.win();
             (w.awake() && w.visible()).then_some((Which::Panel(w.hwnd.0 as isize), w.surface.ready))
@@ -1362,6 +1365,9 @@ impl App {
         let ready = app.ready();
         let handles: Vec<HANDLE> = ready.iter().map(|r| r.1).collect();
         let pause = if matches!(app.overlay.on, On::Armed(_)) || app.waited.is_some() { 15 } else if ready.is_empty() { INFINITE } else { 1000 };
+        // the big window rests between two pictures while nobody uses it
+        let rest = app.studio.as_ref().filter(|s| s.visible()).map(|s| s.rests()).filter(|r| !r.is_zero());
+        let pause = rest.map_or(pause, |r| pause.min(r.as_millis() as u32 + 1));
         let r = unsafe { MsgWaitForMultipleObjectsEx(Some(&handles), pause, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
         let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
         if let Some((which, _)) = ready.get(i) {

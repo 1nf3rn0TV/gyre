@@ -192,7 +192,7 @@ impl Pen<'_> {
         };
         unsafe {
             let t: ID2D1RenderTarget = self.d.cast().ok()?;
-            let g = t.CreateGradientStopCollection(&list, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let g = self.text.stops(self.d, &list)?;
             t.CreateLinearGradientBrush(&ends, None, &g).ok()
         }
     }
@@ -216,7 +216,7 @@ impl Pen<'_> {
         let how = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2 { X: at.0 * s, Y: at.1 * s }, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: far * s, radiusY: far * s };
         unsafe {
             let Ok(t) = self.d.cast::<ID2D1RenderTarget>() else { return };
-            let Ok(g) = t.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let Some(g) = self.text.stops(self.d, &stops) else { return };
             if let Ok(b) = t.CreateRadialGradientBrush(&how, None, &g) { self.d.FillRoundedRectangle(&self.shape(a, r), &b); }
         }
     }

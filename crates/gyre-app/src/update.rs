@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use gyre_tools::{net, prefs, CancelToken, Cx};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -60,6 +60,10 @@ fn dir() -> PathBuf {
     store::home().join("updates")
 }
 
+/// How often the new one could not be put in place by itself. After that it waits for a click, or for the way out.
+static QUIET_TRIES: AtomicU32 = AtomicU32::new(0);
+const ENOUGH: u32 = 5;
+
 /// Look now and then, for as long as Gyre runs.
 pub fn start() {
     std::thread::spawn(|| {
@@ -75,7 +79,7 @@ pub fn start() {
                 std::thread::sleep(Duration::from_secs(if quick { 5 } else { 60 }));
                 // the new one takes over when nobody is looking. Windows Installer would ask for admin rights, so
                 // that one waits for a click
-                if matches!(state(), State::Ready(..)) && !from_msi() && prefs::get("app.updates") == "auto" && (quick || desk::away() > Duration::from_secs(240)) {
+                if matches!(state(), State::Ready(..)) && !from_msi() && prefs::get("app.updates") == "auto" && QUIET_TRIES.load(Relaxed) < ENOUGH && (quick || desk::away() > Duration::from_secs(240)) {
                     hand(Event::Restart(true));
                 }
             }
@@ -286,11 +290,32 @@ pub fn on_the_way_out() {
 fn swap(exe: &Path, new: &Path) -> std::io::Result<()> {
     let (old, next) = (exe.with_extension("old"), exe.with_extension("new"));
     let _ = std::fs::remove_file(&old);
-    std::fs::copy(new, &next)?;
-    std::fs::rename(exe, &old)?;
-    std::fs::rename(&next, exe).inspect_err(|_| {
-        let _ = std::fs::rename(&old, exe);
-    })
+    let done = std::fs::copy(new, &next).and_then(|_| moved(exe, &old)).and_then(|_| {
+        moved(&next, exe).inspect_err(|_| {
+            let _ = moved(&old, exe);
+        })
+    });
+    if done.is_err() {
+        let _ = std::fs::remove_file(&next);
+    }
+    done
+}
+
+/// Virus scanners read a new program for a moment, and a file that somebody reads cannot be renamed. They let go soon.
+fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut left = 20;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if left > 0 && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(100)),
+            r => return r,
+        }
+        left -= 1;
+    }
+}
+
+/// It did not work while nobody was looking. True when it is time to say so: once, after a few tries.
+pub fn failed_quietly() -> bool {
+    QUIET_TRIES.fetch_add(1, Relaxed) + 1 == ENOUGH
 }
 
 /// The copy that waits for Windows Installer: `--after-msi <msi> <exe>`.
@@ -349,5 +374,34 @@ mod tests {
         std::fs::remove_file(&new).unwrap();
         assert!(swap(&exe, &new).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
+    }
+
+    /// Virus scanners read a new program for a moment, and Windows does not rename a file that somebody reads.
+    #[test]
+    fn a_program_that_somebody_reads_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("gyre-swap-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (exe, new) = (d.join("gyre.exe"), d.join("new.exe"));
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::write(&new, "new").unwrap();
+        // reading, and others may read as well, but not rename
+        let read = || std::fs::OpenOptions::new().read(true).share_mode(1).open(&exe).unwrap();
+        let held = read();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(held);
+        });
+        swap(&exe, &new).unwrap();
+        t.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
+        // when it never lets go, the old one stays whole and nothing is left lying around
+        std::fs::write(&new, "newer").unwrap();
+        let held = read();
+        assert!(swap(&exe, &new).is_err());
+        drop(held);
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
+        assert!(!exe.with_extension("new").exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
