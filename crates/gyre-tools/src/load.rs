@@ -29,6 +29,8 @@ pub struct Want {
     pub what: What,
     /// The short side of the picture in pixels. 0 is the best there is.
     pub most: u32,
+    /// How tall that is on this page, when it is known. A wide film called 1080p is only 800 tall.
+    pub side: u32,
     /// `mp4`, `mp3`…
     pub file: String,
     /// Only this part, such as `1:20` to `2:05`.
@@ -90,6 +92,24 @@ pub fn sharp(h: u32) -> String {
     }
 }
 
+/// One sharpness that a page has.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Size {
+    /// What people call it, such as 1080.
+    pub name: u32,
+    /// The short side.
+    pub side: u32,
+    pub bytes: u64,
+}
+
+/// What a film of this size is called. Black bars that were cut off do not make it less sharp.
+fn called(w: u32, h: u32) -> u32 {
+    let (long, short) = (w.max(h), w.min(h));
+    if short == 0 { return long; }
+    let n = short.max(long * 9 / 16);
+    [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].into_iter().find(|s| n.abs_diff(*s) * 10 <= *s).unwrap_or(n)
+}
+
 /// Whether `Want::read` understands this word.
 pub fn knows(t: &str) -> bool {
     let t = t.to_lowercase();
@@ -113,7 +133,7 @@ pub struct Look {
     pub seconds: f64,
     pub thumb: String,
     /// The short side of the picture and about how many bytes it takes with its sound, sharpest first.
-    pub sizes: Vec<(u32, u64)>,
+    pub sizes: Vec<Size>,
     pub song: u64,
     pub live: bool,
     pub film: bool,
@@ -231,15 +251,17 @@ fn read(v: &Value, json: String) -> Option<Look> {
         let b = bytes(f) + if s(f, "acodec") == "none" { l.song } else { 0 };
         l.film = true;
         if tall == 0 { continue; }
-        match l.sizes.iter().position(|x| x.0 == tall) {
-            Some(i) => {
-                if b > 0 && worth(f, b) > best[i] { (l.sizes[i].1, best[i]) = (b, worth(f, b)); }
-            }
-            None => { l.sizes.push((tall, b)); best.push(if b > 0 { worth(f, b) } else { (0, false, false, 0) }); }
+        let it = Size { name: called(w as u32, h as u32), side: tall, bytes: b };
+        let good = if b > 0 { worth(f, b) } else { (0, false, false, 0) };
+        match l.sizes.iter().position(|x| x.name == it.name) {
+            // yt-dlp takes the tallest that is allowed
+            Some(i) if tall > l.sizes[i].side || tall == l.sizes[i].side && good > best[i] => (l.sizes[i], best[i]) = (it, good),
+            Some(_) => {}
+            None => { l.sizes.push(it); best.push(good); }
         }
     }
     if all.is_empty() { l.film = true; }
-    l.sizes.sort_by(|a, b| b.0.cmp(&a.0));
+    l.sizes.sort_by(|a, b| b.name.cmp(&a.name));
     l.subs = v.get("subtitles").and_then(Value::as_object).into_iter().flatten().map(|x| x.0.clone()).filter(|k| k != "live_chat").collect();
     l.json = json;
     Some(l)
@@ -303,7 +325,7 @@ pub fn seconds(t: &str) -> Option<f64> {
 pub fn args(w: &Want) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     let mut add = |a: &[&str]| v.extend(a.iter().map(|a| a.to_string()));
-    let res = if w.most > 0 { format!("res:{}", w.most) } else { "res".into() };
+    let res = if w.side > 0 { format!("res:{}", w.side) } else if w.most > 0 { format!("res:{}", w.most) } else { "res".into() };
     let sound = w.what == What::Sound;
     if sound {
         add(&["-f", "ba/b", "-x"]);
@@ -341,7 +363,8 @@ pub fn args(w: &Want) -> Vec<String> {
         let lang: Vec<String> = lang.split([',', ' ']).map(str::trim).filter(|l| !l.is_empty()).map(|l| if l == "all" { l.into() } else { format!("{l}.*,{l}") }).collect();
         add(&["--write-subs", "--sub-langs", &format!("{},-live_chat", if lang.is_empty() { "en.*,en".into() } else { lang.join(",") })]);
         if prefs::on("load.auto") { add(&["--write-auto-subs"]); }
-        if subs == "in" { add(&["--embed-subs"]); } else { add(&["--convert-subs", "srt"]); }
+        // inside means inside, not beside as well
+        if subs == "in" { add(&["--embed-subs", "--compat-options", "no-keep-subs"]); } else { add(&["--convert-subs", "srt"]); }
     }
     if prefs::on("load.split") { add(&["--split-chapters", "-o", "chapter:%(title).120B - %(section_number)02d %(section_title).80B.%(ext)s"]); }
     if let (a, Some(b)) = (seconds(&w.from).unwrap_or(0.0), seconds(&w.to).or(seconds(&w.from).map(|_| f64::INFINITY))) {
@@ -366,6 +389,8 @@ pub fn args(w: &Want) -> Vec<String> {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Now {
     pub says: String,
+    /// What the page would not give.
+    pub without: &'static str,
     /// The whole way. None while FFmpeg works, which does not say how far it is.
     pub at: Option<f32>,
     pub have: u64,
@@ -495,9 +520,10 @@ pub fn save(url: &str, w: &Want, opts: &[String], work: &Path, to: &Path, stop: 
     let json = work.join("page.json");
     // the page was read a moment ago: no need to ask again
     let fresh = json.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() < 3 * 3600);
-    let run = |known: bool, ear: &mut Ear, say: &mut dyn FnMut(&Now)| -> Result<(bool, String)> {
+    let run = |known: bool, bare: bool, ear: &mut Ear, say: &mut dyn FnMut(&Now)| -> Result<(bool, String)> {
         let mut c = gyre_engines::tools::hidden_command(&exe);
         c.args(&a);
+        if bare { c.args(["--no-write-subs", "--no-write-auto-subs", "--no-embed-subs"]); }
         if known { c.arg("--load-info-json").arg(&json); } else { c.arg("--").arg(url); }
         let mut c = Tied::start(c.current_dir(work))?;
         // the way of the transfer is told on one channel, the steps after it on the other, between the complaints
@@ -523,14 +549,20 @@ pub fn save(url: &str, w: &Want, opts: &[String], work: &Path, to: &Path, stop: 
         Ok((ok, err))
     };
     if !fresh { ear.now.says = "Reading the page".into(); say(&ear.now); }
-    let (mut ok, mut err) = run(fresh, &mut ear, say)?;
+    let (mut ok, mut err) = run(fresh, false, &mut ear, say)?;
+    // a film is worth more than its subtitles, and YouTube is quick to refuse those
+    let bare = !ok && !stop.is_cancelled() && err.contains("video subtitles");
+    if bare {
+        ear.now.without = "subtitles";
+        (ok, err) = run(fresh, true, &mut ear, say)?;
+    }
     if !ok && !stop.is_cancelled() {
         // addresses run out, and sites change: read the page again, with the newest yt-dlp when that does not help
         for renew in [false, true] {
             if renew && !link::renew(stop) || !renew && !fresh { continue; }
-            ear = Ear { file: w.file.clone(), cut, now: Now { says: "Reading the page again".into(), title: ear.now.title.clone(), thumb: ear.now.thumb.clone(), ..Default::default() }, ..Default::default() };
+            ear = Ear { file: w.file.clone(), cut, now: Now { says: "Reading the page again".into(), title: ear.now.title.clone(), thumb: ear.now.thumb.clone(), without: ear.now.without, ..Default::default() }, ..Default::default() };
             say(&ear.now);
-            (ok, err) = run(false, &mut ear, say)?;
+            (ok, err) = run(false, bare, &mut ear, say)?;
             if ok || stop.is_cancelled() { break; }
         }
     }
@@ -588,7 +620,8 @@ mod tests {
             "formats": [{"ext": "mhtml", "vcodec": "none"}, {"vcodec": "none", "acodec": "opus", "filesize": 1000}, {"vcodec": "avc1", "acodec": "none", "width": 1920, "height": 1080, "filesize": 9000}, {"vcodec": "vp9", "acodec": "none", "width": 1080, "height": 1920, "tbr": 1.0}, {"vcodec": "avc1", "acodec": "mp4a", "width": 640, "height": 360, "filesize_approx": 500}]});
         let l = read(&v, "x".into()).unwrap();
         assert_eq!((l.title.as_str(), l.by.as_str(), l.site.as_str(), l.song), ("A film", "Somebody", "YouTube", 1000));
-        assert_eq!(l.sizes, [(1080, 10000), (360, 500)], "the short side counts, and the sound with it");
+        assert_eq!(l.sizes, [Size { name: 1080, side: 1080, bytes: 10000 }, Size { name: 360, side: 360, bytes: 500 }], "the short side counts, and the sound with it");
+        assert_eq!([(1920, 818), (2048, 872), (640, 272), (1440, 1080), (608, 1080), (2560, 1080), (0, 500)].map(|s| called(s.0, s.1)), [1080, 1080, 360, 1080, 608, 1440, 500]);
         assert_eq!((l.thumb.as_str(), l.subs.clone(), l.film), ("https://i.org/m.jpg", vec!["en".to_string()], true));
         let v = json!({"title": "Many", "extractor_key": "YoutubeTab", "entries": [{"title": "One", "url": "https://a.org/1", "duration": 5}, {"title": "gone", "url": "x"}, {"url": "https://a.org/2"}]});
         let l = read(&v, String::new()).unwrap();
@@ -656,8 +689,9 @@ mod tests {
         }
         let f = save(&url, &w, &args(&w), &work, Path::new(&std::env::var("GYRE_OUT").unwrap()), &stop, &mut |n| {
             if n.says != last || last.is_empty() { println!("{:5.1} s  {} {:?} {} of {}, {:.1} MB/s", t.elapsed().as_secs_f32(), n.says, n.at, n.have, n.of, n.speed / 1e6); last = n.says.clone(); }
+            if !n.without.is_empty() { last = format!("{} (without {})", n.says, n.without); }
         }).unwrap();
-        println!("{:.1?} {f:?} {:?}", t.elapsed(), f[0].metadata().unwrap().len());
+        println!("{:.1?} without {last:?} {f:?} {:?}", t.elapsed(), f[0].metadata().unwrap().len());
         assert!(!work.exists());
     }
 }

@@ -94,7 +94,7 @@ fn to_json(l: &Load) -> Value {
     json!({
         "id": l.id, "url": l.url, "to": l.to, "opts": l.opts,
         "what": match w.what { What::Film => "film", What::Sound => "sound", What::Mute => "mute", What::Picture => "picture" },
-        "most": w.most, "file": w.file, "from": w.from, "until": w.to, "before": w.before,
+        "most": w.most, "side": w.side, "file": w.file, "from": w.from, "until": w.to, "before": w.before,
         "is": NAMES.iter().find(|n| n.1 == s.is).map_or("waits", |n| n.0), "at": s.at, "title": s.title, "thumb": s.thumb, "files": s.files, "size": s.size, "why": s.why,
     })
 }
@@ -103,7 +103,7 @@ fn from_json(v: &Value) -> Option<Load> {
     let t = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let list = |k: &str| v.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
     let what = match t("what").as_str() { "sound" => What::Sound, "mute" => What::Mute, "picture" => What::Picture, _ => What::Film };
-    let want = Want { what, most: v.get("most").and_then(Value::as_u64).unwrap_or(0) as u32, file: t("file"), from: t("from"), to: t("until"), before: t("before") };
+    let want = Want { what, most: v.get("most").and_then(Value::as_u64).unwrap_or(0) as u32, side: v.get("side").and_then(Value::as_u64).unwrap_or(0) as u32, file: t("file"), from: t("from"), to: t("until"), before: t("before") };
     let is = NAMES.iter().find(|n| n.0 == t("is")).map_or(Is::Waits, |n| n.1);
     let state = State { is, at: v.get("at").and_then(Value::as_f64).unwrap_or(0.0) as f32, title: t("title"), thumb: t("thumb"), files: list("files").into_iter().map(PathBuf::from).collect(), size: v.get("size").and_then(Value::as_u64).unwrap_or(0), why: t("why"), now: Now::default() };
     let to = PathBuf::from(t("to"));
@@ -269,6 +269,7 @@ fn work(l: &Arc<Load>) {
         Ok(files) => {
             l.change(|s| {
                 (s.is, s.at) = (Is::Done, 1.0);
+                s.why = if s.now.without.is_empty() { String::new() } else { format!("The page did not give its {}", s.now.without) };
                 s.size = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
                 if s.title.is_empty() { s.title = jobs::title(&files); }
                 s.files = files;
@@ -370,7 +371,7 @@ pub fn says(l: &Load, s: &State) -> String {
         Is::Failed => s.why.clone(),
         Is::Done => {
             let gone = s.files.first().is_none_or(|f| !f.exists());
-            if gone { "Not in its folder any more".into() } else { format!("{}, {}", l.want.says(), gyre_tools::size(s.size)) }
+            if gone { "Not in its folder any more".into() } else { format!("{}, {}{}", l.want.says(), gyre_tools::size(s.size), if s.why.is_empty() { String::new() } else { format!(". {}", s.why) }) }
         }
     }
 }
@@ -381,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_download_survives_a_restart() {
-        let want = Want { what: What::Mute, most: 720, file: "mkv".into(), from: "1:20".into(), to: "2:00".into(), before: "03 ".into() };
+        let want = Want { what: What::Mute, most: 720, side: 546, file: "mkv".into(), from: "1:20".into(), to: "2:00".into(), before: "03 ".into() };
         let l = Load { id: 7, url: "https://a.org/x".into(), opts: load::args(&want), want, to: PathBuf::from("C:\\Films"), state: Mutex::new(State { is: Is::Paused, at: 0.5, title: "A \"film\"".into(), files: vec!["C:\\a.mp4".into()], size: 9, ..Default::default() }), stop: Default::default(), busy: Default::default(), gone: AtomicBool::new(false), carded: AtomicBool::new(false) };
         let v: Value = serde_json::from_str(&to_json(&l).to_string()).unwrap();
         let b = from_json(&v).unwrap();

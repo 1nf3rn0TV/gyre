@@ -195,6 +195,7 @@ impl Downloads {
     fn fits(&self, l: Option<&Look>) -> Want {
         let mut w = self.want.clone();
         if l.is_some_and(|l| l.list.is_empty() && !l.film) && w.what != What::Sound { (w.what, w.file) = (What::Sound, prefs::get("load.song")); }
+        if let Some(z) = l.filter(|_| w.most > 0).and_then(|l| l.sizes.iter().find(|z| z.name <= w.most)) { w.side = z.side; }
         if self.cut { (w.from, w.to) = (self.from.text.trim().into(), self.to.text.trim().into()); }
         w
     }
@@ -496,7 +497,7 @@ impl Downloads {
                 }
             } else {
                 let sizes: Vec<(u32, u64)> = match &look {
-                    Some(l) if l.list.is_empty() => l.sizes.iter().filter(|z| z.0 >= 144).take(8).copied().collect(),
+                    Some(l) if l.list.is_empty() => l.sizes.iter().filter(|z| z.name >= 144).take(8).map(|z| (z.name, z.bytes)).collect(),
                     _ => [0, 2160, 1440, 1080, 720, 480, 360].map(|h| (h, 0)).into(),
                 };
                 let at = if want.most == 0 { 0 } else { sizes.iter().position(|z| z.0 > 0 && z.0 <= want.most).unwrap_or(sizes.len().max(1) - 1) };
@@ -511,7 +512,7 @@ impl Downloads {
                 if want.what == What::Sound {
                     prefs::set("load.bits", ["best", "320", "192", "128"][i.min(3)]);
                 } else {
-                    let h = match &look { Some(l) if l.list.is_empty() => l.sizes.iter().filter(|z| z.0 >= 144).nth(i).map_or(0, |z| z.0), _ => [0, 2160, 1440, 1080, 720, 480, 360][i.min(6)] };
+                    let h = match &look { Some(l) if l.list.is_empty() => l.sizes.iter().filter(|z| z.name >= 144).nth(i).map_or(0, |z| z.name), _ => [0, 2160, 1440, 1080, 720, 480, 360][i.min(6)] };
                     // the sharpest of this page means the sharpest of every page
                     self.want.most = if i == 0 { 0 } else { h };
                     prefs::set("load.most", &self.want.most.to_string());
