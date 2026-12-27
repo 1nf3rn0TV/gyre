@@ -247,7 +247,6 @@ pub fn shift(cues: &mut Vec<Cue>, by: f64, stretch: f64) {
     cues.iter_mut().for_each(|c| c.from = c.from.max(0.0));
 }
 
-/// The strange letters that come from reading UTF-8 as something else, put right.
 /// What was said, as text to read: one paragraph until there is a pause.
 pub fn prose(cues: &[Cue]) -> String {
     let (mut o, mut long, mut last) = (String::new(), 0, 0.0);
@@ -263,6 +262,7 @@ pub fn prose(cues: &[Cue]) -> String {
     o + "\n"
 }
 
+/// The strange letters that come from reading UTF-8 as something else, put right.
 pub fn mend(t: &str) -> Option<String> {
     let odd = ["Ã©", "Ã¨", "Ã ", "Ã§", "Ã¼", "Ã¶", "Ã¤", "Ã±", "â€™", "â€œ", "â€“", "Â "];
     if !odd.iter().any(|o| t.contains(o)) {

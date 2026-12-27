@@ -2,7 +2,8 @@
 //! the right click menu, starting with Windows, and the tray icon.
 
 use crate::text::Wide;
-use anyhow::{anyhow, Context, Result};
+use crate::words::tr;
+use anyhow::{anyhow, Result};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use windows::core::{w, HSTRING, PCWSTR};
@@ -17,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 // ---------- clipboard ----------
 
-unsafe fn put(format: u32, bytes: &[u8]) -> Result<()> {
+pub unsafe fn put(format: u32, bytes: &[u8]) -> Result<()> {
     let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
     let p = GlobalLock(h) as *mut u8;
     if p.is_null() {
@@ -29,7 +30,7 @@ unsafe fn put(format: u32, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn with_clipboard(f: impl FnOnce() -> Result<()>) -> Result<()> {
+pub fn with_clipboard(f: impl FnOnce() -> Result<()>) -> Result<()> {
     unsafe {
         // another app may be holding it for a moment
         let open = (0..20).any(|i| {
@@ -92,9 +93,9 @@ pub fn copy_files(files: &[PathBuf]) -> Result<()> {
 // ---------- folders ----------
 
 /// COM for the length of a scope. Shell windows need it on their own thread.
-struct Com;
+pub struct Com;
 impl Com {
-    fn new() -> Com {
+    pub fn new() -> Com {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         Com
     }
@@ -174,63 +175,38 @@ pub fn terminal(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// ---------- text in pictures ----------
-
-/// The windows crate keeps pointers into Windows' text reader for good, so COM must stay loaded once it is used:
-/// shut down in between, those pointers lead nowhere. This also lets any thread read text.
-fn keep_com() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let _ = unsafe { CoIncrementMTAUsage() };
-    });
-}
-
-pub fn can_read_text() -> bool {
-    static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *YES.get_or_init(|| {
-        keep_com();
-        std::thread::spawn(|| windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages().is_ok()).join().unwrap_or(false)
-    })
-}
-
-/// Windows' own text recognition. Nothing leaves this PC.
-pub fn read_text(file: &Path) -> Result<String> {
-    use windows::Graphics::Imaging::*;
-    use windows::Media::Ocr::OcrEngine;
-    use windows::Storage::Streams::*;
-    keep_com();
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().context("Windows has no text recognition for your language")?;
-    let img = gyre_engines::native::open(file)?;
-    let max = OcrEngine::MaxImageDimension()?;
-    let img = if img.width().max(img.height()) > max { img.resize(max, max, image::imageops::FilterType::Triangle) } else { img };
-    // small text reads much better when it is enlarged
-    let img = if img.width().max(img.height()) < 1000 { img.resize(img.width() * 2, img.height() * 2, image::imageops::FilterType::CatmullRom) } else { img };
-    let px = img.to_rgba8();
-    let bgra: Vec<u8> = px.pixels().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-    let writer = DataWriter::new()?;
-    writer.WriteBytes(&bgra)?;
-    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&writer.DetachBuffer()?, BitmapPixelFormat::Bgra8, px.width() as i32, px.height() as i32)?;
-    let found = engine.RecognizeAsync(&bitmap)?.join()?;
-    let lines: Vec<String> = found.Lines()?.into_iter().filter_map(|l| l.Text().ok()).map(|t| t.to_string()).collect();
-    Ok(lines.join("\r\n"))
-}
-
 // ---------- right click menu and starting with Windows ----------
 
 /// Written for this user only, so no admin rights are needed.
 const MENU: &str = r"Software\Classes\*\shell\Gyre";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
-fn reg_set(path: &str, name: &str, value: &str) -> Result<()> {
+pub fn reg_set(path: &str, name: &str, value: &str) -> Result<()> {
     let data = utf16(value);
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, Wide::new(path).ptr(), Wide::new(name).ptr(), REG_SZ.0, Some(data.as_ptr() as _), data.len() as u32).ok()? };
     Ok(())
 }
 
-fn reg_get(path: &str, name: &str) -> Option<String> {
+pub fn reg_get(path: &str, name: &str) -> Option<String> {
+    reg_read(HKEY_CURRENT_USER, path, name)
+}
+
+pub fn reg_machine(path: &str, name: &str) -> Option<String> {
+    reg_read(HKEY_LOCAL_MACHINE, path, name)
+}
+
+pub fn reg_remove(path: &str) -> Result<()> {
+    let gone = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, Wide::new(path).ptr()) };
+    if gone != ERROR_FILE_NOT_FOUND {
+        gone.ok()?;
+    }
+    Ok(())
+}
+
+fn reg_read(root: HKEY, path: &str, name: &str) -> Option<String> {
     let mut buf = vec![0u16; 2048];
     let mut n = (buf.len() * 2) as u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, Wide::new(path).ptr(), Wide::new(name).ptr(), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut n)).ok().ok()? };
+    unsafe { RegGetValueW(root, Wide::new(path).ptr(), Wide::new(name).ptr(), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut n)).ok().ok()? };
     buf.truncate((n as usize / 2).saturating_sub(1));
     Some(String::from_utf16_lossy(&buf))
 }
@@ -253,7 +229,7 @@ pub fn in_menu() -> bool {
 pub fn set_menu(on: bool) -> Result<()> {
     if on {
         let e = exe();
-        reg_set(MENU, "", "Open in Gyre")?;
+        reg_set(MENU, "", &tr("Open in Gyre"))?;
         reg_set(MENU, "Icon", &format!("\"{e}\",0"))?;
         // one entry for the whole selection, up to 100 files
         reg_set(MENU, "MultiSelectModel", "Player")?;
@@ -351,6 +327,8 @@ pub enum Pick {
     Menu,
     Start,
     Skins,
+    Shelf,
+    Undo,
     Quit,
 }
 
@@ -374,17 +352,19 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
     unsafe {
         let m = CreatePopupMenu().ok()?;
         let tick = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
-        let add = |id: usize, name: PCWSTR, on: bool| AppendMenuW(m, MF_STRING | tick(on), id, name);
+        let add = |id: usize, name: &str, on: bool| AppendMenuW(m, MF_STRING | tick(on), id, &HSTRING::from(&*tr(name)));
         let line = || AppendMenuW(m, MF_SEPARATOR, 0, None);
-        let _ = add(1, w!("Open Gyre"), false);
+        let _ = add(1, "Open Gyre", false);
         let _ = SetMenuDefaultItem(m, 1, 0);
-        let _ = add(5, w!("Skins folder"), false);
+        let _ = add(7, "Shelf", false);
+        let _ = add(8, "Undo last", false);
+        let _ = add(5, "Skins folder", false);
         let _ = line();
-        let _ = add(3, w!("Right click menu"), in_menu());
-        let _ = add(4, w!("Start with Windows"), at_start());
-        let _ = add(2, w!("Pause"), paused);
+        let _ = add(3, "Right click menu", in_menu());
+        let _ = add(4, "Start with Windows", at_start());
+        let _ = add(2, "Pause", paused);
         let _ = line();
-        let _ = add(6, w!("Quit"), false);
+        let _ = add(6, "Quit", false);
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         // without this the menu stays open when you click elsewhere
@@ -397,6 +377,8 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
             3 => Some(Pick::Menu),
             4 => Some(Pick::Start),
             5 => Some(Pick::Skins),
+            7 => Some(Pick::Shelf),
+            8 => Some(Pick::Undo),
             6 => Some(Pick::Quit),
             _ => None,
         }
@@ -435,38 +417,5 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("to/a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_dir(d.join("to")).unwrap().count(), 2);
         std::fs::remove_dir_all(d).unwrap();
-    }
-
-    /// Other tests keep COM loaded and would hide a reader that is gone too early, so this one gets a process of its own.
-    #[test]
-    fn text_reading_works_with_nothing_else_loaded() {
-        let me = std::env::current_exe().unwrap();
-        let end = std::process::Command::new(me).args(["--exact", "shell::tests::reads_text_from_a_picture"]).output().unwrap();
-        assert!(end.status.success(), "{}: {}", end.status, String::from_utf8_lossy(&end.stdout));
-    }
-
-    #[test]
-    fn reads_text_from_a_picture() {
-        if !can_read_text() {
-            return;
-        }
-        // drawn with the app's own text engine, so no picture has to be stored
-        let gpu = crate::gpu::Gpu::new().unwrap();
-        let text = crate::text::Text::new().unwrap();
-        let t = gpu.texture(640, 160).unwrap();
-        let c = crate::gpu::Canvas::on(&gpu, &t).unwrap();
-        gpu.clear(&c, [1.0; 4]);
-        unsafe {
-            gpu.d2d.SetTarget(&c.bitmap);
-            gpu.d2d.BeginDraw();
-            text.line("Holiday 2026", "Segoe UI", 64.0, 400.0, 620.0, false).unwrap().draw(&gpu.d2d, 40.0, 30.0, [0.0; 3], 1.0);
-            gpu.d2d.EndDraw(None, None).unwrap();
-        }
-        let (px, w, h) = gpu.read(&t).unwrap();
-        let p = std::env::temp_dir().join(format!("gyre-ocr-{}.png", std::process::id()));
-        image::save_buffer(&p, &px, w, h, image::ColorType::Rgba8).unwrap();
-        let got = read_text(&p).unwrap();
-        std::fs::remove_file(p).unwrap();
-        assert!(got.contains("Holiday") && got.contains("2026"), "{got}");
     }
 }

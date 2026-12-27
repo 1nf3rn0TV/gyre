@@ -1,27 +1,35 @@
-//! The running app: one hidden window for messages, the wheel, the cards and the studio, all on one thread.
+//! The running app: one hidden window for messages, the wheel, the cards, the studio and other windows, all on one thread.
 
-use crate::card::Card;
+use crate::card::{About, Card};
 use crate::compile;
 use crate::drop_target as drops;
 use crate::gpu::Gpu;
+use crate::jobs::{self, Job, Why};
 use crate::look::Dressed;
-use crate::overlay::{On, Overlay};
+use crate::overlay::{Later, On, Overlay};
 use crate::store::{self, Settings};
-use crate::studio::{Heard, Studio};
+use crate::studio::Studio;
 use crate::text::Text;
-use crate::{hook, shell};
+use crate::ui::{Heard, Panel};
+use crate::{ask, desk, hook, options, shell};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
+use gyre_tools::menu::{self, Slice};
+use gyre_tools::prefs;
+use gyre_tools::recipe::{Recipe, Step};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
-use windows::Win32::System::Threading::{CreateMutexW, INFINITE};
+use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject, INFINITE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MAIN: PCWSTR = w!("GyreMain");
@@ -33,7 +41,10 @@ const HELLO: usize = 0x67_79_72_65;
 const TOGETHER: Duration = Duration::from_millis(180);
 
 pub enum Event {
+    /// Which wheel, and whether the file was shaken instead of a key pressed.
     Key(usize),
+    Typed(u16),
+    Hotkey,
     Esc,
     Press((i32, i32)),
     Turn(isize),
@@ -45,8 +56,28 @@ pub enum Event {
     Show,
     TrayMenu,
     CardClick(isize),
-    Studio(Heard),
-    StudioClosed,
+    /// Something happened in this window.
+    Heard(isize, Heard),
+    Closed(isize),
+    Dropped(isize, Vec<PathBuf>),
+    /// The person starts to drag files out of this window.
+    DragOut(isize, Vec<PathBuf>),
+    /// Do this with these files.
+    Do(Slice, Vec<PathBuf>),
+    /// The same again, with the password.
+    Unlock(Arc<Job>, String),
+    /// Work that belongs in a card in the corner.
+    Watch(Arc<Job>),
+    /// Work stopped at a file with a password.
+    Locked(Arc<Job>),
+    /// Say something short in the corner.
+    Tell(String, String),
+    /// Open the wheel for these files, without a drag.
+    Wheel(Vec<PathBuf>),
+    /// Settings were changed.
+    Changed,
+    /// Install the new version.
+    Restart,
     Paused,
 }
 
@@ -56,18 +87,35 @@ thread_local! {
     static APP: Cell<*mut App> = const { Cell::new(std::ptr::null_mut()) };
 }
 
+/// From the thread of the windows only.
 pub fn send(e: Event) {
     EVENTS.with(|q| q.borrow_mut().push_back(e));
 }
 
-/// Keep drawing while the studio is being moved or resized.
-pub fn while_moving() {
+static HOME: AtomicIsize = AtomicIsize::new(0);
+
+/// From any thread: something changed, look again.
+pub fn wake() {
+    let _ = unsafe { PostMessageW(Some(HWND(HOME.load(Relaxed) as _)), WM_NULL, WPARAM(0), LPARAM(0)) };
+}
+
+/// Windows runs a loop of its own while a window is moved or a file is dragged out. Keep everything alive in it.
+/// `first` is drawn at once, so it never shows stretched.
+pub fn while_moving(first: Option<HWND>) {
     let app = APP.with(|a| a.replace(std::ptr::null_mut()));
     if !app.is_null() {
         // SAFETY: the pointer is only here between two uses of the app in `run`, on this same thread
-        unsafe { (*app).draw_studio() };
+        unsafe { (*app).beat(first) };
         APP.with(|a| a.set(app));
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    Wheel,
+    Card(isize),
+    Studio,
+    Panel(isize),
 }
 
 pub struct App {
@@ -79,6 +127,7 @@ pub struct App {
     overlay: Overlay,
     cards: Vec<Card>,
     studio: Option<Studio>,
+    panels: Vec<Box<dyn Panel>>,
     waiting: Vec<PathBuf>,
     waited: Option<Instant>,
 }
@@ -86,6 +135,9 @@ pub struct App {
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let at = (wp.0 as i32, lp.0 as i32);
     match m {
+        hook::WM_APP_TYPED => send(Event::Typed(wp.0 as u16)),
+        WM_HOTKEY => send(Event::Hotkey),
+        WM_TIMER => while_moving(None),
         hook::WM_APP_WHEEL_KEY => send(Event::Key(wp.0)),
         hook::WM_APP_DRAG_END => send(Event::Up),
         hook::WM_APP_ESC => send(Event::Esc),
@@ -200,32 +252,63 @@ impl App {
         class(WHEEL, Some(quiet_proc))?;
         class(CARD, Some(quiet_proc))?;
         let main = unsafe { CreateWindowExW(Default::default(), MAIN, w!("Gyre"), WS_POPUP, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)? };
+        HOME.store(main.0 as isize, Relaxed);
         let overlay = Overlay::new(&gpu, floating(WHEEL)?)?;
         drops::register(main.0 as usize, overlay.hwnd.0 as usize).map_err(anyhow::Error::msg)?;
         hook::install(main.0 as usize);
         shell::tray(main, settings.paused);
         shell::follow_exe();
-        Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, waiting: vec![], waited: None })
+        std::thread::spawn(gyre_tools::sweep);
+        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None };
+        app.apply();
+        Ok(app)
+    }
+
+    /// Settings that Windows has to know about.
+    fn apply(&self) {
+        options::apply();
+        unsafe {
+            let _ = UnregisterHotKey(Some(self.main), 1);
+            if prefs::on("wheel.hotkey") && RegisterHotKey(Some(self.main), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
+                log("Ctrl + Alt + Space belongs to another app");
+            }
+        }
     }
 
     fn handle(&mut self, e: Event) -> Result<()> {
         match e {
             Event::Key(k) if !self.settings.paused => self.overlay.key(&self.gpu, &self.dress, k)?,
             Event::Key(_) => {}
+            Event::Typed(k) => {
+                if let Some((s, f)) = self.overlay.typed(k) {
+                    self.act(&s, f)?;
+                }
+            }
+            Event::Hotkey if self.overlay.on == On::Hidden => self.hotkey()?,
+            Event::Hotkey => self.overlay.escape(),
             Event::Esc => self.overlay.escape(),
-            Event::Press(p) => self.overlay.press(p),
+            Event::Press(p) => {
+                if let Some((s, f)) = self.overlay.press(p) {
+                    self.act(&s, f)?;
+                }
+            }
             Event::Turn(by) => self.overlay.turn(by),
             Event::Up => self.overlay.released(),
             Event::Enter => {
-                let files = drops::take();
-                self.overlay.entered(&self.gpu, &self.dress, files);
+                let d = drops::now();
+                self.overlay.entered(&self.gpu, &self.dress, d.paths, if d.promised { Later::Dropped } else { Later::Nothing });
             }
-            Event::Drop(p) => self.overlay.choose(p),
+            Event::Drop(p) => {
+                if let Some((s, f)) = self.overlay.choose(p) {
+                    self.act(&s, f)?;
+                }
+            }
             Event::Leave => self.overlay.left(),
             Event::Files(f) => {
                 self.waiting.extend(f);
                 self.waited = Some(Instant::now());
             }
+            Event::Wheel(f) => self.overlay.open_for(&self.gpu, &self.dress, f, Later::Nothing)?,
             Event::Show => self.studio()?,
             Event::TrayMenu => match shell::tray_menu(self.main, self.settings.paused) {
                 Some(shell::Pick::Open) => self.studio()?,
@@ -241,21 +324,52 @@ impl App {
                     std::fs::create_dir_all(&d)?;
                     shell::open(&d.display().to_string());
                 }
+                Some(shell::Pick::Shelf) => self.shelf(vec![])?,
+                Some(shell::Pick::Undo) => match jobs::undo_last() {
+                    Ok(what) => self.tell("Undone", &what)?,
+                    Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
+                },
                 Some(shell::Pick::Quit) => unsafe { DestroyWindow(self.main)? },
                 None => {}
             },
-            Event::Studio(h) => {
-                if let Some(s) = &mut self.studio {
-                    s.hear(h);
+            Event::Heard(h, e) => {
+                if let Some(s) = self.studio.as_mut().filter(|s| s.hwnd.0 as isize == h) {
+                    s.ui.hear(e);
+                } else if let Some(p) = self.panel(h) {
+                    p.win().hear(e);
                 }
             }
-            Event::StudioClosed => {
-                if let Some(s) = self.studio.take() {
-                    let h = s.hwnd;
-                    drop(s);
-                    unsafe { DestroyWindow(h)? };
+            Event::Closed(h) => {
+                if self.studio.as_ref().is_some_and(|s| s.hwnd.0 as isize == h) {
+                    if let Some(s) = self.studio.take() {
+                        let h = s.hwnd;
+                        drop(s);
+                        unsafe { DestroyWindow(h)? };
+                    }
                 }
+                self.panels.retain_mut(|p| p.win().hwnd.0 as isize != h);
             }
+            Event::Dropped(h, files) => match self.panel(h) {
+                Some(p) => p.files(files),
+                None => self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing)?,
+            },
+            Event::DragOut(..) => {} // only makes sense in the outer loop, see `run`
+            Event::Do(s, f) => self.act(&s, f)?,
+            Event::Unlock(job, password) => {
+                let again = jobs::start(job.recipe.clone(), &job.says, job.files.clone(), &password);
+                self.watch(again)?;
+            }
+            Event::Watch(job) => self.watch(job)?,
+            Event::Locked(job) => {
+                let p = ask::Ask::password(&self.gpu, job)?;
+                self.panels.push(Box::new(p));
+            }
+            Event::Tell(a, b) => self.tell(&a, &b)?,
+            Event::Changed => {
+                self.settings.save()?;
+                self.apply();
+            }
+            Event::Restart => {}
             Event::Paused => shell::tray(self.main, self.settings.paused),
             Event::CardClick(h) => {
                 if let Some(c) = self.cards.iter_mut().find(|c| c.hwnd.0 as isize == h) {
@@ -264,6 +378,171 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn panel(&mut self, h: isize) -> Option<&mut Box<dyn Panel>> {
+        self.panels.iter_mut().filter_map(|p| (p.win().hwnd.0 as isize == h).then_some(p)).next()
+    }
+
+    /// Ctrl + Alt + Space: what is picked in Explorer, or else what was copied.
+    fn hotkey(&mut self) -> Result<()> {
+        let files = desk::selection();
+        if !files.is_empty() {
+            return self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing);
+        }
+        match desk::clipboard() {
+            Some(desk::Clip::Files(f)) => self.overlay.open_for(&self.gpu, &self.dress, f, Later::Nothing),
+            Some(c) => {
+                let name = match &c {
+                    desk::Clip::Picture(_) => "Copied picture.png",
+                    desk::Clip::Text(t) if desk::link(t).is_some() => "Copied link.url",
+                    _ => "Copied text.txt",
+                };
+                self.overlay.open_for(&self.gpu, &self.dress, vec![name.into()], Later::Copied(c))
+            }
+            None => self.tell("Nothing picked", "Pick files in Explorer or copy something"),
+        }
+    }
+
+    /// Do what a slice says.
+    fn act(&mut self, slice: &Slice, files: Vec<PathBuf>) -> Result<()> {
+        if let Err(e) = self.act_now(slice, files) {
+            let why = jobs::plain(&e);
+            if self.overlay.on == On::Open { self.overlay.fail(why) } else { self.tell("Not done", &why)? }
+        }
+        Ok(())
+    }
+
+    fn act_now(&mut self, slice: &Slice, files: Vec<PathBuf>) -> Result<()> {
+        let mut recipe = Recipe::parse(&slice.recipe)?;
+        let is_app = |s: &Step| menu::is_app(&s.verb);
+        if recipe.0.first().is_some_and(is_app) {
+            let first = recipe.0.remove(0);
+            return self.step(first, recipe, slice, files);
+        }
+        // the first question there is; the window asks the others itself
+        if let Some(a) = recipe.asks().into_iter().next() {
+            self.overlay.close();
+            if ask::file(&a, &mut recipe)? {
+                if recipe.asks().is_empty() {
+                    return self.act_now(&Slice { recipe: recipe.to_string(), ..slice.clone() }, files);
+                }
+            } else if a.starts_with("?file") {
+                return Ok(());
+            }
+            self.panels.push(Box::new(ask::Ask::new(&self.gpu, recipe, slice, files)?));
+            return Ok(());
+        }
+        let job = jobs::start(recipe, &slice.says, files, "");
+        self.follow(job)
+    }
+
+    /// Show this work on the wheel when it is open, or else in a card.
+    fn follow(&mut self, job: Arc<Job>) -> Result<()> {
+        if self.overlay.on == On::Open {
+            self.overlay.work(job);
+            return Ok(());
+        }
+        self.watch(job)
+    }
+
+    fn watch(&mut self, job: Arc<Job>) -> Result<()> {
+        self.card(About::Work(job))
+    }
+
+    pub fn tell(&mut self, title: &str, note: &str) -> Result<()> {
+        self.card(About::Say(title.into(), note.into()))
+    }
+
+    fn card(&mut self, about: About) -> Result<()> {
+        // the lowest free place
+        let row = (0..).find(|r| self.cards.iter().all(|c| c.row != *r)).unwrap_or(0);
+        self.cards.push(Card::new(&self.gpu, floating(CARD)?, about, row)?);
+        Ok(())
+    }
+
+    /// Steps that need a window, the clipboard or Explorer. `rest` comes after an editor.
+    fn step(&mut self, first: Step, rest: Recipe, slice: &Slice, files: Vec<PathBuf>) -> Result<()> {
+        let name = jobs::title(&files);
+        let one = files.first().context("There are no files")?.clone();
+        let list = |f: &dyn Fn(&Path) -> String| files.iter().map(|p| f(p)).collect::<Vec<_>>().join("\r\n");
+        let to = first.args.first().map(String::as_str).unwrap_or_default();
+        let copied = |app: &mut App| if app.overlay.on == On::Open { app.overlay.done("Copied", &name) };
+        match first.verb.as_str() {
+            "copy" => {
+                shell::copy_files(&files)?;
+                copied(self);
+            }
+            "copy-path" => {
+                shell::copy_text(&list(&|p| p.display().to_string()))?;
+                copied(self);
+            }
+            "copy-name" => {
+                shell::copy_text(&list(&|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()))?;
+                copied(self);
+            }
+            "copy-picture" => {
+                let job = jobs::quick(&name, &slice.says, vec![one.clone()], move |j| {
+                    let img = gyre_tools::run::open_picture(&one, j.cx(&|_| {}))?;
+                    desk::copy_picture(&img)?;
+                    Ok(jobs::Finished { title: "Copied".into(), note: format!("{} x {}", img.width(), img.height()), files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            "copy-hash" => {
+                let job = jobs::quick(&name, &slice.says, vec![one.clone()], move |_| {
+                    let h = gyre_tools::net::hash_file(&one)?;
+                    shell::copy_text(&h)?;
+                    Ok(jobs::Finished { title: "Copied".into(), note: format!("{}...", &h[..16]), files: vec![] })
+                });
+                self.follow(job)?;
+            }
+            v @ ("copy-to" | "move-to") => {
+                let mv = v == "move-to";
+                let dir = match desk::known(to) {
+                    Some(d) => d,
+                    None => {
+                        self.overlay.close();
+                        match shell::pick_folder(if mv { "Move here" } else { "Copy here" })? {
+                            Some(d) => d,
+                            None => return Ok(()),
+                        }
+                    }
+                };
+                let job = jobs::quick(&name, &slice.says, files, move |j| jobs::carry(&j.files, &dir, mv));
+                self.follow(job)?;
+            }
+            "reveal" => {
+                self.overlay.close();
+                shell::reveal(&one);
+            }
+            "terminal" => {
+                self.overlay.close();
+                shell::terminal(&one)?;
+            }
+            "open-with" => {
+                self.overlay.close();
+                desk::open_with(&one)?;
+            }
+            "share" => {
+                desk::share(self.overlay.hwnd, &files)?;
+                self.overlay.close();
+            }
+            "shelf" => {
+                self.overlay.close();
+                self.shelf(files)?;
+            }
+            _ => {
+                self.overlay.close();
+                let _ = rest;
+                self.tell("Not there yet", &first.verb)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn shelf(&mut self, _files: Vec<PathBuf>) -> Result<()> {
+        self.tell("Not there yet", "shelf")
     }
 
     fn studio(&mut self) -> Result<()> {
@@ -289,28 +568,77 @@ impl App {
         }
     }
 
-    fn frame(&mut self, i: usize, wheel: bool) -> Result<()> {
-        if wheel && i == 0 {
-            if let Some(job) = self.overlay.frame(&self.gpu, &self.text, &self.dress)? {
-                let h = floating(CARD)?;
-                self.cards.push(Card::new(&self.gpu, h, job, self.cards.len())?);
+    /// Everything that can be drawn now, and what Windows signals when it wants the next frame of it.
+    fn ready(&mut self) -> Vec<(Which, HANDLE)> {
+        let mut v: Vec<(Which, HANDLE)> = self.overlay.ready().map(|h| (Which::Wheel, h)).into_iter().collect();
+        v.extend(self.cards.iter().map(|c| (Which::Card(c.hwnd.0 as isize), c.surface.ready)));
+        v.extend(self.studio.as_ref().filter(|s| s.visible()).map(|s| (Which::Studio, s.surface.ready)));
+        v.extend(self.panels.iter_mut().filter_map(|p| {
+            let w = p.win();
+            (w.awake() && w.visible()).then_some((Which::Panel(w.hwnd.0 as isize), w.surface.ready))
+        }));
+        v.truncate(60); // Windows waits for 63 things at most
+        v
+    }
+
+    fn frame(&mut self, which: Which) -> Result<()> {
+        match which {
+            Which::Wheel => {
+                if let Some(job) = self.overlay.frame(&self.gpu, &self.text, &self.dress)? {
+                    if job.look(|s| matches!(s.end, Some(Err(Why::Locked)))) { send(Event::Locked(job)) } else { self.watch(job)? }
+                }
             }
-            return Ok(());
-        }
-        if i - wheel as usize == self.cards.len() {
-            self.draw_studio();
-            return Ok(());
-        }
-        if let Some(c) = self.cards.get_mut(i - wheel as usize) {
-            c.frame(&self.gpu, &self.text, &self.dress)?;
-            if c.gone {
-                let c = self.cards.remove(i - wheel as usize);
-                let h = c.hwnd;
-                drop(c);
-                unsafe { DestroyWindow(h)? };
+            Which::Studio => self.draw_studio(),
+            Which::Card(h) => {
+                if let Some(i) = self.cards.iter().position(|c| c.hwnd.0 as isize == h) {
+                    self.cards[i].frame(&self.gpu, &self.text, &self.dress)?;
+                    if self.cards[i].gone {
+                        let c = self.cards.remove(i);
+                        let h = c.hwnd;
+                        drop(c);
+                        unsafe { DestroyWindow(h)? };
+                    }
+                }
+            }
+            Which::Panel(h) => {
+                if let Some(i) = self.panels.iter_mut().position(|p| p.win().hwnd.0 as isize == h) {
+                    if let Err(e) = self.panels[i].frame(&self.gpu, &self.text, &self.dress) {
+                        log(&format!("{e:#}"));
+                        self.panels.remove(i);
+                    }
+                }
             }
         }
         Ok(())
+    }
+
+    /// One turn of everything, for while another loop runs.
+    fn beat(&mut self, first: Option<HWND>) {
+        self.answer();
+        for (which, h) in self.ready() {
+            let now = match which {
+                Which::Studio => first.is_some() && self.studio.as_ref().map(|s| s.hwnd) == first,
+                Which::Panel(p) => first.is_some_and(|f| f.0 as isize == p),
+                _ => false,
+            };
+            if now || unsafe { WaitForSingleObject(h, 0) } == WAIT_OBJECT_0 {
+                if let Err(e) = self.frame(which) {
+                    log(&format!("{e:#}"));
+                }
+            }
+        }
+    }
+
+    /// Answer everything that happened since the last time.
+    fn answer(&mut self) {
+        while let Some(e) = EVENTS.with(|q| q.borrow_mut().pop_front()) {
+            if let Err(e) = self.handle(e) {
+                log(&format!("{e:#}"));
+            }
+        }
+        if let Err(e) = self.idle() {
+            log(&format!("{e:#}"));
+        }
     }
 
     fn idle(&mut self) -> Result<()> {
@@ -318,7 +646,7 @@ impl App {
         if self.waited.is_some_and(|t| t.elapsed() > TOGETHER) {
             self.waited = None;
             let files = std::mem::take(&mut self.waiting);
-            self.overlay.open_for(&self.gpu, &self.dress, files)?;
+            self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing)?;
         }
         Ok(())
     }
@@ -348,22 +676,31 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
         send(Event::Show);
     }
     loop {
-        while let Some(e) = EVENTS.with(|q| q.borrow_mut().pop_front()) {
-            if let Err(e) = app.handle(e) {
+        // a drag out of a window runs inside Windows until it ends
+        let drag = EVENTS.with(|q| {
+            let mut q = q.borrow_mut();
+            let i = q.iter().position(|e| matches!(e, Event::DragOut(..)))?;
+            q.remove(i)
+        });
+        if let Some(Event::DragOut(h, files)) = drag {
+            APP.with(|a| a.set(&mut app));
+            unsafe { SetTimer(Some(app.main), 7, 8, None) };
+            let r = desk::drag_out(HWND(h as _), &files);
+            let _ = unsafe { KillTimer(Some(app.main), 7) };
+            APP.with(|a| a.set(std::ptr::null_mut()));
+            if let Err(e) = r {
                 log(&format!("{e:#}"));
             }
+            send(Event::Heard(h, Heard::Up));
         }
-        if let Err(e) = app.idle() {
-            log(&format!("{e:#}"));
-        }
-        let wheel = app.overlay.ready();
-        let studio = app.studio.as_ref().filter(|s| s.visible()).map(|s| s.surface.ready);
-        let ready: Vec<HANDLE> = wheel.into_iter().chain(app.cards.iter().map(|c| c.surface.ready)).chain(studio).collect();
+        app.answer();
+        let ready = app.ready();
+        let handles: Vec<HANDLE> = ready.iter().map(|r| r.1).collect();
         let pause = if matches!(app.overlay.on, On::Armed(_)) || app.waited.is_some() { 15 } else if ready.is_empty() { INFINITE } else { 1000 };
-        let r = unsafe { MsgWaitForMultipleObjectsEx(Some(&ready), pause, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+        let r = unsafe { MsgWaitForMultipleObjectsEx(Some(&handles), pause, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
         let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
-        if i < ready.len() {
-            if let Err(e) = app.frame(i, wheel.is_some()) {
+        if let Some((which, _)) = ready.get(i) {
+            if let Err(e) = app.frame(*which) {
                 log(&format!("{e:#}"));
                 app.overlay.hide(&app.gpu);
             }

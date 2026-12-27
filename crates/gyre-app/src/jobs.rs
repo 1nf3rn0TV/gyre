@@ -1,89 +1,15 @@
-//! What each wheel offers for the files being dragged, and doing it.
+//! Work in the background: running a recipe, putting the result where it belongs, and taking it back.
 
-use crate::shell;
-use anyhow::{anyhow, Context, Result};
-use gyre_engines::quick::{self, Quick};
-use gyre_engines::{engine_for, is_runnable, pdf};
-use gyre_formats::{by_path, common_targets, CancelToken, Category, Job as Plan, Options, Progress};
+use crate::{desk, shell};
+use anyhow::{anyhow, bail, Context, Result};
+use gyre_formats::CancelToken;
+use gyre_tools::helper::{Helper, Missing};
+use gyre_tools::kind::{ext_of, kind_of, show, Kind};
+use gyre_tools::recipe::Recipe;
+use gyre_tools::{prefs, run, Cx};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-
-pub const KINDS: [&str; 3] = ["Convert", "Tools", "Actions"];
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Action {
-    Convert(&'static str),
-    Quick(Quick),
-    ReadText,
-    CopyPath,
-    CopyFile,
-    CopyTo,
-    MoveTo,
-    Zip,
-    Terminal,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Slice {
-    pub label: String,
-    /// Second line in the middle while this slice is picked.
-    pub says: String,
-    pub action: Action,
-}
-
-const IMAGES: &[&str] = &["jpg", "png", "webp", "avif", "pdf", "gif", "ico", "tiff", "bmp"];
-const VIDEOS: &[&str] = &["mp4", "webm", "gif", "mp3", "mov", "mkv", "wav", "avi", "m4a"];
-const SOUNDS: &[&str] = &["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "aiff"];
-
-fn show(ext: &str) -> String {
-    if ext == "webp" { "WebP".into() } else { ext.to_uppercase() }
-}
-
-pub fn slices(kind: usize, files: &[PathBuf]) -> Vec<Slice> {
-    let quick = |label: &str, says: &str, action| Slice { label: label.into(), says: says.into(), action };
-    match kind {
-        0 => {
-            let Some(sources) = files.iter().map(|f| by_path(f).filter(|s| s.can_read && f.is_file())).collect::<Option<Vec<_>>>() else {
-                return vec![];
-            };
-            let to = common_targets(&sources);
-            let order = match sources.first().map(|s| s.category) {
-                Some(Category::Image) => IMAGES,
-                Some(Category::Video) => VIDEOS,
-                Some(Category::Audio) => SOUNDS,
-                _ => &["png", "jpg"],
-            };
-            order
-                .iter()
-                .filter_map(|e| to.iter().find(|t| t.ext == *e))
-                .filter(|t| sources.iter().all(|s| is_runnable(s, t)))
-                .take(8)
-                .map(|t| Slice { label: show(t.ext), says: format!("to {}", show(t.ext)), action: Action::Convert(t.ext) })
-                .collect()
-        }
-        1 => {
-            let offered = if files.iter().all(|f| f.is_file()) { quick::offered(files) } else { vec![] };
-            let mut out: Vec<Slice> = offered
-                .into_iter()
-                .filter(|q| *q != Quick::OnePdf || files.len() > 1)
-                .map(|q| Slice { label: q.label().into(), says: q.label().to_lowercase().replace(" mb", " MB").replace("pdf", "PDF"), action: Action::Quick(q) })
-                .collect();
-            if !files.is_empty() && files.iter().all(|f| by_path(f).is_some_and(|s| s.category == Category::Image && s.ext != "gif")) && shell::can_read_text() {
-                out.push(quick("Read text", "copy its text", Action::ReadText));
-            }
-            out
-        }
-        _ if files.is_empty() => vec![],
-        _ => vec![
-            quick("Copy path", "copy path", Action::CopyPath),
-            quick("Copy", "to clipboard", Action::CopyFile),
-            quick("Copy to", "pick a folder", Action::CopyTo),
-            quick("Move to", "pick a folder", Action::MoveTo),
-            quick("Zip", "into one zip", Action::Zip),
-            quick("Terminal", "open here", Action::Terminal),
-        ],
-    }
-}
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime};
 
 /// "holiday" for one file, "12 files" for more.
 pub fn title(files: &[PathBuf]) -> String {
@@ -93,29 +19,59 @@ pub fn title(files: &[PathBuf]) -> String {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Finished {
     pub title: String,
     pub note: String,
-    /// Shown in its folder when asked.
-    pub file: Option<PathBuf>,
+    pub files: Vec<PathBuf>,
+}
+
+/// Why there is no result.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Why {
+    Said(String),
+    Cancelled,
+    /// These have to be fetched first.
+    Missing(Vec<Helper>),
+    /// The file has a password, and this one did not open it.
+    Locked,
+}
+
+impl Why {
+    pub fn words(&self) -> String {
+        match self {
+            Why::Said(t) => t.clone(),
+            Why::Cancelled => "Cancelled".into(),
+            Why::Missing(h) => format!("This needs {}", h.first().map_or("a module", |h| h.info().name)),
+            Why::Locked => "This file has a password".into(),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct State {
     pub fraction: f32,
-    pub end: Option<std::result::Result<Finished, String>>,
+    /// Other work goes first.
+    pub waiting: bool,
+    pub end: Option<std::result::Result<Finished, Why>>,
 }
 
-/// Work that runs in the background.
 pub struct Job {
     pub title: String,
     pub says: String,
+    pub recipe: Recipe,
+    pub files: Vec<PathBuf>,
+    pub password: String,
     pub state: Mutex<State>,
     pub cancel: CancelToken,
+    /// Work that waits for this.
+    pub then: Option<Arc<Job>>,
 }
 
 impl Job {
+    pub fn cx<'a>(&'a self, say: &'a (dyn Fn(f32) + Sync)) -> Cx<'a> {
+        Cx { say, cancel: &self.cancel }
+    }
     pub fn look<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -124,41 +80,128 @@ impl Job {
     }
 }
 
-pub fn start(slice: &Slice, files: Vec<PathBuf>) -> Arc<Job> {
-    let job = Arc::new(Job { title: title(&files), says: slice.says.clone(), state: Default::default(), cancel: CancelToken::new() });
-    let (mine, action) = (job.clone(), slice.action);
+pub fn start(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str) -> Arc<Job> {
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None };
+    begin(job, work)
+}
+
+/// Other work that takes a moment, such as copying.
+pub fn quick(title: &str, says: &str, files: Vec<PathBuf>, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
+    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None }, f)
+}
+
+fn begin(job: Job, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
+    let job = Arc::new(job);
+    let mine = job.clone();
     std::thread::spawn(move || {
-        let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(action, &files, &mine)))
-            .unwrap_or_else(|_| Err(anyhow!("Something went wrong inside Gyre")));
+        let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mine))).unwrap_or_else(|_| Err(anyhow!("Something went wrong inside Gyre")));
+        let end = end.map_err(|e| why(&e, &mine));
+        if end.is_ok() {
+            crate::sound::play(crate::sound::Tone::Done);
+        }
         mine.change(|s| {
             s.fraction = 1.0;
-            s.end = Some(end.map_err(|e| plain(&e)));
+            s.waiting = false;
+            s.end = Some(end);
         });
+        crate::app::wake();
     });
     job
 }
 
+// ---------- modules on their way ----------
+
+static COMING: Mutex<Vec<(String, Arc<Job>)>> = Mutex::new(Vec::new());
+
+/// The fetch that is running for this module, or for one of its models.
+pub fn coming(id: &str) -> Option<Arc<Job>> {
+    let mut v = COMING.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|c| c.1.look(|s| s.end.is_none()));
+    v.iter().find(|c| c.0 == id).map(|c| c.1.clone())
+}
+
+/// Fetch a module, then go on with the work that wanted it.
+pub fn fetch(h: Helper, then: Option<Arc<Job>>) -> Arc<Job> {
+    fetching(h.id(), h.info().name, then, move |cx| gyre_tools::helper::fetch(h, cx))
+}
+
+/// Fetch one more model for a module.
+pub fn fetch_model(h: Helper, m: &'static gyre_tools::helper::Model) -> Arc<Job> {
+    fetching(&format!("{}/{}", h.id(), m.id), m.name, None, move |cx| gyre_tools::helper::fetch_model(h, m, cx))
+}
+
+fn fetching(id: &str, name: &str, then: Option<Arc<Job>>, f: impl FnOnce(Cx) -> Result<()> + Send + 'static) -> Arc<Job> {
+    if let Some(j) = coming(id).filter(|_| then.is_none()) {
+        return j;
+    }
+    let before = coming(id);
+    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then };
+    let job = begin(job, move |j| {
+        match before {
+            // someone else is fetching it already: follow along
+            Some(b) => loop {
+                let (f, end) = b.look(|s| (s.fraction, s.end.clone()));
+                j.change(|s| s.fraction = f);
+                j.cx(&|_| {}).go_on()?;
+                match end {
+                    Some(Ok(_)) => break,
+                    Some(Err(e)) => bail!("{}", e.words()),
+                    None => std::thread::sleep(Duration::from_millis(60)),
+                }
+            },
+            None => f(j.cx(&|f| j.change(|s| s.fraction = f.clamp(0.0, 1.0))))?,
+        }
+        Ok(Finished { title: "Ready".into(), note: "it can be used now".into(), files: vec![] })
+    });
+    COMING.lock().unwrap_or_else(|e| e.into_inner()).push((id.into(), job.clone()));
+    job
+}
+
+/// Copy or move files to a folder. Windows asks about names that are taken, and for admin rights when it must.
+pub fn carry(files: &[PathBuf], dir: &Path, mv: bool) -> Result<Finished> {
+    let there: Vec<bool> = files.iter().map(|f| f.file_name().is_some_and(|n| dir.join(n).exists())).collect();
+    if !shell::transfer(files, dir, mv, false)? {
+        bail!("Cancelled");
+    }
+    let mut p = Past { label: format!("{}, {}", title(files), if mv { "moved" } else { "copied" }), made: vec![], binned: vec![], moved: vec![], when: SystemTime::now(), undone: false };
+    let mut now = vec![];
+    for (f, taken) in files.iter().zip(there) {
+        let to = dir.join(f.file_name().unwrap_or_default());
+        if !taken && to.exists() {
+            if mv { p.moved.push((f.clone(), to.clone())) } else { p.made.push(to.clone()) }
+        }
+        now.push(to);
+    }
+    remember(p);
+    Ok(Finished { title: if mv { "Moved" } else { "Copied" }.into(), note: format!("to {}", dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy()), files: now })
+}
+
+fn why(e: &anyhow::Error, job: &Job) -> Why {
+    if job.cancel.is_cancelled() {
+        Why::Cancelled
+    } else if let Some(m) = e.chain().find_map(|c| c.downcast_ref::<Missing>()) {
+        Why::Missing(vec![m.0])
+    } else if e.chain().any(|c| c.is::<gyre_tools::pdf::Locked>()) {
+        Why::Locked
+    } else {
+        Why::Said(plain(e))
+    }
+}
+
 /// The shortest true thing to say about an error.
-fn plain(e: &anyhow::Error) -> String {
+pub fn plain(e: &anyhow::Error) -> String {
     let full = format!("{e:#}");
     let text = if full.contains("No space left") || full.contains("os error 112") {
         "The disk is full".to_string()
     } else if full.contains("os error 32") {
         "Another app is using this file".to_string()
+    } else if full.contains("os error 2)") || full.contains("os error 3)") {
+        "This file is no longer there".to_string()
     } else {
         e.to_string()
     };
     let mut c = text.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(text)
-}
-
-pub fn size(bytes: u64) -> String {
-    match bytes {
-        0..=999 => format!("{bytes} B"),
-        1_000..=999_499 => format!("{:.0} KB", bytes as f64 / 1e3),
-        999_500..=999_499_999 => format!("{:.1} MB", bytes as f64 / 1e6),
-        _ => format!("{:.2} GB", bytes as f64 / 1e9),
-    }
 }
 
 /// Can this app put a file in this folder without admin rights?
@@ -176,8 +219,18 @@ struct Place {
 }
 
 impl Place {
-    fn beside(file: &Path) -> Result<Place> {
-        let dir = file.parent().context("this file has no folder")?.to_path_buf();
+    /// What the settings say about results.
+    fn chosen(first: &Path) -> Result<Place> {
+        let own = first.parent().context("this file has no folder")?.to_path_buf();
+        let dir = match prefs::get("save.where").as_str() {
+            "folder" => Some(PathBuf::from(prefs::get("save.folder"))).filter(|d| d.is_dir()).unwrap_or(own),
+            "ask" => shell::pick_folder("Save here")?.ok_or_else(|| anyhow!("Cancelled"))?,
+            _ => own,
+        };
+        Place::new(dir)
+    }
+
+    fn new(dir: PathBuf) -> Result<Place> {
         if writable(&dir) {
             return Ok(Place { dir, real: None });
         }
@@ -188,7 +241,7 @@ impl Place {
 
     fn deliver(&self, made: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         let Some(real) = &self.real else { return Ok(made) };
-        let sent = shell::transfer(&made, real, true, true);
+        let sent = if made.is_empty() { Ok(true) } else { shell::transfer(&made, real, true, true) };
         let _ = std::fs::remove_dir_all(&self.dir);
         if sent? {
             Ok(made.iter().filter_map(|m| m.file_name().map(|n| real.join(n))).collect())
@@ -198,157 +251,176 @@ impl Place {
     }
 }
 
-fn run(action: Action, files: &[PathBuf], job: &Job) -> Result<Finished> {
-    let first = files.first().context("no files")?;
-    match action {
-        Action::CopyTo | Action::MoveTo => {
-            let done = match shell::pick_folder(if action == Action::MoveTo { "Move here" } else { "Copy here" })? {
-                Some(to) => shell::transfer(files, &to, action == Action::MoveTo, false)?,
-                None => false,
-            };
-            return Ok(Finished { title: if done { "Done" } else { "Cancelled" }.into(), note: String::new(), file: None });
-        }
-        Action::Terminal => {
-            shell::terminal(if first.is_dir() { first } else { first.parent().unwrap_or(first) })?;
-            return Ok(Finished { title: "Opened".into(), note: String::new(), file: None });
-        }
-        Action::ReadText => {
-            let mut all = Vec::new();
-            for (i, f) in files.iter().enumerate() {
-                all.push(shell::read_text(f)?);
-                job.change(|s| s.fraction = (i + 1) as f32 / files.len() as f32);
-            }
-            let text = all.join("\r\n\r\n").trim().to_string();
-            if text.is_empty() {
-                return Err(anyhow!("No text found in this picture"));
-            }
-            let words = text.split_whitespace().count();
-            shell::copy_text(&text)?;
-            return Ok(Finished { title: "Copied".into(), note: format!("{words} word{}", if words == 1 { "" } else { "s" }), file: None });
-        }
-        _ => {}
-    }
+// ---------- one after the other ----------
 
-    let place = Place::beside(first)?;
-    let total = files.len() as f32;
-    let (mut made, mut failed) = (Vec::new(), Vec::new());
-    let whole = matches!(action, Action::Zip) || (action == Action::Quick(Quick::OnePdf) && files.len() > 1);
-    if whole {
-        let mut sink = |p: Progress| {
-            if let Progress::Running { fraction, .. } = p {
-                job.change(|s| s.fraction = fraction);
-            }
-        };
-        let folder = first.parent().and_then(|p| p.file_name()).map_or("Files".into(), |n| n.to_string_lossy().into_owned());
-        let stem = if files.len() == 1 { title(files) } else { folder };
-        let dst = quick::free_name(&place.dir, &stem, if action == Action::Zip { "zip" } else { "pdf" });
-        let r = if action == Action::Zip { zip_all(files, &dst, &mut sink, &job.cancel) } else { pdf::write(files, &dst, &mut sink, &job.cancel) };
-        if let Err(e) = r {
-            let _ = std::fs::remove_file(&dst);
-            return Err(e);
-        }
-        made.push(dst);
-    } else {
-        for (i, f) in files.iter().enumerate() {
+static BUSY: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// A place in the queue for work that uses the whole computer.
+struct Turn;
+impl Turn {
+    fn wait(job: &Job) -> Result<Turn> {
+        let most = prefs::num("save.jobs").max(1.0) as usize;
+        let mut n = BUSY.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *n >= most {
+            job.change(|s| s.waiting = true);
             if job.cancel.is_cancelled() {
-                break;
+                bail!("Cancelled");
             }
-            let mut sink = |p: Progress| {
-                if let Progress::Running { fraction, .. } = p {
-                    job.change(|s| s.fraction = (i as f32 + fraction.clamp(0.0, 1.0)) / total);
-                }
-            };
-            let r = match action {
-                Action::Convert(ext) => Plan::plan(f, ext, Options { output_dir: Some(place.dir.clone()), ..Default::default() })
-                    .map_err(anyhow::Error::from)
-                    .and_then(|p| engine_for(&p).convert(&p, &mut sink, &job.cancel).map(|o| o.out)),
-                Action::Quick(q) => quick::run(q, f, &place.dir, &mut sink, &job.cancel),
-                _ => unreachable!("handled above"),
-            };
-            match r {
-                Ok(p) => made.push(p),
-                Err(e) => failed.push(e),
-            }
-            job.change(|s| s.fraction = (i + 1) as f32 / total);
+            n = BUSY.1.wait_timeout(n, Duration::from_millis(150)).unwrap_or_else(|e| e.into_inner()).0;
         }
+        *n += 1;
+        job.change(|s| s.waiting = false);
+        Ok(Turn)
     }
-    if job.cancel.is_cancelled() {
-        for m in &made {
-            let _ = std::fs::remove_file(m);
-        }
-        return Err(anyhow!("Cancelled"));
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *BUSY.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        BUSY.1.notify_one();
     }
-    if made.is_empty() {
-        return Err(failed.into_iter().next().unwrap_or_else(|| anyhow!("Nothing was made")));
-    }
-    let count = made.len();
-    let bytes: u64 = made.iter().filter_map(|m| m.metadata().ok()).map(|m| m.len()).sum();
-    let made = place.deliver(made)?;
-    let note = match (&made[..], failed.len()) {
-        ([one], 0) => format!("{}, {}", one.extension().map_or("File".into(), |e| show(&e.to_string_lossy())), size(bytes)),
-        (_, 0) => format!("{count} files, {}", size(bytes)),
-        (_, n) => format!("{count} done, {n} did not work"),
-    };
-    Ok(Finished { title: "Done".into(), note, file: made.into_iter().next() })
 }
 
-fn zip_all(files: &[PathBuf], dst: &Path, sink: &mut dyn FnMut(Progress), cancel: &CancelToken) -> Result<()> {
-    use std::io::{Read, Write};
-    let mut list = Vec::new();
-    fn walk(p: &Path, name: String, out: &mut Vec<(PathBuf, String, u64)>) -> Result<()> {
-        let m = std::fs::symlink_metadata(p)?;
-        if m.is_dir() {
-            out.push((p.to_path_buf(), format!("{name}/"), 0));
-            for d in std::fs::read_dir(p)? {
-                let d = d?;
-                walk(&d.path(), format!("{name}/{}", d.file_name().to_string_lossy()), out)?;
-            }
-        } else if m.is_file() {
-            out.push((p.to_path_buf(), name, m.len()));
-        }
-        Ok(())
+fn heavy(job: &Job) -> bool {
+    job.files.iter().any(|f| matches!(kind_of(f), Kind::Video | Kind::Gif | Kind::Audio)) || job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "upscale" | "background" | "film"))
+}
+
+fn work(job: &Job) -> Result<Finished> {
+    let missing = run::missing(&job.files, &job.recipe);
+    if let Some(m) = missing.first() {
+        return Err(anyhow!(Missing(*m)));
     }
-    for f in files {
-        walk(f, f.file_name().context("no name")?.to_string_lossy().into_owned(), &mut list)?;
-    }
-    let total = list.iter().map(|l| l.2).sum::<u64>().max(1);
-    let mut z = zip::ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(dst)?));
-    let (mut done, mut buf) = (0u64, vec![0u8; 1 << 18]);
-    for (path, name, len) in list {
-        let o = zip::write::SimpleFileOptions::default().large_file(len > 0xF000_0000);
-        if name.ends_with('/') {
-            z.add_directory(name, o)?;
-            continue;
-        }
-        z.start_file(name, o)?;
-        let mut f = std::fs::File::open(&path).with_context(|| format!("could not open {}", path.display()))?;
-        loop {
-            if cancel.is_cancelled() {
-                return Err(anyhow!("cancelled"));
+    let first = job.files.first().context("There are no files")?;
+    // words that are read need no folder
+    let place = if job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "read" | "count" | "check")) && job.recipe.0.len() == 1 { Place { dir: std::env::temp_dir(), real: None } } else { Place::chosen(first)? };
+    let _turn = if heavy(job) { Some(Turn::wait(job)?) } else { None };
+    let say = |f: f32| job.change(|s| s.fraction = f.clamp(0.0, 1.0));
+    let done = run::run(&job.files, &job.recipe, &place.dir, &job.password, Cx { say: &say, cancel: &job.cancel });
+    let done = match done {
+        Ok(d) => d,
+        Err(e) => {
+            if place.real.is_some() {
+                let _ = std::fs::remove_dir_all(&place.dir);
             }
-            let n = f.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            z.write_all(&buf[..n])?;
-            done += n as u64;
-            sink(Progress::Running { fraction: (done as f64 / total as f64).min(1.0) as f32, rate: None, eta: None });
+            return Err(e);
+        }
+    };
+    let text = done.text.trim().to_string();
+    if done.files.is_empty() {
+        if text.is_empty() {
+            return Err(anyhow!("Nothing was made"));
+        }
+        let words = text.split_whitespace().count();
+        shell::copy_text(&text)?;
+        return Ok(Finished { title: "Copied".into(), note: if words == 1 { "1 word".into() } else { format!("{words} words") }, files: vec![] });
+    }
+    let bytes: u64 = done.files.iter().map(|f| weight(f)).sum();
+    let mut made = place.deliver(done.files)?;
+    let mut binned = vec![];
+    if prefs::get("save.where") == "replace" && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
+        (made, binned) = replace(&job.files, made)?;
+    }
+    if prefs::on("save.copy") {
+        let _ = shell::copy_files(&made);
+    }
+    if prefs::on("save.show") {
+        if let Some(f) = made.first() {
+            shell::reveal(f);
         }
     }
-    z.finish()?.flush()?;
-    Ok(())
+    let note = match (&made[..], done.failed.len()) {
+        ([one], 0) => format!("{}, {}", if one.is_dir() { "Folder".into() } else { show(&ext_of(one)) }, gyre_tools::size(bytes)),
+        (_, 0) => format!("{} files, {}", made.len(), gyre_tools::size(bytes)),
+        (_, n) => format!("{} done, {n} did not work", made.len()),
+    };
+    remember(Past { label: format!("{}, {}", job.title, job.says), made: made.clone(), binned, moved: vec![], when: SystemTime::now(), undone: false });
+    Ok(Finished { title: "Done".into(), note, files: made })
+}
+
+fn weight(p: &Path) -> u64 {
+    if p.is_dir() { std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| weight(&e.path())).sum() } else { p.metadata().map_or(0, |m| m.len()) }
+}
+
+/// Every result takes the place of its original, which goes to the bin.
+fn replace(files: &[PathBuf], made: Vec<PathBuf>) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    desk::recycle(files)?;
+    let mut out = Vec::new();
+    for (f, m) in files.iter().zip(made) {
+        let to = f.with_extension(m.extension().unwrap_or_default());
+        out.push(if !to.exists() && std::fs::rename(&m, &to).is_ok() { to } else { m });
+    }
+    Ok((out, files.to_vec()))
+}
+
+// ---------- what was done ----------
+
+/// Something that was done, so it can be found again or taken back. Kept only until Gyre closes.
+#[derive(Debug, Clone)]
+pub struct Past {
+    pub label: String,
+    pub made: Vec<PathBuf>,
+    /// Originals in the bin.
+    pub binned: Vec<PathBuf>,
+    /// From where to where.
+    pub moved: Vec<(PathBuf, PathBuf)>,
+    pub when: SystemTime,
+    pub undone: bool,
+}
+
+static PAST: Mutex<Vec<Past>> = Mutex::new(Vec::new());
+
+pub fn remember(p: Past) {
+    let mut v = PAST.lock().unwrap_or_else(|e| e.into_inner());
+    v.push(p);
+    if v.len() > 80 {
+        v.remove(0);
+    }
+}
+
+/// Newest first.
+pub fn past() -> Vec<(usize, Past)> {
+    PAST.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().enumerate().rev().collect()
+}
+
+/// Put things back the way they were. New files go to the bin, never away for good.
+pub fn undo(i: usize) -> Result<String> {
+    let p = PAST.lock().unwrap_or_else(|e| e.into_inner()).get(i).cloned().context("There is nothing to undo")?;
+    if p.undone {
+        bail!("This was undone already");
+    }
+    let there: Vec<PathBuf> = p.made.iter().filter(|m| m.exists()).cloned().collect();
+    if !there.is_empty() {
+        desk::recycle(&there)?;
+    }
+    for f in &p.binned {
+        desk::restore(f)?;
+    }
+    for (from, to) in &p.moved {
+        if to.exists() && !from.exists() {
+            std::fs::rename(to, from).or_else(|_| shell::transfer(std::slice::from_ref(to), from.parent().unwrap_or(from), true, false).map(|_| ()))?;
+        }
+    }
+    if let Some(p) = PAST.lock().unwrap_or_else(|e| e.into_inner()).get_mut(i) {
+        p.undone = true;
+    }
+    Ok(p.label)
+}
+
+pub fn undo_last() -> Result<String> {
+    let last = past().into_iter().find(|p| !p.1.undone).context("There is nothing to undo")?;
+    undo(last.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gyre_tools::menu::{self, Page};
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gyre-jobs-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
-    fn wait(j: &Job) -> std::result::Result<Finished, String> {
+    fn wait(j: &Job) -> std::result::Result<Finished, Why> {
         for _ in 0..1500 {
             if let Some(e) = j.look(|s| s.end.clone()) {
                 return e;
@@ -357,8 +429,10 @@ mod tests {
         }
         panic!("never ended")
     }
-    fn named(kind: usize, files: &[PathBuf], label: &str) -> Slice {
-        slices(kind, files).into_iter().find(|s| s.label == label).unwrap_or_else(|| panic!("no {label}"))
+    fn go(page: Page, files: &[PathBuf], label: &str) -> std::result::Result<Finished, Why> {
+        let s = menu::wheel(page, files);
+        let s = s.iter().flat_map(|s| std::iter::once(s).chain(&s.subs)).find(|s| s.label == label).unwrap_or_else(|| panic!("no {label}"));
+        wait(&start(Recipe::parse(&s.recipe).unwrap(), &s.says, files.to_vec(), ""))
     }
 
     #[test]
@@ -367,17 +441,16 @@ mod tests {
         let (img, txt) = (d.join("a.png"), d.join("b.txt"));
         image::RgbImage::new(8, 8).save(&img).unwrap();
         std::fs::write(&txt, "hi").unwrap();
-        let labels = |k, f: &[PathBuf]| slices(k, f).into_iter().map(|s| s.label).collect::<Vec<_>>();
+        let labels = |p, f: &[PathBuf]| menu::wheel(p, f).into_iter().map(|s| s.label).collect::<Vec<_>>();
         let one = [img.clone()];
-        assert_eq!(labels(0, &one)[..2], ["JPG", "WebP"]);
-        assert!(!labels(0, &one).contains(&"PNG".to_string()));
-        assert!(!labels(1, &one).contains(&"One PDF".to_string()), "one picture to PDF is on the Convert wheel");
-        assert!(labels(0, &[img, txt.clone()]).is_empty());
-        assert!(labels(1, &[txt.clone()]).is_empty());
-        assert_eq!(labels(2, &[txt]).len(), 6);
-        assert!(labels(2, &[]).is_empty());
-        for k in 0..3 {
-            assert!(labels(k, &one).len() <= gyre_skin::MAX_SLICES);
+        assert_eq!(labels(Page::Convert, &one)[..2], ["JPG", "WebP"]);
+        assert!(!labels(Page::Convert, &one).contains(&"PNG".to_string()));
+        assert!(!labels(Page::Tools, &one).contains(&"Together".to_string()), "one picture has nothing to go together with");
+        assert!(labels(Page::Tools, &[img.clone(), img]).contains(&"Together".to_string()));
+        assert!(labels(Page::Actions, &[txt]).len() > 6);
+        assert!(labels(Page::Actions, &[]).is_empty());
+        for p in Page::ALL {
+            assert!(labels(p, &one).len() <= gyre_skin::MAX_SLICES);
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -389,11 +462,11 @@ mod tests {
         image::RgbImage::new(20, 10).save(&files[0]).unwrap();
         std::fs::write(&files[1], "this is not a picture").unwrap();
         image::RgbImage::new(20, 10).save(&files[2]).unwrap();
-        let end = wait(&start(&named(0, &files, "JPG"), files.clone())).unwrap();
+        let end = go(Page::Convert, &files, "JPG").unwrap();
         assert_eq!(end.note, "2 done, 1 did not work");
         assert!(d.join("0.jpg").exists() && d.join("2.jpg").exists() && !d.join("1.jpg").exists());
-        let bad = wait(&start(&named(0, &files, "JPG"), vec![files[1].clone()])).unwrap_err();
-        assert!(!bad.is_empty() && bad.chars().next().unwrap().is_uppercase());
+        let bad = go(Page::Convert, &files[1..2], "JPG").unwrap_err();
+        assert!(matches!(&bad, Why::Said(t) if t.chars().next().unwrap().is_uppercase()), "{bad:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -404,27 +477,41 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::write(inner.join("a.txt"), "hello").unwrap();
         std::fs::write(d.join("b.txt"), "b".repeat(9000)).unwrap();
-        let files = vec![d.join("pack"), d.join("b.txt")];
-        let end = wait(&start(&named(2, &files, "Zip"), files)).unwrap();
-        let mut z = zip::ZipArchive::new(std::fs::File::open(end.file.unwrap()).unwrap()).unwrap();
+        let end = go(Page::Actions, &[d.join("pack"), d.join("b.txt")], "Zip").unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&end.files[0]).unwrap()).unwrap();
         let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
         assert!(names.contains(&"pack/été/a.txt".to_string()) && names.contains(&"b.txt".to_string()), "{names:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
-    fn many_pictures_make_one_pdf() {
+    fn many_pictures_make_one_pdf_and_it_can_be_undone() {
         let d = dir("pdf");
         let files: Vec<PathBuf> = (0..3).map(|i| d.join(format!("{i}.png"))).collect();
         files.iter().for_each(|f| image::RgbImage::new(20, 30).save(f).unwrap());
-        let end = wait(&start(&named(1, &files, "One PDF"), files)).unwrap();
-        let b = std::fs::read(end.file.unwrap()).unwrap();
-        assert!(String::from_utf8_lossy(&b).contains("/Count 3"));
+        let end = go(Page::Tools, &files, "One PDF").unwrap();
+        let facts = gyre_tools::pdf::facts(&end.files[0], "").unwrap();
+        assert!(facts.iter().any(|(k, v)| k == "Pages" && v == "3"), "{facts:?}");
+        let i = past().into_iter().find(|p| p.1.made == end.files).unwrap().0;
+        undo(i).unwrap();
+        assert!(!end.files[0].exists() && files.iter().all(|f| f.exists()));
+        assert!(undo(i).is_err(), "only once");
         std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
-    fn sizes_read_naturally() {
-        assert_eq!([size(512), size(48_300), size(999_600), size(3_400_000)], ["512 B", "48 KB", "1.0 MB", "3.4 MB"]);
+    fn a_replaced_file_comes_back() {
+        let d = dir("replace");
+        let f = d.join(format!("shot {}.png", std::process::id()));
+        image::RgbImage::new(20, 30).save(&f).unwrap();
+        let before = std::fs::read(&f).unwrap();
+        let made = d.join("shot small.jpg");
+        std::fs::write(&made, "jpg").unwrap();
+        let (now, binned) = replace(std::slice::from_ref(&f), vec![made]).unwrap();
+        assert_eq!(now, [f.with_extension("jpg")]);
+        assert!(!f.exists());
+        desk::restore(&binned[0]).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), before);
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

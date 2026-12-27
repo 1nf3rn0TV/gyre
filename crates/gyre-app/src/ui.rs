@@ -1,0 +1,1008 @@
+//! What every window of Gyre is made of: a pen, what the person did, and controls that move like they have weight.
+
+use crate::app;
+use crate::gpu::Gpu;
+use crate::look::Dressed;
+use crate::overlay::{cursor, screen_at};
+use crate::surface::Surface;
+use crate::text::{rgba, Text, FALLBACK};
+use crate::words::tr;
+use anyhow::Result;
+use gyre_wheel::Spring;
+use std::collections::HashMap;
+use std::mem::ManuallyDrop;
+use std::time::Instant;
+use windows::core::{w, Interface, HSTRING, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows_numerics::{Matrix3x2, Vector2};
+
+pub type Rgb = [f32; 3];
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+impl Area {
+    pub fn has(&self, p: (f32, f32)) -> bool {
+        p.0 >= self.x && p.0 < self.x + self.w && p.1 >= self.y && p.1 < self.y + self.h
+    }
+}
+pub fn area(x: f32, y: f32, w: f32, h: f32) -> Area {
+    Area { x, y, w, h }
+}
+
+// ---------- what the window hears ----------
+
+pub enum Heard {
+    Move(i32, i32),
+    Down,
+    Up,
+    Other,
+    Turn(f32),
+    Key(u16),
+    Char(char),
+    Out,
+    /// Nothing the person did, but the window has to be drawn again.
+    Stir,
+}
+
+#[derive(Default)]
+pub struct Input {
+    pub at: (f32, f32),
+    pub down: bool,
+    pub hit: bool,
+    pub up: bool,
+    /// The right button went down.
+    pub other: bool,
+    pub turn: f32,
+    pub keys: Vec<u16>,
+    pub chars: String,
+}
+
+// ---------- drawing ----------
+
+/// Draws in the window's own units; `s` turns them into pixels.
+pub struct Pen<'a> {
+    pub d: &'a ID2D1DeviceContext,
+    pub text: &'a Text,
+    pub s: f32,
+}
+
+impl Pen<'_> {
+    pub fn rect(&self, a: Area) -> D2D_RECT_F {
+        let s = self.s;
+        D2D_RECT_F { left: a.x * s, top: a.y * s, right: (a.x + a.w) * s, bottom: (a.y + a.h) * s }
+    }
+    pub fn shape(&self, a: Area, r: f32) -> D2D1_ROUNDED_RECT {
+        let r = r.min(a.h / 2.0).min(a.w / 2.0) * self.s;
+        D2D1_ROUNDED_RECT { rect: self.rect(a), radiusX: r, radiusY: r }
+    }
+    pub fn fill(&self, a: Area, r: f32, c: Rgb, o: f32) {
+        unsafe {
+            if let Ok(b) = self.d.CreateSolidColorBrush(&rgba(c, o), None) {
+                self.d.FillRoundedRectangle(&self.shape(a, r), &b);
+            }
+        }
+    }
+    pub fn ring(&self, a: Area, r: f32, width: f32, c: Rgb, o: f32) {
+        unsafe {
+            if let Ok(b) = self.d.CreateSolidColorBrush(&rgba(c, o), None) {
+                self.d.DrawRoundedRectangle(&self.shape(a, r), &b, width * self.s, None);
+            }
+        }
+    }
+    pub fn dot(&self, x: f32, y: f32, r: f32, c: Rgb, o: f32) {
+        self.fill(area(x - r, y - r, r * 2.0, r * 2.0), r, c, o);
+    }
+    pub fn blend(&self, a: Area, across: bool, stops: &[(f32, Rgb, f32)]) -> Option<ID2D1LinearGradientBrush> {
+        let list: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c, o)| D2D1_GRADIENT_STOP { position: *p, color: rgba(*c, *o) }).collect();
+        let r = self.rect(a);
+        let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: Vector2 { X: r.left, Y: r.top },
+            endPoint: if across { Vector2 { X: r.right, Y: r.top } } else { Vector2 { X: r.left, Y: r.bottom } },
+        };
+        unsafe {
+            let t: ID2D1RenderTarget = self.d.cast().ok()?;
+            let g = t.CreateGradientStopCollection(&list, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            t.CreateLinearGradientBrush(&ends, None, &g).ok()
+        }
+    }
+    pub fn wash(&self, a: Area, r: f32, across: bool, stops: &[(f32, Rgb, f32)]) {
+        if let Some(b) = self.blend(a, across, stops) {
+            unsafe { self.d.FillRoundedRectangle(&self.shape(a, r), &b) };
+        }
+    }
+    /// Everything drawn until `lift` fades out at the top and bottom of this area.
+    pub fn veil(&self, a: Area, top: f32, bottom: f32) {
+        let k = [0.0; 3];
+        let stops = [(0.0, k, if top > 0.0 { 0.0 } else { 1.0 }), ((top.max(0.001) / a.h).min(0.5), k, 1.0), (1.0 - (bottom.max(0.001) / a.h).min(0.5), k, 1.0), (1.0, k, if bottom > 0.0 { 0.0 } else { 1.0 })];
+        let brush = self.blend(a, false, &stops).and_then(|b| b.cast::<ID2D1Brush>().ok());
+        let mut p = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: self.rect(a),
+            geometricMask: ManuallyDrop::new(None),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: ManuallyDrop::new(brush),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        unsafe {
+            self.d.PushLayer(&p, None);
+            ManuallyDrop::drop(&mut p.opacityBrush);
+        }
+    }
+    /// Everything drawn until `lift` stays inside this area.
+    pub fn veil_across(&self, a: Area) {
+        self.veil(a, 0.0, 0.0);
+    }
+    pub fn lift(&self) {
+        unsafe { self.d.PopLayer() };
+    }
+    /// A picture with round corners.
+    pub fn image(&self, b: &ID2D1Bitmap1, a: Area, r: f32, o: f32) {
+        unsafe {
+            let size = b.GetSize();
+            let to = self.rect(a);
+            let how = D2D1_BRUSH_PROPERTIES { opacity: o, transform: Matrix3x2 { M11: (to.right - to.left) / size.width.max(1.0), M12: 0.0, M21: 0.0, M22: (to.bottom - to.top) / size.height.max(1.0), M31: to.left, M32: to.top } };
+            let kind = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
+            if let Ok(brush) = self.d.CreateBitmapBrush(b, Some(&kind), Some(&how)) {
+                self.d.FillRoundedRectangle(&self.shape(a, r), &brush);
+            }
+        }
+    }
+    pub fn line(&self, a: (f32, f32), b: (f32, f32), width: f32, c: Rgb, o: f32) {
+        let s = self.s;
+        unsafe {
+            if let Ok(brush) = self.d.CreateSolidColorBrush(&rgba(c, o), None) {
+                self.d.DrawLine(Vector2 { X: a.0 * s, Y: a.1 * s }, Vector2 { X: b.0 * s, Y: b.1 * s }, &brush, width * s, None);
+            }
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn say(&self, t: &str, font: &str, size: f32, weight: f32, x: f32, y: f32, width: f32, wrap: bool, c: Rgb, o: f32) -> (f32, f32) {
+        let s = self.s;
+        match self.text.line(&tr(t), font, size * s, weight, width * s, wrap) {
+            Ok(l) => {
+                l.draw(self.d, (x * s).round(), (y * s).round(), c, o);
+                (l.w / s, l.h / s)
+            }
+            Err(_) => (0.0, 0.0),
+        }
+    }
+    pub fn wide(&self, t: &str, size: f32, weight: f32) -> f32 {
+        self.text.line(&tr(t), FALLBACK, size * self.s, weight, 4000.0, false).map_or(0.0, |l| l.w / self.s)
+    }
+    pub fn mid(&self, t: &str, size: f32, weight: f32, x: f32, y: f32, c: Rgb, o: f32) {
+        if let Ok(l) = self.text.line(&tr(t), FALLBACK, size * self.s, weight, 4000.0, false) {
+            l.middle(self.d, x * self.s, y * self.s, 1.0, c, o);
+        }
+    }
+}
+
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+pub fn to_hsv(c: Rgb) -> [f32; 3] {
+    let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    let d = hi - lo;
+    let h = if d < 1e-5 {
+        0.0
+    } else if hi == c[0] {
+        ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if hi == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    };
+    [h / 6.0, if hi < 1e-5 { 0.0 } else { d / hi }, hi]
+}
+
+pub fn from_hsv([h, s, v]: [f32; 3]) -> Rgb {
+    let f = |n: f32| {
+        let k = (n + h * 6.0).rem_euclid(6.0);
+        v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)
+    };
+    [f(5.0), f(3.0), f(1.0)]
+}
+
+/// Copy a picture to the graphics card for drawing.
+pub fn bitmap(d: &ID2D1DeviceContext, img: &image::RgbaImage) -> Result<ID2D1Bitmap1> {
+    let px: Vec<u8> = img.pixels().flat_map(|p| { let a = p[3] as u16; let m = |v: u8| ((v as u16 * a + 127) / 255) as u8; [m(p[2]), m(p[1]), m(p[0]), p[3]] }).collect();
+    let how = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
+    Ok(unsafe { d.CreateBitmap(D2D_SIZE_U { width: img.width().max(1), height: img.height().max(1) }, Some(px.as_ptr() as _), img.width() * 4, &how)? })
+}
+
+// ---------- a window ----------
+
+const CLASS: PCWSTR = w!("GyreWindow");
+
+/// `at` is in pixels, `least` in the window's own units.
+pub fn window(title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, at: Area, least: (f32, f32)) -> Result<HWND> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = app::class(CLASS, Some(window_proc));
+    });
+    unsafe {
+        let h = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | ex, CLASS, &HSTRING::from(&*tr(title)), style, at.x as i32, at.y as i32, at.w as i32, at.h as i32, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
+        // Gyre sets the pointer itself
+        SetClassLongPtrW(h, GCLP_HCURSOR, 0);
+        windows::Win32::UI::Shell::DragAcceptFiles(h, true);
+        SetWindowLongPtrW(h, GWLP_USERDATA, (least.0 as isize) | ((least.1 as isize) << 16));
+        Ok(h)
+    }
+}
+
+pub struct Win {
+    pub hwnd: HWND,
+    pub surface: Surface,
+    pub ui: Ui,
+    pub time: f32,
+    colour: Option<Rgb>,
+    /// When something last happened. A window at rest is not drawn again and again.
+    stirred: Instant,
+    /// Something in it moves by itself.
+    pub lively: bool,
+}
+
+impl Win {
+    /// `size` is the inside, in the window's own units. `near` puts it around a point, or else in the middle of the screen.
+    pub fn new(gpu: &Gpu, title: &str, size: (f32, f32), least: (f32, f32), near: Option<(i32, i32)>, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE) -> Result<Win> {
+        let (screen, scale) = screen_at(near.unwrap_or_else(cursor));
+        let mut r = RECT { left: 0, top: 0, right: (size.0 * scale) as i32, bottom: (size.1 * scale) as i32 };
+        unsafe { windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(&mut r, style, false, ex, (scale * 96.0) as u32)? };
+        let (sw, sh) = (screen.right - screen.left, screen.bottom - screen.top);
+        let (w, h) = ((r.right - r.left).min(sw), (r.bottom - r.top).min(sh));
+        let (x, y) = near.map_or((screen.left + (sw - w) / 2, screen.top + (sh - h) / 2), |p| ((p.0 - w / 2).clamp(screen.left, screen.right - w), (p.1 - h / 2).clamp(screen.top, screen.bottom - h)));
+        let hwnd = window(title, style, ex, area(x as f32, y as f32, w as f32, h as f32), least)?;
+        let mut c = RECT::default();
+        unsafe { GetClientRect(hwnd, &mut c)? };
+        Ok(Win { hwnd, surface: Surface::new(gpu, hwnd, c.right.max(8) as u32, c.bottom.max(8) as u32)?, ui: Ui::new(scale), time: 0.0, colour: None, stirred: Instant::now(), lively: false })
+    }
+
+    pub fn hear(&mut self, h: Heard) {
+        self.stirred = Instant::now();
+        self.ui.hear(h);
+    }
+    pub fn stir(&mut self) {
+        self.stirred = Instant::now();
+    }
+    pub fn awake(&self) -> bool {
+        self.lively || self.stirred.elapsed().as_millis() < 1500 || self.ui.focus.is_some()
+    }
+
+    pub fn show(&self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, if IsIconic(self.hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+    }
+    pub fn visible(&self) -> bool {
+        unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() }
+    }
+    /// Change the size of the inside, around the same middle.
+    pub fn fit(&self, w: f32, h: f32) {
+        let s = self.ui.scale;
+        unsafe {
+            let (mut out, mut inside) = (RECT::default(), RECT::default());
+            if GetWindowRect(self.hwnd, &mut out).is_err() || GetClientRect(self.hwnd, &mut inside).is_err() { return; }
+            let (dw, dh) = ((w * s) as i32 - inside.right, (h * s) as i32 - inside.bottom);
+            if dw != 0 || dh != 0 {
+                let _ = SetWindowPos(self.hwnd, None, out.left - dw / 2, out.top - dh / 2, out.right - out.left + dw, out.bottom - out.top + dh, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+
+    /// Start a frame. The pen draws until `end`.
+    pub fn begin<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb) -> Result<(Pen<'a>, f32, f32)> {
+        self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
+        self.ui.last = Instant::now();
+        self.time += self.ui.dt;
+        let mut r = RECT::default();
+        unsafe {
+            GetClientRect(self.hwnd, &mut r)?;
+            self.ui.scale = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+        }
+        if r.right > 0 && r.bottom > 0 {
+            self.surface.resize(gpu, r.right as u32, r.bottom as u32)?;
+        }
+        bar(self.hwnd, &mut self.colour, paper, ink);
+        self.ui.start();
+        let s = self.ui.scale;
+        let c = self.surface.canvas(gpu)?;
+        gpu.clear(c, [paper[0], paper[1], paper[2], 1.0]);
+        unsafe {
+            gpu.d2d.SetTarget(&c.bitmap);
+            gpu.d2d.BeginDraw();
+        }
+        Ok((Pen { d: &gpu.d2d, text, s }, self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s))
+    }
+    pub fn end(&mut self, gpu: &Gpu) -> Result<()> {
+        unsafe {
+            let end = gpu.d2d.EndDraw(None, None);
+            gpu.d2d.SetTarget(None);
+            end?;
+        }
+        self.surface.present()?;
+        self.ui.point();
+        self.ui.heard();
+        Ok(())
+    }
+}
+
+impl Drop for Win {
+    fn drop(&mut self) {
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// The window's own bar follows the skin.
+pub fn bar(hwnd: HWND, now: &mut Option<Rgb>, paper: Rgb, ink: Rgb) {
+    if now.is_some_and(|c| c.iter().zip(&paper).all(|(a, b)| (a - b).abs() < 0.004)) {
+        return;
+    }
+    *now = Some(paper);
+    let rgb = |c: Rgb| u32::from_le_bytes([(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, 0]);
+    let dark = (paper.iter().sum::<f32>() < 1.5) as i32;
+    let put = |what, v: *const u32| unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, what, v as _, 4);
+    };
+    put(DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const i32 as _);
+    put(DWMWA_CAPTION_COLOR, &rgb(paper));
+    put(DWMWA_TEXT_COLOR, &rgb(ink));
+    put(DWMWA_BORDER_COLOR, &rgb(mix(paper, ink, 0.16)));
+}
+
+/// A window that is more than the wheel or the studio.
+pub trait Panel {
+    fn win(&mut self) -> &mut Win;
+    fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()>;
+    /// Files were dropped on it.
+    fn files(&mut self, _files: Vec<std::path::PathBuf>) {}
+}
+
+// ---------- a colour ----------
+
+/// A square for how strong and how light a colour is, and a bar for which one. The knobs glide to a click; in a drag
+/// they soon hold on to the pointer. The colour itself changes at once, only what is shown takes this moment.
+pub struct Picker {
+    pub hsv: [f32; 3],
+    pub at: [Spring; 3],
+    /// 0 after a click, 1 a moment into a drag.
+    pub grip: f32,
+    /// A colour that is being typed.
+    pub typed: String,
+}
+
+impl Picker {
+    pub fn on(c: Rgb) -> Picker {
+        let hsv = to_hsv(c);
+        Picker { hsv, at: hsv.map(Spring::at), grip: 0.0, typed: String::new() }
+    }
+    pub fn aim(&mut self, c: Rgb) {
+        self.hsv = to_hsv(c);
+        self.typed.clear();
+    }
+    fn knobs(&self) -> [f32; 3] {
+        [self.at[0].x.clamp(0.0, 0.9999), self.at[1].x.clamp(0.0, 1.0), self.at[2].x.clamp(0.0, 1.0)]
+    }
+    pub fn moving(&self) -> bool {
+        self.at.iter().zip(&self.hsv).any(|(s, to)| s.x != *to)
+    }
+    /// The colour under the knobs, on their way.
+    pub fn seen(&self) -> Rgb {
+        from_hsv(self.knobs())
+    }
+
+    pub fn chase(&mut self, c: Rgb, dt: f32, jump: bool) {
+        // changed somewhere else, such as by Reset
+        if from_hsv(self.hsv).iter().zip(&c).any(|(a, b)| (a - b).abs() > 0.004) {
+            self.hsv = to_hsv(c);
+        }
+        let near = self.at.iter().zip(&self.hsv).all(|(s, to)| (s.x - to).abs() < 0.001 && s.v.abs() < 0.02);
+        if jump || near {
+            self.at = self.hsv.map(Spring::at);
+            return;
+        }
+        let w = 18.0 + 77.0 * self.grip * self.grip;
+        let steps = (dt / 0.002).ceil().max(1.0);
+        for _ in 0..steps as usize {
+            for (s, to) in self.at.iter_mut().zip(self.hsv) {
+                s.step(to, w * w, 2.0 * w, dt / steps);
+            }
+        }
+    }
+
+    /// `t` is how far it has unfolded. Gives a new colour.
+    pub fn draw(&mut self, ui: &mut Ui, p: &Pen, id: u32, a: Area, t: f32, open: bool) -> Option<Rgb> {
+        let (sq, hue) = (area(a.x, a.y, a.w, (a.h - 30.0) * t), area(a.x, a.y + (a.h - 18.0) * t, a.w, 18.0 * t));
+        let seen = self.knobs();
+        let full = from_hsv([seen[0], 1.0, 1.0]);
+        p.fill(sq, 14.0, full, t);
+        p.wash(sq, 14.0, true, &[(0.0, [1.0; 3], t), (1.0, [1.0; 3], 0.0)]);
+        p.wash(sq, 14.0, false, &[(0.0, [0.0; 3], 0.0), (1.0, [0.0; 3], t)]);
+        let rainbow: Vec<(f32, Rgb, f32)> = (0..7).map(|i| (i as f32 / 6.0, from_hsv([i as f32 / 6.0, 1.0, 1.0]), t)).collect();
+        p.wash(hue, 9.0, true, &rainbow);
+        if !open {
+            return None;
+        }
+        let (_, in_sq, _) = ui.touch(id, sq);
+        let (_, in_hue, _) = ui.touch(id + 1, hue);
+        let (mx, my) = ui.input.at;
+        if in_sq {
+            self.hsv[1] = ((mx - sq.x) / sq.w).clamp(0.0, 1.0);
+            self.hsv[2] = 1.0 - ((my - sq.y) / sq.h).clamp(0.0, 1.0);
+        }
+        if in_hue {
+            self.hsv[0] = ((mx - hue.x) / hue.w).clamp(0.0, 0.9999);
+        }
+        self.grip = if in_sq || in_hue { (self.grip + ui.dt / 0.22).min(1.0) } else { 0.0 };
+        let mut done = None;
+        if in_sq || in_hue {
+            self.typed.clear();
+            done = Some(from_hsv(self.hsv));
+        }
+        // a colour can also be typed or pasted, when no field listens
+        if ui.focus.is_none() {
+            if ui.input.keys.contains(&VK_BACK.0) {
+                self.typed.pop();
+            }
+            let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+            if ctrl && ui.input.keys.contains(&(b'V' as u16)) {
+                if let Some(c) = crate::shell::paste_text().and_then(|t| gyre_skin::parse_hex(t.trim())) {
+                    self.aim(c);
+                    done = Some(c);
+                }
+            } else {
+                for c in ui.input.chars.clone().chars().filter(char::is_ascii_hexdigit) {
+                    if self.typed.len() >= 6 {
+                        self.typed.clear();
+                    }
+                    self.typed.push(c.to_ascii_lowercase());
+                    if self.typed.len() == 6 {
+                        if let Some(c) = gyre_skin::parse_hex(&format!("#{}", self.typed)) {
+                            self.hsv = to_hsv(c);
+                            done = Some(c);
+                        }
+                    }
+                }
+            }
+        }
+        let (x, y) = (sq.x + seen[1] * sq.w, sq.y + (1.0 - seen[2]) * sq.h);
+        // the square starts flat while it opens, so there may be no room for the marker yet: clamp would panic then
+        let (x, y) = (x.clamp(sq.x + 9.0, sq.x + sq.w - 9.0), y.min(sq.y + sq.h - 9.0).max(sq.y + 9.0 * t));
+        p.dot(x, y, 10.0 * t, [0.05; 3], 0.35 * t);
+        p.dot(x, y, 9.0 * t, [1.0; 3], t);
+        p.dot(x, y, 6.5 * t, from_hsv(seen), t);
+        let hx = (hue.x + seen[0] * hue.w).clamp(hue.x + 9.0, hue.x + hue.w - 9.0);
+        p.dot(hx, hue.y + hue.h / 2.0, 12.0 * t, [0.05; 3], 0.30 * t);
+        p.dot(hx, hue.y + hue.h / 2.0, 11.0 * t, [1.0; 3], t);
+        p.dot(hx, hue.y + hue.h / 2.0, 7.5 * t, full, t);
+        done
+    }
+}
+
+// ---------- text that is typed ----------
+
+/// What is typed in a field. Positions count letters.
+#[derive(Default, Clone)]
+pub struct Field {
+    pub text: String,
+    at: usize,
+    mark: usize,
+    caret: [Spring; 2],
+    pub hide: bool,
+    /// Enter starts a new line.
+    pub lines: bool,
+    calm: f32,
+    slide: f32,
+}
+
+impl Field {
+    pub fn new(text: &str) -> Field {
+        let n = text.chars().count();
+        Field { text: text.into(), at: n, ..Default::default() }
+    }
+    pub fn set(&mut self, text: &str) {
+        self.text = text.into();
+        self.at = text.chars().count();
+        self.mark = self.at;
+    }
+    fn byte(&self, i: usize) -> usize {
+        self.text.char_indices().nth(i).map_or(self.text.len(), |c| c.0)
+    }
+    fn picked(&self) -> (usize, usize) {
+        (self.at.min(self.mark), self.at.max(self.mark))
+    }
+    fn put(&mut self, t: &str) {
+        let (a, b) = self.picked();
+        let (x, y) = (self.byte(a), self.byte(b));
+        self.text.replace_range(x..y, t);
+        self.at = a + t.chars().count();
+        self.mark = self.at;
+    }
+    /// Row and letters before the caret in it.
+    fn place(&self, at: usize) -> (usize, String) {
+        let before = &self.text[..self.byte(at)];
+        let row = before.matches('\n').count();
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        (row, self.masked(line))
+    }
+    fn masked(&self, t: &str) -> String {
+        if self.hide { "\u{2022}".repeat(t.chars().count()) } else { t.into() }
+    }
+    /// Answer keys and letters. True when the text changed.
+    fn hear(&mut self, i: &mut Input) -> bool {
+        let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        let (ctrl, shift, alt) = (down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU));
+        let before = self.text.clone();
+        let n = self.text.chars().count();
+        let word = |f: &Field, mut at: usize, by: isize| {
+            let c: Vec<char> = f.text.chars().collect();
+            loop {
+                let next = at as isize + by;
+                if next < 0 || next as usize > c.len() { return at; }
+                at = next as usize;
+                let (l, r) = (at.checked_sub(1).and_then(|i| c.get(i)), c.get(at));
+                if l.is_none_or(|c| !c.is_alphanumeric()) && r.is_some_and(|c| c.is_alphanumeric()) || r.is_none() && by > 0 { return at; }
+            }
+        };
+        i.keys.retain(|k| {
+            let mut to = None;
+            match VIRTUAL_KEY(*k) {
+                VK_LEFT => to = Some(if ctrl { word(self, self.at, -1) } else if !shift && self.at != self.mark { self.picked().0 } else { self.at.saturating_sub(1) }),
+                VK_RIGHT => to = Some(if ctrl { word(self, self.at, 1) } else if !shift && self.at != self.mark { self.picked().1 } else { (self.at + 1).min(n) }),
+                VK_HOME => to = Some(self.text[..self.byte(self.at)].rfind('\n').map_or(0, |b| self.text[..b].chars().count() + 1)),
+                VK_END => to = Some(self.at + self.text[self.byte(self.at)..].split('\n').next().unwrap_or_default().chars().count()),
+                VK_UP | VK_DOWN if self.lines => {
+                    let (row, line) = self.place(self.at);
+                    let rows: Vec<usize> = self.text.split('\n').map(|l| l.chars().count()).collect();
+                    let next = if VIRTUAL_KEY(*k) == VK_UP { row.checked_sub(1) } else { Some(row + 1).filter(|r| *r < rows.len()) };
+                    to = Some(next.map_or(if row == 0 { 0 } else { n }, |r| rows[..r].iter().map(|l| l + 1).sum::<usize>() + rows[r].min(line.chars().count())));
+                }
+                VK_BACK | VK_DELETE => {
+                    if self.at == self.mark {
+                        self.mark = if VIRTUAL_KEY(*k) == VK_BACK { if ctrl { word(self, self.at, -1) } else { self.at.saturating_sub(1) } } else { (self.at + 1).min(n) };
+                    }
+                    self.put("");
+                }
+                VK_RETURN if self.lines && !ctrl => self.put("\n"),
+                VIRTUAL_KEY(0x41) if ctrl && !alt => (self.mark, self.at) = (0, n),
+                VIRTUAL_KEY(0x43 | 0x58) if ctrl && !alt && !self.hide => {
+                    let (a, b) = self.picked();
+                    if a != b {
+                        let _ = crate::shell::copy_text(&self.text[self.byte(a)..self.byte(b)]);
+                        if *k == 0x58 { self.put(""); }
+                    }
+                }
+                VIRTUAL_KEY(0x56) if ctrl && !alt => {
+                    let t = crate::shell::paste_text().unwrap_or_default().replace("\r\n", "\n");
+                    self.put(&if self.lines { t } else { t.replace('\n', " ").trim().to_string() });
+                }
+                _ => return true,
+            }
+            if let Some(t) = to {
+                self.at = t;
+                if !shift { self.mark = t; }
+            }
+            self.calm = 0.0;
+            false
+        });
+        if !i.chars.is_empty() {
+            let c = std::mem::take(&mut i.chars);
+            self.put(&c);
+            self.calm = 0.0;
+        }
+        before != self.text
+    }
+}
+
+/// How far a list has been scrolled.
+#[derive(Default, Clone)]
+pub struct Scroll {
+    pub at: Spring,
+    pub to: f32,
+    pub tall: f32,
+}
+
+/// The state behind the controls of one window.
+pub struct Ui {
+    pub scale: f32,
+    pub input: Input,
+    pub held: Option<u32>,
+    pub hand: bool,
+    pub clip: Option<Area>,
+    pub springs: HashMap<u32, Spring>,
+    pub dt: f32,
+    pub last: Instant,
+    pub still: bool,
+    /// The field that hears the keyboard, and all fields of this frame in their order.
+    pub focus: Option<u32>,
+    fields: Vec<u32>,
+    beam: bool,
+    /// A choice that is unfolded.
+    pub open: Option<u32>,
+    old_clip: Option<Area>,
+}
+
+impl Ui {
+    pub fn new(scale: f32) -> Ui {
+        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, open: None, old_clip: None }
+    }
+
+    pub fn hear(&mut self, h: Heard) {
+        match h {
+            Heard::Move(x, y) => self.input.at = (x as f32 / self.scale, y as f32 / self.scale),
+            Heard::Down => (self.input.down, self.input.hit) = (true, true),
+            Heard::Up => (self.input.down, self.input.up) = (false, true),
+            Heard::Other => self.input.other = true,
+            Heard::Turn(t) => self.input.turn += t,
+            Heard::Key(k) => self.input.keys.push(k),
+            Heard::Char(c) => self.input.chars.push(c),
+            Heard::Stir => {}
+            Heard::Out => {
+                if !self.input.down {
+                    self.input.at = (-1.0, -1.0);
+                }
+            }
+        }
+    }
+
+    /// Everything the person did has been answered.
+    pub fn heard(&mut self) {
+        if self.input.up {
+            self.held = None;
+        }
+        let i = &mut self.input;
+        (i.hit, i.up, i.other, i.turn) = (false, false, false, 0.0);
+        i.keys.clear();
+        i.chars.clear();
+    }
+
+    pub fn flow(&mut self, id: u32, to: f32, k: f32, d: f32) -> f32 {
+        let (dt, still) = (self.dt, self.still);
+        let s = self.springs.entry(id).or_insert_with(|| Spring::at(to));
+        if still {
+            *s = Spring::at(to);
+        } else {
+            for _ in 0..4 {
+                s.step(to, k, d, dt / 4.0);
+            }
+        }
+        s.x
+    }
+
+    /// Forget the last frame.
+    pub fn start(&mut self) {
+        self.hand = false;
+        self.beam = false;
+        self.clip = None;
+        // Tab goes to the next field
+        if let Some(i) = self.input.keys.iter().position(|k| *k == VK_TAB.0) {
+            if !self.fields.is_empty() {
+                let back = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+                let n = self.fields.len();
+                let at = self.focus.and_then(|f| self.fields.iter().position(|g| *g == f));
+                self.focus = Some(self.fields[at.map_or(0, |a| if back { (a + n - 1) % n } else { (a + 1) % n })]);
+                self.input.keys.remove(i);
+            }
+        }
+        self.fields.clear();
+    }
+    pub fn point(&self) {
+        unsafe { SetCursor(LoadCursorW(None, if self.beam { IDC_IBEAM } else if self.hand { IDC_HAND } else { IDC_ARROW }).ok()) };
+    }
+    pub fn key(&mut self, k: VIRTUAL_KEY) -> bool {
+        let had = self.input.keys.contains(&k.0);
+        self.input.keys.retain(|c| *c != k.0);
+        had
+    }
+
+    /// Hover, held, clicked.
+    pub fn touch(&mut self, id: u32, a: Area) -> (bool, bool, bool) {
+        let p = self.input.at;
+        let inside = a.has(p) && self.clip.is_none_or(|c| c.has(p));
+        if inside && self.input.hit && self.held.is_none() {
+            self.held = Some(id);
+        }
+        let mine = self.held == Some(id);
+        let over = inside && (self.held.is_none() || mine);
+        if over || mine {
+            self.hand = true;
+        }
+        (over, mine, mine && inside && self.input.up)
+    }
+
+    pub fn button(&mut self, p: &Pen, id: u32, a: Area, label: &str, solid: f32, ink: Rgb, paper: Rgb) -> bool {
+        let (over, held, click) = self.touch(id, a);
+        let press = self.flow(id, if held { 1.0 } else { 0.0 }, 700.0, 30.0);
+        let glow = self.flow(id + 500, over as i32 as f32, 260.0, 30.0);
+        let k = press * 1.6;
+        let b = area(a.x + k, a.y + k * 0.5, a.w - k * 2.0, a.h - k);
+        p.fill(b, a.h, ink, 0.10 + 0.07 * glow + (0.90 - 0.13 * glow) * solid);
+        p.mid(label, if a.h > 44.0 { 15.5 } else { 13.5 }, 600.0, b.x + b.w / 2.0, b.y + b.h / 2.0, mix(ink, paper, solid), 1.0);
+        click
+    }
+
+    /// A row of choices with one marker that slides between them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn segments(&mut self, p: &Pen, id: u32, x: f32, y: f32, h: f32, names: &[&str], at: usize, ink: Rgb, paper: Rgb, stretch: Option<f32>) -> (f32, Option<usize>) {
+        let mut widths: Vec<f32> = names.iter().map(|n| p.wide(n, 13.5, 600.0) + 28.0).collect();
+        if let Some(full) = stretch {
+            let spare = (full - 6.0 - widths.iter().sum::<f32>()).max(0.0) / names.len() as f32;
+            widths.iter_mut().for_each(|w| *w += spare);
+        }
+        let total: f32 = widths.iter().sum();
+        p.fill(area(x, y, total + 6.0, h), h, ink, 0.10);
+        let left: f32 = widths[..at].iter().sum();
+        let mx = self.flow(id, left, 330.0, 30.0);
+        let mw = self.flow(id + 1, widths[at], 330.0, 30.0);
+        p.fill(area(x + 3.0 + mx, y + 3.0, mw, h - 6.0), h, ink, 1.0);
+        let (mut cx, mut picked) = (x + 3.0, None);
+        for (i, n) in names.iter().enumerate() {
+            let (over, _, click) = self.touch(id + 10 + i as u32, area(cx, y, widths[i], h));
+            // text turns to the other colour as the marker passes under it
+            let under = 1.0 - ((cx - x - 3.0 - mx).abs() / widths[i].max(1.0)).clamp(0.0, 1.0);
+            p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, paper, (under * 1.6 - 0.3).clamp(0.0, 1.0)), if over || i == at { 1.0 } else { 0.82 });
+            if click && i != at {
+                picked = Some(i);
+            }
+            cx += widths[i];
+        }
+        (total + 6.0, picked)
+    }
+
+    pub fn switch(&mut self, p: &Pen, id: u32, row: Area, on: bool, ink: Rgb, paper: Rgb) -> bool {
+        let (over, held, click) = self.touch(id, row);
+        let t = self.flow(id, on as i32 as f32, 420.0, 30.0);
+        let g = self.flow(id + 1, over as i32 as f32, 260.0, 30.0);
+        let squash = self.flow(id + 2, held as i32 as f32, 500.0, 30.0) * 4.0;
+        let a = area(row.x + row.w - 48.0, row.y + (row.h - 28.0) / 2.0, 48.0, 28.0);
+        p.fill(a, 14.0, ink, 0.16 + 0.07 * g + 0.77 * t.clamp(0.0, 1.0));
+        let (w, x) = (20.0 + squash, a.x + 4.0 + (20.0 - squash) * t);
+        p.fill(area(x, a.y + 4.0, w, 20.0), 10.0, mix(ink, paper, t.clamp(0.0, 1.0)), 1.0);
+        click
+    }
+
+    /// A line of text to type in. True when it changed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn field(&mut self, p: &Pen, id: u32, a: Area, f: &mut Field, hint: &str, size: f32, ink: Rgb, paper: Rgb) -> bool {
+        self.fields.push(id);
+        let inside = a.has(self.input.at) && self.clip.is_none_or(|c| c.has(self.input.at));
+        if self.input.hit && self.held.is_none() {
+            if inside { (self.held, self.focus) = (Some(id), Some(id)); } else if self.focus == Some(id) { self.focus = None; }
+        }
+        if inside || self.held == Some(id) { self.beam = true; }
+        let mine = self.focus == Some(id);
+        let g = self.flow(id, mine as i32 as f32, 300.0, 28.0).clamp(0.0, 1.0);
+        let h = self.flow(id + 1, inside as i32 as f32, 300.0, 28.0).clamp(0.0, 1.0);
+        let r = 12.0;
+        p.fill(a, r, ink, 0.07 + 0.03 * h);
+        p.ring(area(a.x + 0.75, a.y + 0.75, a.w - 1.5, a.h - 1.5), r, 1.5, ink, 0.10 + 0.08 * h + 0.62 * g);
+        let changed = mine && f.hear(&mut self.input);
+        let row = p.text.line("Ag", FALLBACK, size * p.s, 500.0, 1000.0, false).map_or(size * 1.35, |l| l.h / p.s);
+        let width = |t: &str| p.text.line(&format!("{t}\u{200b}."), FALLBACK, size * p.s, 500.0, 20_000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", FALLBACK, size * p.s, 500.0, 100.0, false).map_or(0.0, |l| l.w / p.s);
+        let top = if f.lines { a.y + 11.0 } else { a.y + (a.h - row) / 2.0 };
+        let (cr, before) = f.place(f.at);
+        let cx = width(&before);
+        let room = a.w - 28.0;
+        // keep the caret in sight
+        f.slide = f.slide.min(cx).max(cx - room + 2.0).max(0.0);
+        if self.held == Some(id) {
+            let at = (self.input.at.0 - a.x - 14.0 + f.slide, (self.input.at.1 - top) / row);
+            let rows: Vec<&str> = f.text.split('\n').collect();
+            let r = (at.1.max(0.0) as usize).min(rows.len() - 1);
+            let line = f.masked(rows[r]);
+            let (mut best, mut far) = (0, f32::MAX);
+            for n in 0..=line.chars().count() {
+                let d = (width(&line.chars().take(n).collect::<String>()) - at.0).abs();
+                if d < far { (best, far) = (n, d); } else { break; }
+            }
+            let to = rows[..r].iter().map(|l| l.chars().count() + 1).sum::<usize>() + best;
+            f.at = to;
+            if self.input.hit { f.mark = to; }
+            f.calm = 0.0;
+        }
+        let (cr, cx) = if self.held == Some(id) { let (r, b) = f.place(f.at); (r, width(&b)) } else { (cr, cx) };
+        let still = self.still || !mine;
+        for (c, to) in f.caret.iter_mut().zip([cx, cr as f32 * row]) {
+            if still || (c.x == 0.0 && c.v == 0.0) { *c = Spring::at(to) } else { for _ in 0..4 { c.step(to, 900.0, 58.0, self.dt / 4.0); } }
+        }
+        f.calm += self.dt;
+        p.veil_across(area(a.x + 8.0, a.y + 2.0, a.w - 16.0, a.h - 4.0));
+        let x = a.x + 14.0 - f.slide;
+        if mine && f.at != f.mark {
+            let ((r0, b0), (r1, b1)) = (f.place(f.picked().0), f.place(f.picked().1));
+            for (r, l) in f.text.split('\n').enumerate().skip(r0).take(r1 - r0 + 1) {
+                let from = if r == r0 { width(&b0) } else { 0.0 };
+                let to = if r == r1 { width(&b1) } else { width(&f.masked(l)) + 6.0 };
+                p.fill(area(x + from, top + r as f32 * row, to - from, row), 4.0, ink, 0.24);
+            }
+        }
+        if f.text.is_empty() {
+            p.say(hint, FALLBACK, size, 400.0, x, top, room, false, ink, 0.55);
+        }
+        for (r, l) in f.text.split('\n').enumerate() {
+            if let Ok(l) = p.text.line(&f.masked(l), FALLBACK, size * p.s, 500.0, 20_000.0, false) {
+                l.draw(p.d, x * p.s, (top + r as f32 * row) * p.s, ink, 1.0);
+            }
+        }
+        if mine {
+            let blink = if f.calm < 0.5 { 1.0 } else { 0.5 + 0.5 * ((f.calm - 0.5) * 5.4).cos() };
+            p.fill(area(x + f.caret[0].x - 0.8, top + f.caret[1].x + 1.0, 1.8, row - 2.0), 1.0, ink, blink);
+        }
+        p.lift();
+        let _ = paper;
+        changed
+    }
+
+    /// A number to drag. Gives the new number, and whether the hand let go.
+    #[allow(clippy::too_many_arguments)]
+    pub fn slider(&mut self, p: &Pen, id: u32, a: Area, now: f32, min: f32, max: f32, step: f32, ink: Rgb) -> Option<(f32, bool)> {
+        let (over, held, _) = self.touch(id, area(a.x - 8.0, a.y, a.w + 16.0, a.h));
+        let g = self.flow(id + 1, (over || held) as i32 as f32, 320.0, 24.0);
+        let end = (now - min) / (max - min).max(1e-6);
+        let t = self.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
+        let (ty, x) = (a.y + a.h / 2.0, a.x + 8.0 + t * (a.w - 16.0));
+        p.fill(area(a.x, ty - 2.0, a.w, 4.0), 2.0, ink, 0.20);
+        p.fill(area(a.x, ty - 2.0, x - a.x, 4.0), 2.0, ink, 0.92);
+        p.dot(x, ty, 7.5 + 2.0 * g, ink, 1.0);
+        if !held { return None; }
+        let want = min + ((self.input.at.0 - a.x - 8.0) / (a.w - 16.0)).clamp(0.0, 1.0) * (max - min);
+        let want = if step > 0.0 { min + ((want - min) / step).round() * step } else { want };
+        let want = want.clamp(min, max);
+        (want != now || self.input.up).then_some((want, self.input.up))
+    }
+
+    /// One of several. A few fit in a row; more unfold below. Gives the height and what was picked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn choice(&mut self, p: &Pen, id: u32, a: (f32, f32, f32), names: &[&str], at: usize, ink: Rgb, paper: Rgb) -> (f32, Option<usize>) {
+        let (x, y, w) = a;
+        let need: f32 = names.iter().map(|n| p.wide(n, 13.5, 600.0) + 28.0).sum();
+        if need + 6.0 <= w {
+            return (36.0, self.segments(p, id, x, y, 36.0, names, at, ink, paper, Some(w)).1);
+        }
+        let open = self.open == Some(id);
+        let t = self.flow(id + 3, open as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
+        let (over, _, click) = self.touch(id, area(x, y, w, 36.0));
+        let g = self.flow(id + 1, over as i32 as f32, 320.0, 24.0);
+        p.fill(area(x, y, w, 36.0), 18.0, ink, 0.10 + 0.07 * g);
+        p.say(names.get(at).copied().unwrap_or("Pick one"), FALLBACK, 13.5, 600.0, x + 16.0, y + 8.5, w - 60.0, false, ink, 1.0);
+        let (mx, my, d) = (x + w - 20.0, y + 18.0 - 2.0 + 4.0 * t, 4.0 * (1.0 - 2.0 * t));
+        p.line((mx - 5.0, my - d / 2.0 + 1.0), (mx, my + d / 2.0 + 1.0), 1.8, ink, 0.9);
+        p.line((mx, my + d / 2.0 + 1.0), (mx + 5.0, my - d / 2.0 + 1.0), 1.8, ink, 0.9);
+        if click { self.open = (!open).then_some(id); }
+        if t < 0.01 { return (36.0, None); }
+        // the choices flow like words
+        let (mut cx, mut cy, mut picked) = (x, y + 44.0, None);
+        for (i, n) in names.iter().enumerate() {
+            let cw = p.wide(n, 13.5, 600.0) + 26.0;
+            if cx + cw > x + w && cx > x { (cx, cy) = (x, cy + 38.0); }
+            let r = area(cx, y + (cy - y) * (0.6 + 0.4 * t), cw, 32.0);
+            let (over, _, click) = if open { self.touch(id + 10 + i as u32, r) } else { (false, false, false) };
+            p.fill(r, 16.0, ink, t * if i == at { 1.0 } else if over { 0.20 } else { 0.10 });
+            p.mid(n, 13.5, 600.0, r.x + r.w / 2.0, r.y + 16.0, if i == at { paper } else { ink }, t);
+            if click { picked = Some(i); self.open = None; }
+            cx += cw + 6.0;
+        }
+        (36.0 + (cy + 38.0 - y - 36.0) * t, picked)
+    }
+
+    /// Everything until `end_scroll` moves with the mouse wheel. Gives how far it has moved.
+    pub fn scroll(&mut self, p: &Pen, view: Area, s: &mut Scroll) -> f32 {
+        if view.has(self.input.at) && self.input.turn != 0.0 {
+            s.to -= self.input.turn * 90.0;
+            self.input.turn = 0.0;
+        }
+        s.to = s.to.clamp(0.0, (s.tall - view.h).max(0.0));
+        glide(&mut s.at, s.to, self.dt, self.still);
+        self.old_clip = self.clip;
+        self.clip = Some(view);
+        p.veil(view, s.at.x.clamp(0.0, 18.0), (s.tall - view.h - s.at.x).clamp(0.0, 26.0));
+        s.at.x
+    }
+    pub fn end_scroll(&mut self, p: &Pen) {
+        p.lift();
+        self.clip = self.old_clip.take();
+    }
+
+    pub fn body(&mut self, p: &Pen, t: &str, x: f32, y: f32, w: f32, ink: Rgb) -> f32 {
+        p.say(t, FALLBACK, 14.5, 400.0, x, y, w, true, ink, 0.86).1
+    }
+
+}
+
+pub fn glide(s: &mut Spring, to: f32, dt: f32, still: bool) {
+    if still {
+        *s = Spring::at(to);
+    } else {
+        for _ in 0..4 {
+            s.step(to, 230.0, 30.0, dt / 4.0);
+        }
+    }
+}
+
+unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let hear = |e| app::send(app::Event::Heard(h.0 as isize, e));
+    let xy = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
+    match m {
+        WM_MOUSEMOVE => {
+            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+            let _ = TrackMouseEvent(&mut t);
+            hear(Heard::Move(xy.0, xy.1));
+        }
+        0x02A3 => hear(Heard::Out), // WM_MOUSELEAVE
+        WM_LBUTTONDOWN => {
+            SetCapture(h);
+            hear(Heard::Move(xy.0, xy.1));
+            hear(Heard::Down);
+        }
+        WM_LBUTTONUP => {
+            let _ = ReleaseCapture();
+            hear(Heard::Up);
+        }
+        WM_RBUTTONDOWN => {
+            hear(Heard::Move(xy.0, xy.1));
+            hear(Heard::Other);
+        }
+        WM_MOUSEWHEEL => hear(Heard::Turn((wp.0 >> 16) as i16 as f32 / 120.0)),
+        WM_KEYDOWN => hear(Heard::Key(wp.0 as u16)),
+        WM_SYSKEYDOWN if wp.0 as u16 != VK_F4.0 => hear(Heard::Key(wp.0 as u16)),
+        WM_CHAR => {
+            if let Some(c) = char::from_u32(wp.0 as u32).filter(|c| !c.is_control()) {
+                hear(Heard::Char(c));
+            }
+        }
+        WM_CLOSE => app::send(app::Event::Closed(h.0 as isize)),
+        WM_ERASEBKGND => return LRESULT(1),
+        WM_GETMINMAXINFO => {
+            let s = windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as f32 / 96.0;
+            let i = &mut *(lp.0 as *mut MINMAXINFO);
+            let least = GetWindowLongPtrW(h, GWLP_USERDATA);
+            if least != 0 {
+                i.ptMinTrackSize = POINT { x: ((least & 0xffff) as f32 * s) as i32, y: ((least >> 16) as f32 * s) as i32 };
+            }
+        }
+        WM_DPICHANGED => {
+            let r = &*(lp.0 as *const RECT);
+            let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        // Windows runs its own loop while a window is moved or resized. The timer keeps the wheel alive in it.
+        WM_ENTERSIZEMOVE => {
+            SetTimer(Some(h), 1, 8, None);
+        }
+        WM_EXITSIZEMOVE => {
+            let _ = KillTimer(Some(h), 1);
+        }
+        WM_TIMER | WM_SIZE => {
+            hear(Heard::Stir);
+            app::while_moving(Some(h));
+        }
+        WM_PAINT => {
+            hear(Heard::Stir);
+            return DefWindowProcW(h, m, wp, lp);
+        }
+        WM_DROPFILES => {
+            let d = windows::Win32::UI::Shell::HDROP(wp.0 as _);
+            app::send(app::Event::Dropped(h.0 as isize, crate::desk::dropped(d)));
+            windows::Win32::UI::Shell::DragFinish(d);
+        }
+        _ => return DefWindowProcW(h, m, wp, lp),
+    }
+    LRESULT(0)
+}
+
+
+/// Text and paper of the windows: the skin's, or Windows' own for people who need strong contrast.
+pub fn colours(page: &gyre_skin::Page) -> (Rgb, Rgb) {
+    if crate::desk::high_contrast() { crate::desk::system_colours() } else { (page.ink, page.paper) }
+}

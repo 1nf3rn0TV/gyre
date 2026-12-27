@@ -2,7 +2,7 @@
 
 use crate::recipe::{number, Step};
 use std::collections::BTreeMap;
-use std::sync::RwLock;
+use std::sync::{OnceLock, RwLock};
 
 pub enum How {
     /// Value and what is shown.
@@ -21,13 +21,13 @@ pub struct Opt {
     pub usual: &'static str,
 }
 
-const fn pick(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, of: &'static [(&'static str, &'static str)]) -> Opt {
+pub const fn pick(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, of: &'static [(&'static str, &'static str)]) -> Opt {
     Opt { key, name, says, how: How::Pick(of), usual }
 }
-const fn slide(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, min: f32, max: f32, step: f32, unit: &'static str) -> Opt {
+pub const fn slide(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, min: f32, max: f32, step: f32, unit: &'static str) -> Opt {
     Opt { key, name, says, how: How::Slide { min, max, step, unit }, usual }
 }
-const fn switch(key: &'static str, name: &'static str, says: &'static str, usual: &'static str) -> Opt {
+pub const fn switch(key: &'static str, name: &'static str, says: &'static str, usual: &'static str) -> Opt {
     Opt { key, name, says, how: How::Switch, usual }
 }
 
@@ -84,6 +84,14 @@ pub static PICTURES: &[Opt] = &[
 /// Every group, with its title.
 pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH)];
 
+type Group = (&'static str, &'static [Opt]);
+static MORE: OnceLock<&'static [Group]> = OnceLock::new();
+
+/// The app has settings of its own, kept in the same place.
+pub fn also(groups: &'static [Group]) {
+    let _ = MORE.set(groups);
+}
+
 static SET: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 
 /// Take over what the user chose.
@@ -102,7 +110,7 @@ pub fn saved() -> BTreeMap<String, String> {
     SET.read().map(|s| s.clone()).unwrap_or_default()
 }
 pub fn opt(key: &str) -> Option<&'static Opt> {
-    ALL.iter().flat_map(|g| g.1).find(|o| o.key == key)
+    ALL.iter().chain(MORE.get().copied().unwrap_or_default()).flat_map(|g| g.1).find(|o| o.key == key)
 }
 pub fn get(key: &str) -> String {
     SET.read().ok().and_then(|s| s.get(key).cloned()).unwrap_or_else(|| opt(key).map_or(String::new(), |o| o.usual.into()))

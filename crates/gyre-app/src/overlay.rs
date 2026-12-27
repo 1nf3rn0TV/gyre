@@ -1,15 +1,18 @@
 //! The wheel on the desktop: a window that is only there while something is dragged.
 
 use crate::gpu::{Behind, Gpu};
-use crate::jobs::{self, Action, Job, Slice, KINDS};
+use crate::jobs::{self, Job, Why};
 use crate::look::{draw, Dressed, Look};
 use crate::surface::Surface;
 use crate::text::Text;
-use crate::{hook, shell};
+use crate::words::tr;
+use crate::{desk, hook, sound};
 use anyhow::Result;
+use gyre_tools::kind::kind_of;
+use gyre_tools::menu::{self, Page, Slice};
 use gyre_wheel::{Phase, Wheel};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
@@ -21,6 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// How far the window reaches past the wheel, so light and shadow have room to fade.
 const REACH: f32 = 2.08;
+/// How far the outer ring reaches.
+const EDGE: f32 = 1.64;
 /// Windows normally reports a drag within a few milliseconds of the pointer moving over a new window.
 const NO_FILES: Duration = Duration::from_millis(180);
 /// Work that takes longer than this moves to a card in the corner.
@@ -34,22 +39,42 @@ pub enum On {
     Open,
 }
 
+/// Things that only become files once a slice is picked.
+#[derive(Default)]
+pub enum Later {
+    #[default]
+    Nothing,
+    /// The other app hands them over when they are let go.
+    Dropped,
+    Copied(desk::Clip),
+}
+
+/// What was picked last for each kind of file, for doing it again.
+static AGAIN: Mutex<Vec<(&str, Slice)>> = Mutex::new(Vec::new());
+
 pub struct Overlay {
     pub hwnd: HWND,
     surface: Surface,
     pub on: On,
     wheel: Wheel,
-    kind: usize,
+    page: usize,
+    /// The wheels that have something for these files.
+    pages: Vec<usize>,
     files: Vec<PathBuf>,
+    later: Later,
+    /// How much it is, in words.
+    weight: String,
     slices: Vec<Slice>,
     labels: Vec<String>,
     ring: Vec<String>,
+    /// The slice and choice that made the last tick.
+    felt: (Option<usize>, Option<usize>),
     centre: (i32, i32),
     start: (i32, i32),
     radius: f32,
     scale: f32,
     picture: Option<ID3D11ShaderResourceView>,
-    /// Opened from the right click menu: slices are clicked.
+    /// Opened without a drag: slices are clicked.
     click: bool,
     time: f32,
     last: Instant,
@@ -133,7 +158,7 @@ fn drags(thread: u32) -> bool {
     }
 }
 
-fn class_of(h: HWND) -> String {
+pub fn class_of(h: HWND) -> String {
     let mut b = [0u16; 64];
     let n = unsafe { GetClassNameW(h, &mut b) } as usize;
     String::from_utf16_lossy(&b[..n])
@@ -157,11 +182,15 @@ impl Overlay {
             surface: Surface::new(gpu, hwnd, 8, 8)?,
             on: On::Hidden,
             wheel: Wheel::new(8, 0.0),
-            kind: 0,
+            page: 0,
+            pages: vec![],
             files: vec![],
+            later: Later::Nothing,
+            weight: String::new(),
             slices: vec![],
             labels: vec![],
             ring: vec![],
+            felt: (None, None),
             centre: (0, 0),
             start: (0, 0),
             radius: 200.0,
@@ -181,16 +210,16 @@ impl Overlay {
     }
 
     /// Put an empty window under the pointer and wait to hear what is being dragged.
-    pub fn arm(&mut self, gpu: &Gpu, dress: &Dressed, kind: usize) -> Result<()> {
+    pub fn arm(&mut self, gpu: &Gpu, dress: &Dressed, page: usize) -> Result<()> {
         let p = cursor();
         let (area, scale) = screen_at(p);
         let radius = dress.skin.number("size") * scale;
         let half = (radius * REACH).ceil() as i32;
-        // the whole wheel stays on this screen
-        let edge = (radius * 1.12) as i32;
+        // the whole wheel stays on this screen, with its outer ring
+        let edge = (radius * EDGE) as i32;
         let keep = |v: i32, lo: i32, hi: i32| if hi - lo < edge * 2 { (lo + hi) / 2 } else { v.clamp(lo + edge, hi - edge) };
         self.centre = (keep(p.0, area.left, area.right), keep(p.1, area.top, area.bottom));
-        (self.start, self.radius, self.scale, self.kind) = (p, radius, scale, kind);
+        (self.start, self.radius, self.scale, self.page) = (p, radius, scale, page);
         let (x, y) = (self.centre.0 - half, self.centre.1 - half);
         self.surface.resize(gpu, half as u32 * 2, half as u32 * 2)?;
         self.picture = grab(x, y, half * 2).and_then(|b| gpu.picture(&b, half as u32 * 2, half as u32 * 2)).ok();
@@ -201,13 +230,13 @@ impl Overlay {
         Ok(())
     }
 
-    /// A key was pressed during a drag.
-    pub fn key(&mut self, gpu: &Gpu, dress: &Dressed, kind: usize) -> Result<()> {
+    /// A key was pressed during a drag, or the file was shaken.
+    pub fn key(&mut self, gpu: &Gpu, dress: &Dressed, page: usize) -> Result<()> {
         match self.on {
-            On::Open if self.wheel.phase == Phase::Open => self.turn_to(kind),
+            On::Open if self.wheel.phase == Phase::Open => self.turn_to(page),
             On::Hidden if !busy_screen() && drag_is_running() => {
                 self.click = false;
-                self.arm(gpu, dress, kind)?;
+                self.arm(gpu, dress, page)?;
                 nudge();
             }
             _ => {}
@@ -215,63 +244,73 @@ impl Overlay {
         Ok(())
     }
 
-    /// Opened from the right click menu.
-    pub fn open_for(&mut self, gpu: &Gpu, dress: &Dressed, files: Vec<PathBuf>) -> Result<()> {
+    /// Opened from the right click menu, the hotkey or a window of Gyre.
+    pub fn open_for(&mut self, gpu: &Gpu, dress: &Dressed, files: Vec<PathBuf>, later: Later) -> Result<()> {
         if self.on != On::Hidden {
             self.hide(gpu);
         }
         self.arm(gpu, dress, 0)?;
         self.click = true;
-        self.open(dress, files);
+        self.open(dress, files, later);
         Ok(())
     }
 
     /// Windows told us which files are being dragged.
-    pub fn entered(&mut self, gpu: &Gpu, dress: &Dressed, files: Vec<PathBuf>) {
+    pub fn entered(&mut self, gpu: &Gpu, dress: &Dressed, files: Vec<PathBuf>, later: Later) {
         if matches!(self.on, On::Armed(_)) {
             if files.is_empty() {
                 self.hide(gpu);
             } else {
-                self.open(dress, files);
+                self.open(dress, files, later);
             }
         }
     }
 
-    fn open(&mut self, dress: &Dressed, files: Vec<PathBuf>) {
-        self.files = files;
+    fn open(&mut self, dress: &Dressed, files: Vec<PathBuf>, later: Later) {
+        self.pages = (0..Page::ALL.len()).filter(|i| !menu::wheel(Page::ALL[*i], &files).is_empty()).collect();
+        let bytes: u64 = files.iter().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
+        self.weight = if bytes > 0 { gyre_tools::size(bytes) } else { String::new() };
+        (self.files, self.later) = (files, later);
         self.wheel = Wheel::new(0, dress.skin.shape.twist);
         self.wheel.hold = true;
         self.wheel.still = no_motion();
         self.job = None;
         self.note = Default::default();
-        let kind = (0..3).map(|i| (self.kind + i) % 3).find(|k| !jobs::slices(*k, &self.files).is_empty()).unwrap_or(2);
-        self.show(kind);
+        let page = (0..4).map(|i| (self.page + i) % 4).find(|p| self.pages.contains(p)).unwrap_or(2);
+        self.show(page);
         self.wheel.open = Default::default();
         self.last = Instant::now();
         self.on = On::Open;
+        hook::set_typing(self.click);
         hook::set_wheel_open(true);
+        sound::play(sound::Tone::Open);
     }
 
-    fn show(&mut self, kind: usize) {
-        self.kind = kind;
-        self.slices = jobs::slices(kind, &self.files);
-        self.labels = self.slices.iter().map(|s| s.label.clone()).collect();
+    fn show(&mut self, page: usize) {
+        self.page = page;
+        self.slices = menu::wheel(Page::ALL[page], &self.files);
+        self.labels = self.slices.iter().map(|s| tr(&s.label).into_owned()).collect();
         self.wheel.switch(self.slices.len());
+        self.wheel.offer(self.slices.iter().map(|s| s.subs.len()));
+        self.ring.clear();
+        self.felt = (None, None);
+    }
+
+    fn picking(&self) -> bool {
+        self.on == On::Open && self.wheel.phase == Phase::Open
     }
 
     /// Change to another wheel, if it has anything for these files.
-    pub fn turn_to(&mut self, kind: usize) {
-        if self.on == On::Open && self.wheel.phase == Phase::Open && kind != self.kind && !jobs::slices(kind, &self.files).is_empty() {
-            self.show(kind);
+    pub fn turn_to(&mut self, page: usize) {
+        if self.picking() && page != self.page && self.pages.contains(&page) {
+            self.show(page);
         }
     }
 
     pub fn turn(&mut self, by: isize) {
-        for i in 1..3 {
-            let k = if by < 0 { self.kind + i } else { self.kind + 3 - i } % 3;
-            if !jobs::slices(k, &self.files).is_empty() {
-                return self.turn_to(k);
-            }
+        if let Some(at) = self.pages.iter().position(|p| *p == self.page) {
+            let n = self.pages.len();
+            self.turn_to(self.pages[if by < 0 { at + 1 } else { at + n - 1 } % n]);
         }
     }
 
@@ -286,70 +325,132 @@ impl Overlay {
         }
     }
 
-    /// Files were let go, or a slice was clicked.
-    pub fn choose(&mut self, p: (i32, i32)) {
+    /// The slice, or the choice on its ring, that is picked now.
+    fn picked(&self) -> Option<&Slice> {
+        let s = self.slices.get(self.wheel.picked?)?;
+        Some(self.wheel.fan.picked.filter(|_| self.wheel.fan.of == self.wheel.picked).and_then(|i| s.subs.get(i)).unwrap_or(s))
+    }
+
+    /// Files were let go, or a slice was clicked. Gives what to do with which files.
+    pub fn choose(&mut self, p: (i32, i32)) -> Option<(Slice, Vec<PathBuf>)> {
         self.up = None;
-        if self.on != On::Open || self.wheel.phase != Phase::Open {
-            return;
+        if !self.picking() {
+            return None;
         }
         self.moved(p);
         let (x, y) = self.local(p);
         self.wheel.point(x, y);
-        let Some(slice) = self.wheel.picked.and_then(|i| self.slices.get(i)).cloned() else { return self.close() };
-        let now = match slice.action {
-            Action::CopyPath => {
-                let list: Vec<String> = self.files.iter().map(|f| f.display().to_string()).collect();
-                Some(shell::copy_text(&list.join("\r\n")))
-            }
-            Action::CopyFile => Some(shell::copy_files(&self.files)),
-            _ => None,
-        };
-        match now {
-            Some(Ok(())) => self.finish(Ok(("Copied".into(), jobs::title(&self.files)))),
-            Some(Err(e)) => self.finish(Err(e.to_string())),
-            None => {
-                let job = jobs::start(&slice, std::mem::take(&mut self.files));
-                self.note = (job.title.clone(), slice.says.clone());
-                if matches!(slice.action, Action::CopyTo | Action::MoveTo | Action::Terminal) {
-                    return self.close(); // Windows shows its own window for these
-                }
-                self.job = Some(job);
-                self.wheel.begin(Phase::Working);
-            }
-        }
+        self.take()
     }
 
-    fn finish(&mut self, r: std::result::Result<(String, String), String>) {
-        match r {
-            Ok(n) => {
-                self.note = n;
-                self.wheel.begin(Phase::Done);
+    fn take(&mut self) -> Option<(Slice, Vec<PathBuf>)> {
+        let Some(slice) = self.picked().cloned() else {
+            self.close();
+            return None;
+        };
+        // what had no file until now gets one
+        let files = match std::mem::take(&mut self.later) {
+            Later::Nothing => Ok(self.files.clone()),
+            Later::Dropped => crate::drop_target::keep(),
+            Later::Copied(desk::Clip::Picture(i)) => desk::keep_picture(&i).map(|f| vec![f]),
+            Later::Copied(desk::Clip::Text(t)) => desk::keep_text(&t).map(|f| vec![f]),
+            Later::Copied(desk::Clip::Files(f)) => Ok(f),
+        };
+        match files {
+            Ok(files) => {
+                let kind = menu::key(kind_of(&files[0]));
+                let mut a = AGAIN.lock().unwrap_or_else(|e| e.into_inner());
+                a.retain(|x| x.0 != kind);
+                a.push((kind, slice.clone()));
+                Some((slice, files))
             }
             Err(e) => {
-                self.note = ("Not done".into(), e);
-                self.wheel.begin(Phase::Failed);
+                self.fail(jobs::plain(&e));
+                None
             }
         }
     }
 
-    pub fn press(&mut self, p: (i32, i32)) {
+    /// The wheel stands open without a drag and a key was pressed.
+    pub fn typed(&mut self, vk: u16) -> Option<(Slice, Vec<PathBuf>)> {
+        if !self.picking() {
+            return None;
+        }
+        let (x, y) = self.local(cursor());
+        match VIRTUAL_KEY(vk) {
+            VK_TAB => {
+                let back = unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } < 0;
+                self.turn(if back { 1 } else { -1 });
+            }
+            _ if !self.click => {}
+            VK_LEFT => self.wheel.walk(-1, 0, x, y),
+            VK_RIGHT => self.wheel.walk(1, 0, x, y),
+            VK_UP => self.wheel.walk(0, 1, x, y),
+            VK_DOWN => self.wheel.walk(0, -1, x, y),
+            VK_RETURN if self.wheel.picked.is_some() => return self.take(),
+            VK_SPACE => {
+                if let (Later::Nothing, Some(f)) = (&self.later, self.files.first()) {
+                    let show = Slice { label: "Preview".into(), says: "preview".into(), recipe: "float".into(), subs: vec![] };
+                    return Some((show, vec![f.clone()]));
+                }
+            }
+            VK_R => {
+                let kind = menu::key(kind_of(self.files.first()?));
+                let last = AGAIN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|a| a.0 == kind).map(|a| a.1.clone());
+                if let Some(s) = last {
+                    self.slices = vec![s];
+                    (self.wheel.picked, self.wheel.fan.picked) = (Some(0), None);
+                    return self.take();
+                }
+            }
+            _ => {
+                let n = if (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vk) { vk - VK_NUMPAD0.0 } else { vk.wrapping_sub(VK_0.0) };
+                let i = if n == 0 { 9 } else { n as usize - 1 };
+                if n < 10 && i < self.slices.len() {
+                    self.wheel.set_keyed(i, None, x, y);
+                    return self.take();
+                }
+            }
+        }
+        None
+    }
+
+    /// Show how far this work is.
+    pub fn work(&mut self, job: Arc<Job>) {
+        self.note = (job.title.clone(), job.says.clone());
+        self.job = Some(job);
+        self.wheel.begin(Phase::Working);
+    }
+
+    pub fn done(&mut self, title: &str, note: &str) {
+        self.note = (title.into(), note.into());
+        self.wheel.begin(Phase::Done);
+    }
+
+    pub fn fail(&mut self, why: String) {
+        self.note = ("Not done".into(), why);
+        self.wheel.begin(Phase::Failed);
+    }
+
+    pub fn press(&mut self, p: (i32, i32)) -> Option<(Slice, Vec<PathBuf>)> {
         if self.click && self.on == On::Open {
             if self.wheel.phase == Phase::Open {
-                self.choose(p);
+                return self.choose(p);
             } else if self.wheel.phase != Phase::Working {
                 self.close();
             }
         }
+        None
     }
 
     pub fn released(&mut self) {
-        if !self.click && self.on == On::Open && self.wheel.phase == Phase::Open {
+        if !self.click && self.picking() {
             self.up = Some(Instant::now());
         }
     }
 
     pub fn left(&mut self) {
-        if !self.click && self.on == On::Open && self.wheel.phase == Phase::Open {
+        if !self.click && self.picking() {
             self.close();
         }
     }
@@ -382,6 +483,7 @@ impl Overlay {
         self.on = On::Hidden;
         self.picture = None;
         self.files.clear();
+        self.later = Later::Nothing;
         hook::set_wheel_open(false);
     }
 
@@ -392,7 +494,7 @@ impl Overlay {
         }
     }
 
-    /// Draw one frame. Returns work that is taking long and needs a card in the corner.
+    /// Draw one frame. Returns work that takes long, or that needs something first, for a card in the corner.
     pub fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<Option<Arc<Job>>> {
         let dt = self.last.elapsed().as_secs_f32();
         self.last = Instant::now();
@@ -413,8 +515,16 @@ impl Overlay {
                     // always let the ring be seen moving, even when the work took no time
                     match end {
                         Some(e) if self.wheel.age() > 0.22 => {
-                            self.job = None;
-                            self.finish(e.map(|d| (d.title, d.note)));
+                            let job = self.job.take();
+                            match e {
+                                Ok(d) => self.done(&d.title, &d.note),
+                                Err(Why::Cancelled) => self.close(),
+                                Err(Why::Missing(_) | Why::Locked) => {
+                                    long = job;
+                                    self.close();
+                                }
+                                Err(w) => self.fail(w.words()),
+                            }
                         }
                         None if self.wheel.age() > TOO_LONG => {
                             long = self.job.take();
@@ -433,14 +543,30 @@ impl Overlay {
             self.hide(gpu);
             return Ok(long);
         }
-        let idle = jobs::title(&self.files);
-        let centre = match self.wheel.phase {
-            Phase::Open => match self.wheel.picked.and_then(|i| self.slices.get(i)) {
-                Some(s) => (idle.as_str(), s.says.as_str()),
-                None => (idle.as_str(), KINDS[self.kind]),
-            },
-            _ => (self.note.0.as_str(), self.note.1.as_str()),
+        if self.wheel.phase == Phase::Open {
+            let now = (self.wheel.picked, self.wheel.fan.picked);
+            if now != self.felt && now.0.is_some() {
+                sound::play(sound::Tone::Tick);
+            }
+            self.felt = now;
+        }
+        match self.wheel.fan.of.and_then(|i| self.slices.get(i)) {
+            Some(s) if self.ring.len() != s.subs.len() || s.subs.iter().zip(&self.ring).any(|(s, r)| tr(&s.label) != *r) => {
+                self.ring = s.subs.iter().map(|s| tr(&s.label).into_owned()).collect();
+            }
+            _ => {}
+        }
+        let name = tr(&jobs::title(&self.files)).into_owned();
+        let page = tr(Page::ALL[self.page].name());
+        let (bold, plain) = match self.wheel.phase {
+            Phase::Open => (name, match self.picked() {
+                Some(s) => tr(&s.says).into_owned(),
+                None if self.weight.is_empty() => page.into_owned(),
+                None => format!("{page}, {}", self.weight),
+            }),
+            _ => (tr(&self.note.0).into_owned(), tr(&self.note.1).into_owned()),
         };
+        let dots = self.pages.iter().position(|p| *p == self.page).filter(|_| self.wheel.phase == Phase::Open).map(|i| (i, self.pages.len()));
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [0.0; 4]);
         let half = c.size.0 as f32 / 2.0;
@@ -449,8 +575,8 @@ impl Overlay {
             wheel: &self.wheel,
             labels: &self.labels,
             ring: &self.ring,
-            page: None,
-            centre,
+            page: dots,
+            centre: (&bold, &plain),
             at: (half, half),
             radius: self.radius,
             time: self.time,
@@ -592,7 +718,7 @@ mod tests {
                     if (WM_APP + 10..WM_APP + 14).contains(&m.message) {
                         got.push(m.message - WM_APP);
                         if m.message == drops::WM_APP_ENTER {
-                            files = drops::take();
+                            files = drops::now().paths;
                         }
                     }
                     DispatchMessageW(&m);

@@ -1,0 +1,430 @@
+//! The desktop around Gyre: what is picked in Explorer, pictures on the clipboard, the bin, sharing, and dragging out.
+
+use crate::text::Wide;
+use anyhow::{anyhow, bail, Context, Result};
+use image::DynamicImage;
+use std::path::{Path, PathBuf};
+use windows::core::{w, Interface, HRESULT, HSTRING, PCSTR, PCWSTR, PWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::DataExchange::*;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Ole::*;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+fn item(p: &Path) -> Result<IShellItem> {
+    Ok(unsafe { SHCreateItemFromParsingName(Wide::new(p).ptr(), None::<&IBindCtx>)? })
+}
+
+unsafe fn taken(p: PWSTR) -> Option<PathBuf> {
+    let s = p.to_string().ok();
+    CoTaskMemFree(Some(p.0 as _));
+    s.map(PathBuf::from)
+}
+
+// ---------- folders and files ----------
+
+/// "desktop", "downloads", "documents" or "pictures".
+pub fn known(name: &str) -> Option<PathBuf> {
+    let id = match name {
+        "desktop" => &FOLDERID_Desktop,
+        "downloads" => &FOLDERID_Downloads,
+        "documents" => &FOLDERID_Documents,
+        "pictures" => &FOLDERID_Pictures,
+        _ => return None,
+    };
+    unsafe { taken(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?) }
+}
+
+/// Where things land that have no folder of their own yet.
+pub fn found_dir() -> PathBuf {
+    let own = PathBuf::from(gyre_tools::prefs::get("save.found"));
+    if own.is_dir() { own } else { known("downloads").unwrap_or_else(std::env::temp_dir) }
+}
+
+fn cancelled(e: &windows::core::Error) -> bool {
+    e.code() == HRESULT::from_win32(ERROR_CANCELLED.0)
+}
+
+/// Ask for files. `exts` like `["png", "jpg"]`, or empty for any.
+pub fn pick_files(title: &str, exts: &[&str], many: bool) -> Result<Vec<PathBuf>> {
+    let _com = crate::shell::Com::new();
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        d.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | if many { FOS_ALLOWMULTISELECT } else { Default::default() })?;
+        d.SetTitle(&HSTRING::from(title))?;
+        let (name, list) = (HSTRING::from(title), HSTRING::from(exts.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";")));
+        if !exts.is_empty() {
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(list.as_ptr()) }])?;
+        }
+        match d.Show(None) {
+            Ok(()) => {}
+            Err(e) if cancelled(&e) => return Ok(vec![]),
+            Err(e) => return Err(e.into()),
+        }
+        let r = d.GetResults()?;
+        Ok((0..r.GetCount()?).filter_map(|i| taken(r.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?)).collect())
+    }
+}
+
+/// Ask where to save.
+pub fn save_as(name: &str, ext: &str) -> Result<Option<PathBuf>> {
+    let _com = crate::shell::Com::new();
+    unsafe {
+        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+        d.SetFileName(&HSTRING::from(name))?;
+        d.SetDefaultExtension(&HSTRING::from(ext))?;
+        match d.Show(None) {
+            Ok(()) => Ok(taken(d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?)),
+            Err(e) if cancelled(&e) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+pub fn open_with(file: &Path) -> Result<()> {
+    let _com = crate::shell::Com::new();
+    let f = Wide::new(file);
+    let how = OPENASINFO { pcszFile: f.ptr(), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC | OAIF_HIDE_REGISTRATION };
+    match unsafe { SHOpenWithDialog(None, &how) } {
+        Err(e) if !cancelled(&e) => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+// ---------- the bin ----------
+
+/// Files go to the bin, never away for good.
+pub fn recycle(files: &[PathBuf]) -> Result<()> {
+    let files = files.to_vec();
+    // shell work wants a thread of its own kind, which the caller may not be
+    std::thread::spawn(move || -> Result<()> {
+        let _com = crate::shell::Com::new();
+        unsafe {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOFX_RECYCLEONDELETE)?;
+            for f in &files {
+                op.DeleteItem(&item(f)?, None)?;
+            }
+            op.PerformOperations()?;
+            if op.GetAnyOperationsAborted()?.as_bool() {
+                bail!("This folder has no bin, so nothing was changed");
+            }
+        }
+        Ok(())
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow!("The bin could not be used")))
+}
+
+/// Take a file out of the bin again, back to where it was. The newest one, when several had that name.
+pub fn restore(file: &Path) -> Result<()> {
+    let file = file.to_path_buf();
+    std::thread::spawn(move || -> Result<()> {
+        let _com = crate::shell::Com::new();
+        let (dir, name) = (file.parent().context("no folder")?, file.file_name().context("no name")?.to_string_lossy().into_owned());
+        unsafe {
+            let bin: IShellFolder2 = {
+                let f: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)?;
+                f.BindToHandler(None::<&IBindCtx>, &BHID_SFObject)?
+            };
+            let mut list = None;
+            bin.EnumObjects(HWND::default(), (SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | SHCONTF_INCLUDEHIDDEN.0) as u32, &mut list).ok()?;
+            let list = list.context("The bin is empty")?;
+            let mut best: Option<(String, *mut Common::ITEMIDLIST)> = None;
+            loop {
+                let mut one = [std::ptr::null_mut()];
+                let mut n = 0;
+                if list.Next(&mut one, Some(&mut n)) != S_OK || n == 0 {
+                    break;
+                }
+                let say = |col: u32| -> Option<String> {
+                    let mut d = Common::SHELLDETAILS::default();
+                    bin.GetDetailsOf(one[0], col, &mut d).ok()?;
+                    let mut b = [0u16; 1024];
+                    let mut words = d.str; // the struct is packed, so not in place
+                    StrRetToBufW(&mut words, Some(one[0]), &mut b).ok()?;
+                    Some(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]))
+                };
+                // column 1 is the folder it came from, 2 the day it was deleted. Windows may hide the ending of the name
+                let mine = say(1).is_some_and(|d| Path::new(&d) == dir) && say(0).is_some_and(|n| n == name || Some(n.as_str()) == file.file_stem().and_then(|s| s.to_str()));
+                let when = say(2).unwrap_or_default();
+                if mine {
+                    if let Some(old) = best.replace((when, one[0])) {
+                        CoTaskMemFree(Some(old.1 as _));
+                    }
+                } else {
+                    CoTaskMemFree(Some(one[0] as _));
+                }
+            }
+            let (_, id) = best.with_context(|| format!("{name} is no longer in the bin"))?;
+            let menu: Result<IContextMenu, _> = bin.GetUIObjectOf(HWND::default(), &[id as *const _], None);
+            let done = menu.and_then(|m| {
+                let go = CMINVOKECOMMANDINFO { cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32, fMask: 0x400, lpVerb: PCSTR(c"undelete".as_ptr() as _), nShow: SW_HIDE.0, ..Default::default() };
+                m.InvokeCommand(&go)
+            });
+            CoTaskMemFree(Some(id as _));
+            done?;
+        }
+        Ok(())
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow!("The bin could not be used")))
+}
+
+// ---------- clipboard ----------
+
+fn png_format() -> u32 {
+    unsafe { RegisterClipboardFormatW(w!("PNG")) }
+}
+
+pub fn copy_picture(img: &DynamicImage) -> Result<()> {
+    let px = img.to_rgba8();
+    let (w, h) = px.dimensions();
+    let mut png = Vec::new();
+    px.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+    // the old kind of picture as well, on white, for apps that know nothing newer
+    let mut dib: Vec<u8> = Vec::with_capacity(40 + (w * h * 4) as usize);
+    for v in [40u32, w, h, 0x0020_0001, 0, w * h * 4, 2835, 2835, 0, 0] {
+        dib.extend(v.to_le_bytes());
+    }
+    for y in (0..h).rev() {
+        for x in 0..w {
+            let p = px.get_pixel(x, y);
+            let on = |v: u8| ((v as u32 * p[3] as u32 + 255 * (255 - p[3] as u32)) / 255) as u8;
+            dib.extend([on(p[2]), on(p[1]), on(p[0]), 255]);
+        }
+    }
+    crate::shell::with_clipboard(|| unsafe {
+        crate::shell::put(png_format(), &png)?;
+        crate::shell::put(8, &dib)
+    })
+}
+
+unsafe fn bytes(format: u32) -> Option<Vec<u8>> {
+    let g = HGLOBAL(GetClipboardData(format).ok()?.0);
+    let p = GlobalLock(g) as *const u8;
+    if p.is_null() {
+        return None;
+    }
+    let v = std::slice::from_raw_parts(p, GlobalSize(g)).to_vec();
+    let _ = GlobalUnlock(g);
+    Some(v)
+}
+
+/// What was copied last.
+pub enum Clip {
+    Files(Vec<PathBuf>),
+    Picture(DynamicImage),
+    Text(String),
+}
+
+pub fn clipboard() -> Option<Clip> {
+    unsafe { OpenClipboard(None).ok()? };
+    let got = unsafe {
+        let files = GetClipboardData(15).ok().map(|h| dropped(HDROP(h.0))).filter(|f| !f.is_empty());
+        let png = || bytes(png_format()).and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok());
+        let dib = || {
+            let d = bytes(8)?;
+            // a file header in front makes it an ordinary BMP
+            let n = |i: usize| Some(u32::from_le_bytes(d.get(i..i + 4)?.try_into().ok()?));
+            let bits = n(12)? >> 16;
+            let table = if bits <= 8 { 4 * if n(32)? == 0 { 1 << bits } else { n(32)? } } else if n(16)? == 3 && n(0)? == 40 { 12 } else { 0 };
+            let mut b = b"BM".to_vec();
+            b.extend((14 + d.len() as u32).to_le_bytes());
+            b.extend(0u32.to_le_bytes());
+            b.extend((14 + n(0)? + table).to_le_bytes());
+            b.extend(&d);
+            let img = image::load_from_memory_with_format(&b, image::ImageFormat::Bmp).ok()?;
+            // many apps leave the clear part empty and mean solid
+            let mut px = img.to_rgba8();
+            if px.pixels().all(|p| p[3] == 0) {
+                px.pixels_mut().for_each(|p| p[3] = 255);
+            }
+            Some(DynamicImage::ImageRgba8(px))
+        };
+        files.map(Clip::Files).or_else(|| png().or_else(dib).map(Clip::Picture))
+    };
+    let _ = unsafe { CloseClipboard() };
+    got.or_else(|| crate::shell::paste_text().filter(|t| !t.trim().is_empty()).map(Clip::Text))
+}
+
+pub fn dropped(h: HDROP) -> Vec<PathBuf> {
+    unsafe {
+        let n = DragQueryFileW(h, u32::MAX, None);
+        (0..n)
+            .map(|i| {
+                let mut b = vec![0u16; DragQueryFileW(h, i, None) as usize + 1];
+                let k = DragQueryFileW(h, i, Some(&mut b)) as usize;
+                PathBuf::from(String::from_utf16_lossy(&b[..k]))
+            })
+            .filter(|p| p.exists())
+            .collect()
+    }
+}
+
+/// A name with the time in it, for a picture that never had one.
+pub fn named_now(word: &str) -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{word} {}-{:02}-{:02} {:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+/// Text becomes a file in the folder for found things: a link as a shortcut, anything else as plain text.
+pub fn keep_text(t: &str) -> Result<PathBuf> {
+    let t = t.trim();
+    let dir = found_dir();
+    if let Some(l) = link(t) {
+        let host = l.split("//").nth(1).unwrap_or(&l).split(['/', '?', '#']).next().unwrap_or("Link").trim_start_matches("www.").to_string();
+        let p = gyre_tools::free_name(&dir, &gyre_tools::mail::clean(&host), "url");
+        std::fs::write(&p, format!("[InternetShortcut]\r\nURL={l}\r\n"))?;
+        return Ok(p);
+    }
+    let first: String = t.lines().next().unwrap_or("Text").chars().take(40).collect();
+    let name = gyre_tools::mail::clean(first.trim());
+    let p = gyre_tools::free_name(&dir, if name.is_empty() { "Text" } else { &name }, "txt");
+    std::fs::write(&p, t)?;
+    Ok(p)
+}
+
+/// The address, when the text is nothing but one.
+pub fn link(t: &str) -> Option<String> {
+    let t = t.trim();
+    let web = ["https://", "http://"].iter().any(|s| t.len() > s.len() && t.get(..s.len()).is_some_and(|h| h.eq_ignore_ascii_case(s)));
+    (web && !t.contains(char::is_whitespace)).then(|| t.to_string())
+}
+
+pub fn keep_picture(img: &DynamicImage) -> Result<PathBuf> {
+    let dir = known("pictures").map(|p| p.join("Screenshots")).filter(|p| p.is_dir()).unwrap_or_else(found_dir);
+    let p = gyre_tools::free_name(&dir, &named_now("Screenshot"), "png");
+    img.save(&p)?;
+    Ok(p)
+}
+
+// ---------- what is picked in Explorer ----------
+
+/// The files picked in the Explorer window in front, or on the desktop.
+pub fn selection() -> Vec<PathBuf> {
+    unsafe { picked() }.unwrap_or_default()
+}
+
+unsafe fn picked() -> Result<Vec<PathBuf>> {
+    let front = GetForegroundWindow();
+    let list: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+    let browser = |d: IDispatch| -> Result<IShellBrowser> { Ok(d.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?) };
+    let class = crate::overlay::class_of(front);
+    let mut found = None;
+    if class == "Progman" || class == "WorkerW" {
+        let mut h = 0;
+        found = list.FindWindowSW(&VARIANT::from(0i32), &VARIANT::default(), SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH).ok().and_then(|d| browser(d).ok());
+    } else {
+        // Windows 11 has tabs: several shell windows share one frame, and only the first tab window inside is shown
+        let tab = FindWindowExW(Some(front), None, w!("ShellTabWindowClass"), None).ok();
+        for i in 0..list.Count()? {
+            let Ok(d) = list.Item(&VARIANT::from(i)) else { continue };
+            if d.cast::<IWebBrowserApp>().and_then(|b| b.HWND()).is_ok_and(|h| h.0 == front.0 as isize) {
+                if let Ok(b) = browser(d) {
+                    if tab.is_none() || b.GetWindow().ok() == tab {
+                        found = Some(b);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let view: IFolderView = found.context("no Explorer in front")?.QueryActiveShellView()?.cast()?;
+    let items: IShellItemArray = view.Items(SVGIO_SELECTION)?;
+    Ok((0..items.GetCount()?).filter_map(|i| taken(items.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?)).collect())
+}
+
+// ---------- dragging out ----------
+
+/// Let the person drag these files out of a Gyre window. Comes back when they let go. True when they were moved.
+pub fn drag_out(hwnd: HWND, files: &[PathBuf]) -> Result<bool> {
+    unsafe {
+        let ids: Vec<*mut Common::ITEMIDLIST> = files.iter().map(|f| ILCreateFromPathW(Wide::new(f).ptr())).filter(|i| !i.is_null()).collect();
+        let list: Vec<*const Common::ITEMIDLIST> = ids.iter().map(|i| *i as *const _).collect();
+        let data = SHCreateShellItemArrayFromIDLists(&list).and_then(|a| a.BindToHandler::<_, IDataObject>(None::<&IBindCtx>, &BHID_DataObject));
+        ids.iter().for_each(|i| ILFree(Some(*i)));
+        let r = SHDoDragDrop(Some(hwnd), &data?, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
+        Ok(r == DROPEFFECT_MOVE)
+    }
+}
+
+// ---------- Windows' own share window ----------
+
+pub fn share(hwnd: HWND, files: &[PathBuf]) -> Result<()> {
+    use windows::ApplicationModel::DataTransfer::*;
+    use windows::Foundation::TypedEventHandler;
+    use windows::Storage::{IStorageItem, StorageFile, StorageFolder};
+    use windows_collections::IIterable;
+    let interop: IDataTransferManagerInterop = windows::core::factory::<DataTransferManager, IDataTransferManagerInterop>()?;
+    let m: DataTransferManager = unsafe { interop.GetForWindow(hwnd)? };
+    let title = crate::jobs::title(files);
+    let files = files.to_vec();
+    /// Files of Windows' storage may be used from every thread.
+    struct Items(Vec<Option<IStorageItem>>);
+    unsafe impl Send for Items {}
+    impl Items {
+        fn list(&self) -> IIterable<IStorageItem> {
+            self.0.clone().into()
+        }
+    }
+    let items = std::thread::spawn(move || -> Result<Items> {
+        files
+            .iter()
+            .map(|f| {
+                let h = HSTRING::from(f.as_path());
+                Ok(Some(if f.is_dir() { StorageFolder::GetFolderFromPathAsync(&h)?.join()?.cast()? } else { StorageFile::GetFileFromPathAsync(&h)?.join()?.cast()? }))
+            })
+            .collect::<Result<_>>()
+            .map(Items)
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow!("Windows could not open the file for sharing")))?;
+    m.DataRequested(&TypedEventHandler::new(move |_, a: windows::core::Ref<DataRequestedEventArgs>| {
+        if let Some(a) = a.as_ref() {
+            let d = a.Request()?.Data()?;
+            d.Properties()?.SetTitle(&HSTRING::from(&title))?;
+            d.SetStorageItemsReadOnly(&items.list())?;
+        }
+        Ok(())
+    }))?;
+    unsafe { interop.ShowShareUIForWindow(hwnd)? };
+    Ok(())
+}
+
+// ---------- the old right click menu of Windows 11 ----------
+
+const CLASSIC: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
+
+pub fn windows_11() -> bool {
+    crate::shell::reg_machine(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|b| b.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
+}
+
+pub fn classic_menu() -> bool {
+    crate::shell::reg_get(CLASSIC, "").is_some()
+}
+
+/// Shown after Explorer starts again, which the caller asks about.
+pub fn set_classic_menu(on: bool) -> Result<()> {
+    if on { crate::shell::reg_set(CLASSIC, "", "") } else { crate::shell::reg_remove(CLASSIC.trim_end_matches(r"\InprocServer32")) }
+}
+
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    let mut h = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, h.cbSize, Some(&mut h as *mut _ as _), Default::default()) }.is_ok() && h.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Windows' own colours for text and paper, for people who need strong contrast.
+pub fn system_colours() -> ([f32; 3], [f32; 3]) {
+    use windows::Win32::Graphics::Gdi::*;
+    let c = |i| {
+        let v = unsafe { GetSysColor(i) };
+        [v & 255, v >> 8 & 255, v >> 16 & 255].map(|v| v as f32 / 255.0)
+    };
+    (c(COLOR_WINDOWTEXT), c(COLOR_WINDOW))
+}

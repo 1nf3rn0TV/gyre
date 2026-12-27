@@ -439,6 +439,10 @@ static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Say where fetched programs live. Call this before anything else.
 pub fn set_dir(d: PathBuf) {
+    if std::env::var_os("GYRE_HELPERS").is_some() {
+        dir();
+        return;
+    }
     tools::also_look_in(d.join(FFMPEG.folder));
     let _ = DIR.set(d);
 }

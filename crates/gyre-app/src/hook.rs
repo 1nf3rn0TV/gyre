@@ -1,5 +1,5 @@
 //! From Clementine (MIT, Copyright (c) 2026 Tejas Lamba), see NOTICE.md. Gyre's changes: the wheel can be turned by
-//! scrolling, clicks are reported while it is open without a drag, and the key bindings are Shift, Ctrl, Alt.
+//! scrolling, clicks and keys are reported while it is open without a drag, the keys can be chosen, and shaking works too.
 //!
 //! Dedicated-thread low-level mouse & keyboard hooks (`WH_MOUSE_LL`, `WH_KEYBOARD_LL`).
 //! Prevents UI rendering or modal dialogs from stalling OS input hooks, blocks key auto-repeat,
@@ -15,6 +15,7 @@ pub const WM_APP_DRAG_END: u32 = WM_APP + 2;
 pub const WM_APP_ESC: u32 = WM_APP + 3;
 pub const WM_APP_PRESS: u32 = WM_APP + 5;
 pub const WM_APP_TURN: u32 = WM_APP + 6;
+pub const WM_APP_TYPED: u32 = WM_APP + 7;
 
 static TARGET: AtomicUsize = AtomicUsize::new(0);
 static WHEEL_OPEN: AtomicBool = AtomicBool::new(false);
@@ -23,10 +24,56 @@ static LAST_VK: AtomicU16 = AtomicU16::new(0);
 static DOWN_X: AtomicI32 = AtomicI32::new(0);
 static DOWN_Y: AtomicI32 = AtomicI32::new(0);
 
-// Default bindings: 0 = Shift (Convert), 1 = Ctrl (Tools), 2 = Alt (Actions)
-static KEY_CONVERT: AtomicU16 = AtomicU16::new(VK_SHIFT);
-static KEY_TOOLS: AtomicU16 = AtomicU16::new(VK_CONTROL);
-static KEY_ACTIONS: AtomicU16 = AtomicU16::new(VK_MENU);
+/// The keys that open each wheel during a drag: Convert, Tools, Actions, Mine. 0 is no key.
+static KEYS: [AtomicU16; 4] = [AtomicU16::new(VK_SHIFT), AtomicU16::new(VK_CONTROL), AtomicU16::new(VK_MENU), AtomicU16::new(0)];
+static SHAKE: AtomicBool = AtomicBool::new(false);
+/// The wheel stands open without a drag, so it hears the keyboard.
+static TYPING: AtomicBool = AtomicBool::new(false);
+
+pub fn keys(k: [u16; 4], shake: bool) {
+    KEYS.iter().zip(k).for_each(|(s, k)| s.store(k, Relaxed));
+    SHAKE.store(shake, Relaxed);
+}
+
+pub fn set_typing(on: bool) {
+    TYPING.store(on, Relaxed);
+}
+
+/// Back and forth a few times, quickly.
+#[derive(Default)]
+struct Shaken {
+    /// Where the pointer last turned round, and which way it goes since.
+    from: i32,
+    way: i32,
+    turns: Vec<u32>,
+}
+
+impl Shaken {
+    fn feel(&mut self, x: i32, time: u32) -> bool {
+        let by = x - self.from;
+        if self.way == 0 || by.signum() == self.way {
+            // still going the same way: the turning point moves along
+            if self.way == 0 && by.abs() > 12 {
+                self.way = by.signum();
+            }
+            if self.way != 0 {
+                self.from = x;
+            }
+            return false;
+        }
+        if by.abs() > 34 {
+            self.way = by.signum();
+            self.from = x;
+            self.turns.push(time);
+            self.turns.retain(|t| time.wrapping_sub(*t) < 900);
+            if self.turns.len() >= 4 {
+                *self = Shaken::default();
+                return true;
+            }
+        }
+        false
+    }
+}
 
 pub fn set_wheel_open(open: bool) {
     WHEEL_OPEN.store(open, Relaxed);
@@ -58,21 +105,19 @@ fn canonical_vk(vk: u16) -> u16 {
 }
 
 fn mode_for_vk(canon: u16) -> Option<usize> {
-    if canon == KEY_CONVERT.load(Relaxed) {
-        Some(0)
-    } else if canon == KEY_TOOLS.load(Relaxed) {
-        Some(1)
-    } else if canon == KEY_ACTIONS.load(Relaxed) {
-        Some(2)
-    } else {
-        None
-    }
+    KEYS.iter().position(|k| canon != 0 && k.load(Relaxed) == canon)
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let ms = &*(lp as *const MSLLHOOKSTRUCT);
         match wp as u32 {
+            WM_MOUSEMOVE if SHAKE.load(Relaxed) && LDOWN.load(Relaxed) && !WHEEL_OPEN.load(Relaxed) => {
+                thread_local!(static FELT: std::cell::RefCell<Shaken> = std::cell::RefCell::default());
+                if FELT.with(|f| f.borrow_mut().feel(ms.pt.x, ms.time)) {
+                    post(WM_APP_WHEEL_KEY, 0, 1);
+                }
+            }
             WM_LBUTTONDOWN => {
                 LDOWN.store(true, Relaxed);
                 DOWN_X.store(ms.pt.x, Relaxed);
@@ -105,6 +150,20 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     CallNextHookEx(std::ptr::null_mut(), code, wp, lp)
 }
 
+/// Keys the open wheel takes for itself.
+fn heard(vk: u16) -> bool {
+    if !WHEEL_OPEN.load(Relaxed) {
+        return false;
+    }
+    if !TYPING.load(Relaxed) {
+        // during a drag the keyboard belongs to the drag, except for going to the next wheel
+        return vk == VK_TAB && mode_for_vk(vk).is_none();
+    }
+    let held = |k: u16| unsafe { GetAsyncKeyState(k as i32) } < 0;
+    let free = !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN);
+    free && matches!(vk, VK_0..=VK_9 | VK_NUMPAD0..=VK_NUMPAD9 | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_RETURN | VK_SPACE | VK_TAB | VK_R)
+}
+
 unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let raw_vk = (*(lp as *const KBDLLHOOKSTRUCT)).vkCode as u16;
@@ -114,6 +173,12 @@ unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 if raw_vk == VK_ESCAPE && WHEEL_OPEN.load(Relaxed) {
                     LAST_VK.store(0, Relaxed);
                     post(WM_APP_ESC, 0, 0);
+                    if TYPING.load(Relaxed) {
+                        return 1; // the window in front must not close as well
+                    }
+                } else if heard(raw_vk) {
+                    post(WM_APP_TYPED, raw_vk as usize, 0);
+                    return 1;
                 } else if let Some(mode) = mode_for_vk(canon) {
                     // Ignore key auto-repeat while modifier is held down
                     if LAST_VK.swap(canon, Relaxed) != canon {
@@ -126,6 +191,9 @@ unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 }
             }
             WM_KEYUP | WM_SYSKEYUP => {
+                if heard(raw_vk) {
+                    return 1;
+                }
                 if LAST_VK.load(Relaxed) == canon {
                     LAST_VK.store(0, Relaxed);
                 }
@@ -158,4 +226,22 @@ pub fn install(target: usize) {
             }
         })
         .expect("spawn hook thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shake_is_quick_and_goes_both_ways() {
+        let play = |step: u32, xs: &[i32]| {
+            let mut s = Shaken::default();
+            xs.iter().enumerate().any(|(i, x)| s.feel(*x, 1000 + i as u32 * step))
+        };
+        let shake: Vec<i32> = (0..80).map(|i| 500 + ((i as f32 * 0.7).sin() * 60.0) as i32).collect();
+        assert!(play(12, &shake));
+        assert!(!play(90, &shake), "slowly back and forth is not a shake");
+        assert!(!play(12, &(0..80).map(|i| i * 14).collect::<Vec<_>>()), "a long straight drag");
+        assert!(!play(12, &(0..80).map(|i| 500 + i % 7).collect::<Vec<_>>()), "a trembling hand");
+    }
 }

@@ -4,7 +4,8 @@
 
 use crate::gpu::{Behind, Canvas, Gpu};
 use crate::look::{draw, Dressed, Look};
-use crate::studio::{Heard, Studio};
+use crate::studio::Studio;
+use crate::ui::Heard;
 use crate::text::Text;
 use crate::{shot, store};
 use anyhow::{Context, Result};
@@ -110,7 +111,7 @@ pub fn studio(args: &[String]) -> Result<()> {
     let mut s = Studio::new(&gpu, &text, &settings, &worn, false, Some((w as f32, h as f32)))?;
     s.wait(&gpu, &settings);
     let (real_w, real_h) = s.surface.size;
-    let k = s.scale;
+    let k = s.ui.scale;
     eprintln!("size {real_w}x{real_h}");
     let mut out = std::io::stdout().lock();
     for l in lines() {
@@ -118,11 +119,11 @@ pub fn studio(args: &[String]) -> Result<()> {
         match what {
             "move" => {
                 let p = pair(rest)?;
-                s.hear(Heard::Move((p.0 * k) as i32, (p.1 * k) as i32));
+                s.ui.hear(Heard::Move((p.0 * k) as i32, (p.1 * k) as i32));
             }
-            "down" => s.hear(Heard::Down),
-            "up" => s.hear(Heard::Up),
-            "turn" => s.hear(Heard::Turn(rest.parse()?)),
+            "down" => s.ui.hear(Heard::Down),
+            "up" => s.ui.hear(Heard::Up),
+            "turn" => s.ui.hear(Heard::Turn(rest.parse()?)),
             "frame" => out.write_all(&s.film(&gpu, &text, &mut settings, &mut worn, STEP)?)?,
             _ => anyhow::bail!("unknown step: {l}"),
         }

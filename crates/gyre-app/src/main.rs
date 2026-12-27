@@ -1,23 +1,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod ask;
 mod card;
 mod compile;
+mod desk;
 mod drop_target;
 mod film;
 mod gpu;
 mod hook;
 mod jobs;
 mod look;
+mod options;
 mod overlay;
 mod shell;
 mod shot;
+mod sound;
 mod store;
 mod studio;
 mod surface;
 mod text;
+mod ui;
+mod words;
 
 fn main() {
+    options::start();
+    gyre_tools::helper::set_dir(store::modules_dir());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
         Some("--compile-skin") => {

@@ -1,12 +1,14 @@
 //! A small card in the corner for work that takes a while: what is being made, how far it is, and a button.
 
 use crate::gpu::{Behind, Frame, Gpu};
-use crate::jobs::Job;
+use crate::jobs::{self, Job, Why};
 use crate::look::Dressed;
 use crate::overlay::{cursor, no_motion, screen_at};
 use crate::shell;
 use crate::surface::Surface;
 use crate::text::{rgba, Text};
+use crate::words::tr;
+use crate::{app, desk};
 use anyhow::Result;
 use gyre_wheel::{Spring, Wheel};
 use std::sync::Arc;
@@ -22,10 +24,33 @@ const H: f32 = 92.0;
 const PAD: f32 = 10.0;
 const STAYS: f32 = 6.0;
 
+/// What a card is about.
+pub enum About {
+    Work(Arc<Job>),
+    /// A few words, for a moment.
+    Say(String, String),
+    /// A new version is here and waits for a yes.
+    Update(String),
+}
+
+/// What it says now.
+struct Face {
+    title: String,
+    note: String,
+    button: &'static str,
+    /// Nothing more will happen by itself.
+    ended: bool,
+    fraction: f32,
+    /// Stays until it is answered.
+    waits: bool,
+}
+
 pub struct Card {
     pub hwnd: HWND,
     pub surface: Surface,
-    job: Arc<Job>,
+    about: About,
+    /// Its place, counted from the bottom.
+    pub row: usize,
     wheel: Wheel,
     slide: Spring,
     press: Spring,
@@ -45,7 +70,7 @@ pub fn size(scale: f32) -> (i32, i32) {
 
 impl Card {
     /// `row` counts cards from the bottom.
-    pub fn new(gpu: &Gpu, hwnd: HWND, job: Arc<Job>, row: usize) -> Result<Card> {
+    pub fn new(gpu: &Gpu, hwnd: HWND, about: About, row: usize) -> Result<Card> {
         let (area, scale) = screen_at(cursor());
         let (w, h) = size(scale);
         let place = (area.right - w - (6.0 * scale) as i32, area.bottom - (h - (PAD * scale) as i32) * (row as i32 + 1) - (6.0 * scale) as i32);
@@ -54,7 +79,7 @@ impl Card {
         let mut wheel = Wheel::new(6, 0.0);
         wheel.still = no_motion();
         let slide = if wheel.still { Spring::at(1.0) } else { Spring::default() };
-        Ok(Card { hwnd, surface, job, wheel, slide, press: Spring::default(), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, leaving: false, gone: false })
+        Ok(Card { hwnd, surface, about, row, wheel, slide, press: Spring::default(), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, leaving: false, gone: false })
     }
 
     fn button(&self) -> D2D_RECT_F {
@@ -69,8 +94,23 @@ impl Card {
         x >= r.left && x < r.right && y >= r.top && y < r.bottom
     }
 
-    fn file(&self) -> Option<std::path::PathBuf> {
-        self.job.look(|s| s.end.as_ref().and_then(|e| e.as_ref().ok()).and_then(|f| f.file.clone()))
+    fn face(&self) -> Face {
+        let end = |title: String, note: String, button| Face { title, note, button, ended: true, fraction: 1.0, waits: false };
+        match &self.about {
+            About::Say(a, b) => end(a.clone(), b.clone(), "Close"),
+            About::Update(v) => Face { waits: true, ..end(format!("Gyre {v}"), "is ready to install".into(), "Restart") },
+            About::Work(job) => match job.look(|s| (s.fraction, s.waiting, s.end.clone())) {
+                (_, true, None) => Face { title: job.title.clone(), note: format!("{}, waits for its turn", job.says), button: "Cancel", ended: false, fraction: 0.0, waits: true },
+                (f, _, None) => Face { title: job.title.clone(), note: format!("{}, {:.0}%", tr(&job.says), f * 100.0), button: "Cancel", ended: false, fraction: f, waits: true },
+                (_, _, Some(Ok(d))) => end(job.title.clone(), format!("{}, {}", tr(&d.title), tr(&d.note)), if d.files.is_empty() { "Close" } else { "Show" }),
+                (_, _, Some(Err(Why::Missing(h)))) => {
+                    let mb: u32 = h.iter().map(|h| h.left()).sum();
+                    let name = h.first().map_or("a module", |h| h.info().name);
+                    Face { waits: true, ..end(format!("This needs {name}"), format!("free, {mb} MB"), "Get it") }
+                }
+                (_, _, Some(Err(e))) => end("Not done".into(), e.words(), "Close"),
+            },
+        }
     }
 
     pub fn click(&mut self) {
@@ -78,14 +118,41 @@ impl Card {
             return;
         }
         self.press.v = -9.0;
-        let ended = self.job.look(|s| s.end.is_some());
-        if !ended {
-            self.job.cancel.cancel();
-        } else if let Some(f) = self.file() {
-            shell::reveal(&f);
+        match &self.about {
+            About::Work(job) => match job.look(|s| s.end.clone()) {
+                None => job.cancel.cancel(),
+                Some(Err(Why::Missing(h))) => {
+                    // the same card shows the download, and then the work itself
+                    if let Some(h) = h.first() {
+                        self.about = About::Work(jobs::fetch(*h, Some(job.clone())));
+                        self.ended = 0.0;
+                    }
+                }
+                Some(end) => {
+                    if let Some(f) = end.ok().and_then(|e| e.files.first().cloned()) {
+                        shell::reveal(&f);
+                    }
+                    self.leaving = true;
+                }
+            },
+            About::Say(..) => self.leaving = true,
+            About::Update(_) => {
+                self.leaving = true;
+                app::send(app::Event::Restart);
+            }
         }
-        if ended {
-            self.leaving = true;
+    }
+
+    /// Pressed with the right button, or anywhere beside the button: go away. Work goes on.
+    pub fn dismiss(&mut self) {
+        self.leaving = true;
+    }
+
+    /// Dragged by its picture: the results come along.
+    pub fn results(&self) -> Vec<std::path::PathBuf> {
+        match &self.about {
+            About::Work(j) => j.look(|s| s.end.as_ref().and_then(|e| e.as_ref().ok()).map(|e| e.files.clone())).unwrap_or_default(),
+            _ => vec![],
         }
     }
 
@@ -93,14 +160,30 @@ impl Card {
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
         self.time += dt * dress.skin.number("speed");
-        let (fraction, end) = self.job.look(|s| (s.fraction, s.end.clone()));
+        if let About::Work(job) = &self.about {
+            match job.look(|s| s.end.clone()) {
+                // the module is here: now the work
+                Some(Ok(_)) if job.then.is_some() => {
+                    if let Some(t) = &job.then {
+                        self.about = About::Work(jobs::start(t.recipe.clone(), &t.says, t.files.clone(), &t.password));
+                        self.ended = 0.0;
+                    }
+                }
+                Some(Err(Why::Locked)) if !self.leaving => {
+                    app::send(app::Event::Locked(job.clone()));
+                    self.leaving = true;
+                }
+                Some(Err(Why::Cancelled)) => self.leaving = true,
+                _ => {}
+            }
+        }
+        let face = self.face();
         let s = self.scale;
         let whole = D2D_RECT_F { left: 0.0, top: 0.0, right: self.surface.size.0 as f32, bottom: self.surface.size.1 as f32 };
-        if end.is_some() && !self.over(whole) {
+        if face.ended && !face.waits && !self.over(whole) {
             self.ended += dt;
         }
-        let stopped = matches!(&end, Some(Err(e)) if e == "Cancelled");
-        if self.ended > STAYS || stopped {
+        if self.ended > STAYS {
             self.leaving = true;
         }
         for _ in 0..4 {
@@ -115,16 +198,15 @@ impl Card {
         }
         // the small wheel looks around while it works, and lights up fully when it is done
         self.wheel.twist = dress.skin.shape.twist;
-        self.wheel.goal = if end.is_some() { 1.0 } else { fraction };
-        self.wheel.begin(if end.is_some() { gyre_wheel::Phase::Done } else { gyre_wheel::Phase::Working });
-        self.wheel.picked = if end.is_some() { None } else { Some((self.time / 0.7) as usize % self.wheel.count) };
+        self.wheel.goal = face.fraction;
+        self.wheel.begin(if face.ended { gyre_wheel::Phase::Done } else { gyre_wheel::Phase::Working });
+        self.wheel.picked = if face.ended { None } else { Some((self.time / 0.7) as usize % self.wheel.count) };
         self.wheel.step(dt, (self.time * 1.5).sin() * 0.75, (self.time * 1.5).cos() * 0.75);
 
         let skin = &dress.skin;
-        let (ink, paper) = (skin.page.ink, skin.page.paper);
+        let (ink, paper) = if desk::high_contrast() { desk::system_colours() } else { (skin.page.ink, skin.page.paper) };
         let b = self.button();
         let hover = self.over(b);
-        let has_file = self.file().is_some();
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [0.0; 4]);
         let shift = (1.0 - self.slide.x) * (W + PAD * 2.0) * s;
@@ -149,33 +231,23 @@ impl Card {
         let f = Frame::new(skin, &self.wheel, at, c.size, half * 0.74, self.time + 9.0, Behind::Thumb { half });
         gpu.draw(c, &dress.ps, &f, None, None);
 
-        let (title, note) = match &end {
-            None => (self.job.title.clone(), format!("{}, {:.0}%", self.job.says, fraction * 100.0)),
-            Some(Ok(d)) => (self.job.title.clone(), format!("{}, {}", d.title, d.note)),
-            Some(Err(e)) => ("Not done".to_string(), e.clone()),
-        };
-        let word = match &end {
-            None => "Cancel",
-            Some(Ok(_)) if has_file => "Show",
-            _ => "Close",
-        };
         unsafe {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
             let x = (PAD + H + 4.0) * s;
             let room = b.left - x - 12.0 * s;
             let font = &skin.page.font;
-            let t = text.line(&title, font, 15.5 * s, 600.0, room, false)?;
-            let n = text.line(&note, crate::text::FALLBACK, 13.5 * s, 400.0, room, false)?;
+            let t = text.line(&tr(&face.title), font, 15.5 * s, 600.0, room, false)?;
+            let n = text.line(&tr(&face.note), crate::text::FALLBACK, 13.5 * s, 400.0, room, false)?;
             let top = (PAD + H / 2.0) * s - (t.h + n.h + 2.0 * s) / 2.0;
             t.draw(&gpu.d2d, x + shift, top, ink, 1.0);
             n.draw(&gpu.d2d, x + shift, top + t.h + 2.0 * s, ink, 0.78);
             let k = self.press.x * 3.0 * s;
             let r = D2D_RECT_F { left: b.left + shift - k, top: b.top - k, right: b.right + shift + k, bottom: b.bottom + k };
-            let solid = end.is_some();
+            let solid = face.ended;
             let fill = gpu.d2d.CreateSolidColorBrush(&rgba(ink, if solid { if hover { 0.88 } else { 1.0 } } else if hover { 0.22 } else { 0.12 }), None)?;
             gpu.d2d.FillRoundedRectangle(&round(r, 19.0 * s), &fill);
-            let l = text.line(word, crate::text::FALLBACK, 13.5 * s, 600.0, 80.0 * s, false)?;
+            let l = text.line(&tr(face.button), crate::text::FALLBACK, 13.5 * s, 600.0, 80.0 * s, false)?;
             l.middle(&gpu.d2d, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, 1.0, if solid { paper } else { ink }, 1.0);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);

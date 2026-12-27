@@ -2,6 +2,8 @@
 
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
+use gyre_tools::{menu, prefs};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
@@ -24,6 +26,12 @@ pub fn cache_dir() -> PathBuf {
     own.unwrap_or_else(|| known("LOCALAPPDATA")).join("shaders")
 }
 
+/// Free programs and models that tools use. They are big, so they stay on this PC.
+pub fn modules_dir() -> PathBuf {
+    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
+    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("modules")
+}
+
 pub fn skins_dir() -> PathBuf {
     home().join("skins")
 }
@@ -34,24 +42,60 @@ pub struct Settings {
     pub paused: bool,
     /// Per skin: what this person changed.
     pub changes: Table,
+    /// The version whose news were read.
+    pub seen: String,
 }
 
 impl Settings {
     pub fn load() -> Settings {
-        let t: Table = std::fs::read_to_string(home().join("settings.toml")).ok().and_then(|s| s.parse().ok()).unwrap_or_default();
+        Settings::read(&std::fs::read_to_string(home().join("settings.toml")).unwrap_or_default())
+    }
+
+    /// Settings as text, from the file or from someone's export. The tools and the wheels learn theirs at once.
+    pub fn read(text: &str) -> Settings {
+        let t: Table = text.parse().unwrap_or_default();
+        let list = |v: Option<&Value>| -> Vec<String> { v.and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default() };
+        prefs::load(t.get("options").and_then(Value::as_table).map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect::<BTreeMap<_, _>>()).unwrap_or_default());
+        let w = t.get("wheel").and_then(Value::as_table);
+        menu::change(menu::Changes {
+            order: w.and_then(|w| w.get("order")?.as_table()).map(|o| o.iter().map(|(k, v)| (k.clone(), list(Some(v)))).collect()).unwrap_or_default(),
+            hidden: list(w.and_then(|w| w.get("hidden"))).into_iter().collect(),
+            own: w.and_then(|w| w.get("own")?.as_array()).into_iter().flatten().filter_map(|o| {
+                let get = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                Some(menu::Own { label: get("label"), recipe: get("recipe"), kinds: get("kinds") }).filter(|o| menu::check(&o.recipe).is_ok())
+            }).collect(),
+        });
         Settings {
             skin: t.get("skin").and_then(Value::as_str).unwrap_or("spiral-glass").to_string(),
             paused: t.get("paused").and_then(Value::as_bool).unwrap_or(false),
+            seen: t.get("seen").and_then(Value::as_str).unwrap_or_default().to_string(),
             changes: t.get("changes").and_then(Value::as_table).cloned().unwrap_or_default(),
         }
     }
 
     pub fn save(&self) -> Result<()> {
+        write(&home().join("settings.toml"), &self.to_text())
+    }
+
+    pub fn to_text(&self) -> String {
         let mut t = Table::new();
         t.insert("skin".into(), Value::String(self.skin.clone()));
         t.insert("paused".into(), Value::Boolean(self.paused));
         t.insert("changes".into(), Value::Table(self.changes.clone()));
-        write(&home().join("settings.toml"), &t.to_string())
+        t.insert("seen".into(), Value::String(self.seen.clone()));
+        t.insert("options".into(), Value::Table(prefs::saved().into_iter().map(|(k, v)| (k, Value::String(v))).collect()));
+        let c = menu::changes();
+        let words = |v: Vec<String>| Value::Array(v.into_iter().map(Value::String).collect());
+        let mut hidden: Vec<String> = c.hidden.into_iter().collect();
+        hidden.sort();
+        let mut w = Table::new();
+        w.insert("order".into(), Value::Table(c.order.into_iter().map(|(k, v)| (k, words(v))).collect()));
+        w.insert("hidden".into(), words(hidden));
+        w.insert("own".into(), Value::Array(c.own.into_iter().map(|o| {
+            Value::Table([("label", o.label), ("recipe", o.recipe), ("kinds", o.kinds)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect())
+        }).collect()));
+        t.insert("wheel".into(), Value::Table(w));
+        t.to_string()
     }
 
     pub fn remember(&mut self, skin: &Skin) {
@@ -72,7 +116,7 @@ impl Settings {
 }
 
 /// Write to a second file first, so a crash half way never leaves a broken one.
-fn write(path: &Path, text: &str) -> Result<()> {
+pub fn write(path: &Path, text: &str) -> Result<()> {
     let dir = path.parent().context("no folder")?;
     std::fs::create_dir_all(dir).with_context(|| format!("could not make {}", dir.display()))?;
     let tmp = path.with_extension("new");
