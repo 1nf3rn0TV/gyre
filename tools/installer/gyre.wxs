@@ -30,6 +30,13 @@
         <File Id="GyreExe" Name="gyre.exe" Source="$(var.Files)\gyre.exe" KeyPath="yes" />
         <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Gyre" Description="Drag a file and press Shift" WorkingDirectory="INSTALLFOLDER" Icon="gyre.ico" Advertise="yes" />
         <RegistryValue Root="HKLM" Key="Software\Gyre" Name="Folder" Type="string" Value="[INSTALLFOLDER]" />
+        <!-- links such as gyre://skin/vinyl, for the button "Add to Gyre" on the website -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\gyre" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="URL:Gyre" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#GyreExe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#GyreExe]&quot; --link &quot;%1&quot;" />
+        </RegistryKey>
       </Component>
       <Component Directory="INSTALLFOLDER" Win64="yes" Guid="B7A3C6C7-5C58-4D3B-9E52-0C8F6D2A9F42"><File Name="LICENSE" Source="$(var.Files)\LICENSE" KeyPath="yes" /></Component>
       <Component Directory="INSTALLFOLDER" Win64="yes" Guid="0F2D9B6E-8E1A-4C55-A0B4-6D4C3E7F1B93"><File Name="LICENCES.txt" Source="$(var.Files)\LICENCES.txt" KeyPath="yes" /></Component>

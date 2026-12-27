@@ -12,3 +12,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 gyre-skin = { workspace = true, features = ["web"] }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+sha2 = "0.10"

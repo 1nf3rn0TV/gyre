@@ -1,0 +1,79 @@
+name: Workshop
+
+# Someone sends a skin with the form "Publish a skin". It is checked, drawn, and answered with a picture. When the
+# label "accepted" is put on it, it goes into the folder workshop, and with that onto the website and into the app.
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+
+permissions: {}
+
+concurrency:
+  group: workshop-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  # a skin is code from a stranger: this job can read this repository and nothing else
+  check:
+    if: github.event.action != 'labeled' && github.event.issue.state == 'open' && contains(github.event.issue.body, '### The skin')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the newest Gyre
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern Gyre-Setup-x64.exe --dir gyre
+          mv gyre/Gyre-Setup-x64.exe gyre/gyre.exe
+      - name: Check the skin and draw it
+        shell: bash
+        env:
+          # there is no graphics card here
+          GYRE_WARP: 1
+        run: python tools/workshop.py check gyre/gyre.exe out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skin
+          path: out
+          retention-days: 7
+
+  answer:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: skin
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/workshop.py answer out
+
+  publish:
+    if: github.event.action == 'labeled' && github.event.label.name == 'accepted' && contains(github.event.issue.body, '### The skin')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          # to compare with the branch of the skin
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/workshop.py publish

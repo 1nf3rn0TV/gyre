@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Vinyl"
+author = "Yume"
+about = "A record on a deck. Each slice is a track, and the picked one is pressed in colour."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 2.4
+
+[page]
+ink = "#f2ede6"
+paper = "#101a2b"
+font = "Unbounded, Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Label", value = "#ff6a2b" }
+record = { kind = "color", label = "Record", value = "#0b0c10" }
+deck = { kind = "color", label = "Deck", value = "#16243c" }
+text = { kind = "color", label = "Text", value = "#ece9e4" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a0a02" }
+text_center = { kind = "color", label = "Centre text", value = "#1a0a02" }
+grooves = { kind = "number", label = "Grooves", value = 1.0, min = 0.0, max = 2.0 }
+shine = { kind = "number", label = "Shine", value = 1.0, min = 0.0, max = 2.0 }
+font = { kind = "font", label = "Font", value = "Outfit, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 212, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }

@@ -68,6 +68,8 @@ pub enum Event {
     Leave,
     Files(Vec<PathBuf>),
     Show,
+    /// Fetch this skin from the workshop.
+    Skin(String),
     TrayMenu,
     CardClick(isize),
     /// Something happened in this window.
@@ -199,7 +201,12 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             let d = &*(lp.0 as *const COPYDATASTRUCT);
             if d.dwData == HELLO && !d.lpData.is_null() {
                 let b = std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize);
-                let files: Vec<PathBuf> = String::from_utf8_lossy(b).lines().map(PathBuf::from).filter(|p| p.exists()).collect();
+                let text = String::from_utf8_lossy(b);
+                if let Some(id) = linked(&text) {
+                    send(Event::Skin(id));
+                    return LRESULT(1);
+                }
+                let files: Vec<PathBuf> = text.lines().map(PathBuf::from).filter(|p| p.exists()).collect();
                 send(if files.is_empty() { Event::Show } else { Event::Files(files) });
             }
             return LRESULT(1);
@@ -387,6 +394,10 @@ impl App {
             }
             Event::Wheel(f) => self.overlay.open_for(&self.gpu, &self.dress, f, Later::Nothing)?,
             Event::Show => self.studio()?,
+            Event::Skin(id) => {
+                self.studio()?;
+                if let Some(s) = &mut self.studio { s.take(id); }
+            }
             Event::TrayMenu => match shell::tray_menu(self.main, self.settings.paused) {
                 Some(shell::Pick::Open) => self.studio()?,
                 Some(shell::Pick::Pause) => {
@@ -914,7 +925,9 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
     if let Err(e) = app.greet() {
         log(&format!("{e:#}"));
     }
-    if !files.is_empty() {
+    if let Some(id) = files.first().and_then(|f| linked(&f.to_string_lossy())) {
+        send(Event::Skin(id));
+    } else if !files.is_empty() {
         send(Event::Files(files));
     } else if !quiet {
         send(Event::Show);
@@ -951,6 +964,18 @@ pub fn run_alone(what: Alone) -> Result<()> {
         }
     }
     app.turn()
+}
+
+/// The skin a link such as `gyre://skin/vinyl` names. Links can come from any page, so nothing else is possible with
+/// them, and only the workshop is asked for it.
+fn linked(text: &str) -> Option<String> {
+    let id = text.trim().strip_prefix("gyre://skin/")?.trim_end_matches('/').to_string();
+    crate::rooms::workshop::is_id(&id).then_some(id)
+}
+
+pub fn run_link(link: &str) -> Result<()> {
+    linked(link).context("Gyre does not know this link")?;
+    run(vec![PathBuf::from(link.trim())], true)
 }
 
 /// The first start after the setup, which knows which modules to fetch.

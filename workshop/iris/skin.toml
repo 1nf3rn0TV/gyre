@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Iris"
+author = "Yume"
+about = "The wheel looks back at you. Fibres of colour run out from the pupil and tighten where you point."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.735
+twist = 0.0
+open_turn = 0.5
+
+[page]
+ink = "#eaf4ef"
+paper = "#0a1413"
+font = "Fraunces, Georgia, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Iris", value = "#2fa58f" }
+inner = { kind = "color", label = "Around the pupil", value = "#e39a3b" }
+rim = { kind = "color", label = "Outer ring", value = "#07211f" }
+text = { kind = "color", label = "Text", value = "#f2fbf7" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#eaf4ef" }
+fibres = { kind = "number", label = "Fibres", value = 1.0, min = 0.3, max = 2.0 }
+gleam = { kind = "number", label = "Gleam", value = 1.0, min = 0.0, max = 2.0 }
+font = { kind = "font", label = "Font", value = "Outfit, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 212, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }

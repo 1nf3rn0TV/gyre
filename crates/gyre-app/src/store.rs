@@ -32,6 +32,12 @@ pub fn modules_dir() -> PathBuf {
     own.unwrap_or_else(|| known("LOCALAPPDATA")).join("modules")
 }
 
+/// The list and the pictures of the workshop, so they are there at once next time.
+pub fn workshop_dir() -> PathBuf {
+    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
+    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("workshop")
+}
+
 /// Drawings of the editor, until the work with them is done.
 pub fn edits_dir() -> PathBuf {
     std::env::temp_dir().join("Gyre edits")
@@ -230,4 +236,46 @@ pub fn add_skin(skin: &mut Skin) -> Result<PathBuf> {
     write(&dir.join("wheel.glsl"), &skin.glsl)?;
     skin.id = id;
     Ok(dir)
+}
+
+/// Where a skin came from: its place in the workshop, the text that was published, and the text that was kept.
+#[derive(Clone, Debug, PartialEq)]
+pub struct From {
+    pub id: String,
+    pub hash: String,
+    pub kept: String,
+}
+
+/// A skin on this PC that came from the workshop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Taken {
+    /// Its name on this PC.
+    pub here: String,
+    pub hash: String,
+    /// Whether its files were changed since.
+    pub changed: bool,
+}
+
+/// Remember that a skin came from the workshop, in a small file beside it.
+pub fn came_from(here: &str, f: &From) -> Result<()> {
+    write(&skins_dir().join(here).join("workshop.txt"), &format!("{} {} {}\n", f.id, f.hash, f.kept))
+}
+
+/// What came from the workshop, by its name there.
+pub fn taken() -> std::collections::HashMap<String, Taken> {
+    std::fs::read_dir(skins_dir()).into_iter().flatten().flatten().filter_map(|d| {
+        let t = std::fs::read_to_string(d.path().join("workshop.txt")).ok()?;
+        let [id, hash, kept] = t.split_whitespace().collect::<Vec<_>>().try_into().ok()?;
+        let s = read_skin(&d.path()).ok()?;
+        Some((id.to_string(), Taken { changed: gyre_tools::net::hash(s.to_text().as_bytes()) != kept, here: s.id, hash: hash.into() }))
+    }).collect()
+}
+
+/// Put a newer version of a skin over the one that is here.
+pub fn renew_skin(skin: &mut Skin, here: &str) -> Result<()> {
+    let dir = skins_dir().join(here);
+    write(&dir.join("skin.toml"), &skin.settings)?;
+    write(&dir.join("wheel.glsl"), &skin.glsl)?;
+    skin.id = here.into();
+    Ok(())
 }

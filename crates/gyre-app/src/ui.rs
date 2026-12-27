@@ -169,9 +169,13 @@ impl Pen<'_> {
     }
     /// A picture with round corners.
     pub fn image(&self, b: &ID2D1Bitmap1, a: Area, r: f32, o: f32) {
+        self.zoomed(b, a, r, o, 1.0);
+    }
+    /// The same, with the picture larger than its frame.
+    pub fn zoomed(&self, b: &ID2D1Bitmap1, a: Area, r: f32, o: f32, zoom: f32) {
         unsafe {
             let size = b.GetSize();
-            let to = self.rect(a);
+            let to = self.rect(area(a.x - a.w * (zoom - 1.0) / 2.0, a.y - a.h * (zoom - 1.0) / 2.0, a.w * zoom, a.h * zoom));
             let how = D2D1_BRUSH_PROPERTIES { opacity: o, transform: Matrix3x2 { M11: (to.right - to.left) / size.width.max(1.0), M12: 0.0, M21: 0.0, M22: (to.bottom - to.top) / size.height.max(1.0), M31: to.left, M32: to.top } };
             let kind = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
             if let Ok(brush) = self.d.CreateBitmapBrush(b, Some(&kind), Some(&how)) {

@@ -124,6 +124,53 @@ pub fn shot(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// How a skin looks on its own page, with the pointer on one slice.
+pub fn portrait(gpu: &Gpu, skin: Skin, (w, h): (u32, u32)) -> Result<image::RgbImage> {
+    let text = Text::new()?;
+    let labels: Vec<String> = "JPG,PNG,WebP,AVIF,PDF,GIF,ICO,TIFF".split(',').map(String::from).collect();
+    let mut wheel = Wheel::new(labels.len(), skin.shape.twist);
+    wheel.still = true;
+    // every size of wheel fits the picture
+    let radius = h as f32 / 2.0 / 1.3 * (skin.number("size") / 212.0).clamp(0.8, 1.12);
+    wheel.step(0.01, 0.55, 0.45);
+    wheel.open.x = 1.0;
+    let dressed = dress(gpu, skin)?;
+    let tex = gpu.texture(w, h)?;
+    let c = Canvas::on(gpu, &tex)?;
+    gpu.clear(&c, [0.0, 0.0, 0.0, 1.0]);
+    draw(gpu, &text, &c, &Look {
+        dress: &dressed, wheel: &wheel, labels: &labels, ring: &[], page: None, centre: ("IMG_2041", "to PNG"),
+        at: (w as f32 / 2.0, h as f32 / 2.0), radius, time: 23.0, behind: Behind::Ground { reveal: (w + h) as f32 }, picture: None, only: None,
+    })?;
+    let (px, w, h) = gpu.read(&tex)?;
+    image::RgbImage::from_raw(w, h, px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()).context("no picture")
+}
+
+/// `gyre --pack skin.txt workshop`: a skin somebody sent becomes a folder for the workshop, with a picture. Says what
+/// is wrong when it cannot be published. A folder in place of the text renews its picture.
+pub fn pack(args: &[String]) -> Result<()> {
+    let from = std::path::Path::new(args.first().context("which skin?")?);
+    let to = std::path::Path::new(args.get(1).context("into which folder?")?);
+    let skin = if from.is_dir() { store::read_skin(from)? } else { Skin::from_text(&std::fs::read_to_string(from)?)? };
+    for (what, t, most) in [("author", &skin.author, 40), ("about", &skin.about, 160), ("license", &skin.license, 60), ("name", &skin.name, 32)] {
+        if t.trim().is_empty() { anyhow::bail!("Write a line for {what} in the [skin] part"); }
+        if t.chars().count() > most { anyhow::bail!("{what} is longer than {most} letters"); }
+    }
+    if skin.to_text().len() > 64 << 10 { anyhow::bail!("The skin is larger than 64 KB"); }
+    if gyre_skin::built_in().iter().any(|b| b.id == skin.id) { anyhow::bail!("{} is the name of a skin that comes with Gyre", skin.name); }
+    let gpu = Gpu::new()?;
+    let picture = portrait(&gpu, skin.clone(), (1920, 1200))?;
+    // drawn twice as large, so edges are clean
+    let small = image::imageops::resize(&picture, 960, 600, image::imageops::FilterType::Lanczos3);
+    let dir = to.join(&skin.id);
+    store::write(&dir.join("skin.toml"), &format!("{}\n", skin.settings.trim_end()))?;
+    store::write(&dir.join("wheel.glsl"), &format!("{}\n", skin.glsl.trim()))?;
+    let mut out = std::fs::File::create(dir.join("preview.jpg"))?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86).encode_image(&small)?;
+    println!("{}", serde_json::json!({"id": skin.id, "name": skin.name, "author": skin.author, "about": skin.about, "license": skin.license}));
+    Ok(())
+}
+
 /// `gyre --check folder`: does this skin work, and how fast is it?
 pub fn check(args: &[String]) -> Result<()> {
     let gpu = Gpu::new()?;

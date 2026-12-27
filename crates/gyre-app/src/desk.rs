@@ -4,8 +4,9 @@ use crate::text::Wide;
 use anyhow::{anyhow, bail, Context, Result};
 use image::DynamicImage;
 use std::path::{Path, PathBuf};
-use windows::core::{w, Interface, HRESULT, HSTRING, PCSTR, PCWSTR, PWSTR};
+use windows::core::{implement, w, Interface, Ref, HRESULT, HSTRING, PCSTR, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
@@ -97,6 +98,40 @@ pub fn open_with(file: &Path) -> Result<()> {
 
 // ---------- the bin ----------
 
+/// Windows asks this before every file. Without room in the bin, or on a drive that has none, it would delete the file
+/// for good, so then the answer is no.
+#[implement(IFileOperationProgressSink)]
+struct OnlyToTheBin;
+
+#[allow(non_snake_case)]
+impl IFileOperationProgressSink_Impl for OnlyToTheBin_Impl {
+    fn PreDeleteItem(&self, how: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
+        if how & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 { Err(E_ABORT.into()) } else { Ok(()) }
+    }
+    fn StartOperations(&self) -> windows::core::Result<()> { Ok(()) }
+    fn FinishOperations(&self, _: HRESULT) -> windows::core::Result<()> { Ok(()) }
+    fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> { Ok(()) }
+    fn PostRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
+    fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> { Ok(()) }
+    fn PostMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
+    fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> { Ok(()) }
+    fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
+    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
+    fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> { Ok(()) }
+    fn PostNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: &PCWSTR, _: u32, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
+    fn UpdateProgress(&self, _: u32, _: u32) -> windows::core::Result<()> { Ok(()) }
+    fn ResetTimer(&self) -> windows::core::Result<()> { Ok(()) }
+    fn PauseTimer(&self) -> windows::core::Result<()> { Ok(()) }
+    fn ResumeTimer(&self) -> windows::core::Result<()> { Ok(()) }
+}
+
+/// A folder by its whole name. Some programs hand out short ones, such as C:\Users\MYNAME~1.
+fn long(p: &Path) -> PathBuf {
+    let mut b = vec![0u16; 4096];
+    let n = unsafe { GetLongPathNameW(Wide::new(p).ptr(), Some(&mut b)) } as usize;
+    if n == 0 || n > b.len() { p.to_path_buf() } else { PathBuf::from(String::from_utf16_lossy(&b[..n])) }
+}
+
 /// Files go to the bin, never away for good.
 pub fn recycle(files: &[PathBuf]) -> Result<()> {
     let files = files.to_vec();
@@ -106,13 +141,15 @@ pub fn recycle(files: &[PathBuf]) -> Result<()> {
         unsafe {
             let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOFX_RECYCLEONDELETE)?;
+            let sink: IFileOperationProgressSink = OnlyToTheBin.into();
             for f in &files {
-                op.DeleteItem(&item(f)?, None)?;
+                op.DeleteItem(&item(f)?, &sink)?;
             }
-            op.PerformOperations()?;
-            if op.GetAnyOperationsAborted()?.as_bool() {
-                bail!("This folder has no bin, so nothing was changed");
+            let done = op.PerformOperations();
+            if op.GetAnyOperationsAborted()?.as_bool() || done.as_ref().is_err_and(|e| e.code() == E_ABORT) {
+                bail!("There is no Recycle Bin for {}, so it stays", files.iter().find(|f| f.exists()).and_then(|f| f.file_name()).unwrap_or_default().to_string_lossy());
             }
+            done?;
         }
         Ok(())
     })
@@ -125,7 +162,7 @@ pub fn restore(file: &Path) -> Result<()> {
     let file = file.to_path_buf();
     std::thread::spawn(move || -> Result<()> {
         let _com = crate::shell::Com::new();
-        let (dir, name) = (file.parent().context("no folder")?, file.file_name().context("no name")?.to_string_lossy().into_owned());
+        let (dir, name) = (long(file.parent().context("no folder")?), file.file_name().context("no name")?.to_string_lossy().into_owned());
         unsafe {
             let bin: IShellFolder2 = {
                 let f: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)?;
@@ -150,7 +187,7 @@ pub fn restore(file: &Path) -> Result<()> {
                     Some(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]))
                 };
                 // column 1 is the folder it came from, 2 the day it was deleted. Windows may hide the ending of the name
-                let mine = say(1).is_some_and(|d| Path::new(&d) == dir) && say(0).is_some_and(|n| n == name || Some(n.as_str()) == file.file_stem().and_then(|s| s.to_str()));
+                let mine = say(1).is_some_and(|d| long(Path::new(&d)) == dir) && say(0).is_some_and(|n| n == name || Some(n.as_str()) == file.file_stem().and_then(|s| s.to_str()));
                 let when = say(2).unwrap_or_default();
                 if mine {
                     if let Some(old) = best.replace((when, one[0])) {
@@ -492,5 +529,28 @@ mod signed {
         }
         assert_eq!(super::signer(&std::env::current_exe().unwrap()), None);
         assert!(["x64", "arm64"].contains(&super::processor()));
+    }
+}
+
+#[cfg(test)]
+mod bin {
+    use super::*;
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    #[test]
+    fn a_file_named_by_a_short_path_comes_back() {
+        let d = std::env::temp_dir().join(format!("Gyre folder with a long name {}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut b = vec![0u16; 1024];
+        let n = unsafe { GetShortPathNameW(Wide::new(&*d).ptr(), Some(&mut b)) } as usize;
+        // drives without short names give the long one back, which has to work as well
+        let short = PathBuf::from(String::from_utf16_lossy(&b[..n]));
+        let f = short.join(format!("note {}.txt", std::process::id()));
+        std::fs::write(&f, "keep me").unwrap();
+        recycle(std::slice::from_ref(&f)).unwrap();
+        assert!(!f.exists());
+        restore(&f).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "keep me");
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

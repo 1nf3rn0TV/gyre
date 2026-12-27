@@ -1,0 +1,30 @@
+name: Something does not work
+description: A file that does not convert, a wheel that does not open, anything that went wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Gyre said. If one file is the problem, attach it when you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Gyre
+      description: It is at the bottom of the settings.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows and graphics card
+      placeholder: Windows 11, Radeon RX 6700 XT
+  - type: textarea
+    id: log
+    attributes:
+      label: problems.txt
+      description: "Press Win + R, type `%APPDATA%\\Gyre` and open `problems.txt`. It names files you used, so read it before you paste it."
+      render: text

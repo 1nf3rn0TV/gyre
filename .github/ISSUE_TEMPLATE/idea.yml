@@ -1,0 +1,11 @@
+name: An idea
+description: Something Gyre should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should it do
+      description: Which file goes in, what comes out, and when you would use it.
+    validations:
+      required: true

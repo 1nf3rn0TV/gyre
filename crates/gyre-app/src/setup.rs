@@ -121,6 +121,7 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
         shell::reg_set_number(LISTED, k, v)?;
     }
     shell::set_menu_of(&text, p.in_menu)?;
+    shell::set_links_of(&text)?;
     shell::set_at_start_of(&text, p.at_start)?;
     Ok(exe)
 }
@@ -187,7 +188,7 @@ pub fn leave(keep: bool) -> Result<()> {
         let _ = std::fs::remove_file(l);
     }
     // only folders that are named after Gyre and belong to it
-    let mut gone = vec![store::modules_dir(), store::cache_dir(), store::home().join("updates")];
+    let mut gone = vec![store::modules_dir(), store::cache_dir(), store::workshop_dir(), store::home().join("updates")];
     if !keep {
         gone.push(store::skins_dir());
         for f in ["settings.toml", "problems.txt"] {

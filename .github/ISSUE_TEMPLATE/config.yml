@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions
+    url: https://1nf3rn0tv.github.io/gyre/docs/problems/
+    about: The page with the answers to what goes wrong most often.

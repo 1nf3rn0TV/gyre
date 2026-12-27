@@ -1,0 +1,33 @@
+name: Publish a skin
+description: Put a skin of yours into the workshop, where everyone can get it for free.
+title: "Skin: "
+labels: [skin]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In Gyre, open **Workshop**, press **Publish a skin** and pick yours. The skin is copied and this form opens.
+        After you send it, a robot checks the skin and answers with a picture. Then a person looks at it.
+  - type: textarea
+    id: skin
+    attributes:
+      label: The skin
+      description: The whole text, from `gyre = 1` to the end of the shader. `author`, `about` and `license` have to be filled in.
+      placeholder: Paste it here
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything to add
+      description: Where the idea came from, or which AI helped.
+    validations:
+      required: false
+  - type: checkboxes
+    id: yes
+    attributes:
+      label: Before you send it
+      options:
+        - label: I made this skin, or I am allowed to share it, and everyone may use it under the license it names.
+          required: true

@@ -77,6 +77,9 @@ fn main() {
         Some("--shot-studio") => shot::studio(&args[1..]),
         Some("--shot-panel") => shot::panel(&args[1..]),
         Some("--check") => shot::check(&args[1..]),
+        Some("--pack") => shot::pack(&args[1..]),
+        // from the website: gyre://skin/vinyl
+        Some("--link") => app::run_link(args.get(1).map_or("", String::as_str)),
         Some("--open") => app::run(args[1..].iter().map(std::path::PathBuf::from).collect(), true),
         Some("--again") => {
             // started by a Gyre that is closing: wait until it is gone
@@ -88,7 +91,7 @@ fn main() {
     if let Err(e) = r {
         eprintln!("{e:#}");
         // a person started this, and there is no other window that could say it
-        let alone = matches!(args.first().map(String::as_str), None | Some("--uninstall" | "--after-msi" | "--open" | "--again"));
+        let alone = matches!(args.first().map(String::as_str), None | Some("--uninstall" | "--after-msi" | "--open" | "--again" | "--link"));
         if alone && !cfg!(debug_assertions) && !args.iter().any(|a| a == "/S") {
             shell::say(&jobs::plain(&e));
         }

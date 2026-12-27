@@ -18,6 +18,7 @@ use gyre_skin::{Kind, Skin, SkinError, Value};
 use gyre_tools::helper::Helper;
 use gyre_tools::menu::Slice;
 use gyre_wheel::{Phase, Spring, Wheel};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Instant, SystemTime};
@@ -120,7 +121,11 @@ enum Todo {
     Pause(bool),
     Welcome(bool),
     /// Keep this skin from the workshop.
-    Take(Box<Skin>),
+    Take(Box<workshop::Got>),
+    /// Show the skin with this name.
+    Find(String),
+    /// Put the skin that is shown in the Recycle Bin.
+    Remove,
 }
 
 struct Note {
@@ -179,6 +184,8 @@ pub struct Studio {
     modules: modules::Modules,
     page: tune::Page,
     workshop: workshop::Workshop,
+    /// Skins from the workshop that are being compiled, by the hash of their text.
+    taking: HashMap<String, workshop::Got>,
     colour_of_frame: Option<Rgb>,
 }
 
@@ -270,6 +277,7 @@ impl Studio {
             modules: modules::Modules::new(),
             page: tune::Page::new(),
             workshop: workshop::Workshop::new(),
+            taking: HashMap::new(),
             colour_of_frame: None,
         })
     }
@@ -519,8 +527,17 @@ impl Studio {
                 Err(e) => Err(e),
             };
             match (made, m.pasted) {
-                (Ok(mut d), true) => match store::add_skin(&mut d.skin) {
-                    Ok(_) => {
+                (Ok(mut d), true) => match self.keep(&mut d.skin) {
+                    Ok(Some(i)) => {
+                        settings.dress(&mut d.skin);
+                        self.shelf[i].files = changed_at(&d.skin.id);
+                        self.shelf[i].skin = d.skin.clone();
+                        self.tell(format!("{} is the newest version now.", d.skin.name), None);
+                        self.shelf[i].ready = Some(d);
+                        self.shelf[i].broken = None;
+                        self.todo.push(Todo::Show(i));
+                    }
+                    Ok(None) => {
                         let name = d.skin.name.clone();
                         self.minis.push(mini(&d.skin));
                         self.shelf.push(Item { files: changed_at(&d.skin.id), skin: d.skin.clone(), built_in: false, ready: Some(d), broken: None });
@@ -529,7 +546,10 @@ impl Studio {
                     }
                     Err(e) => self.tell(format!("Could not save the skin: {e}"), None),
                 },
-                (Err(e), true) => self.tell(format!("That skin does not work yet: {e}"), Some(gyre_skin::fix_prompt(&e, &m.skin.to_text()))),
+                (Err(e), true) => {
+                    self.taking.remove(&gyre_tools::net::hash(m.skin.to_text().as_bytes()));
+                    self.tell(format!("That skin does not work yet: {e}"), Some(gyre_skin::fix_prompt(&e, &m.skin.to_text())));
+                }
                 (Ok(mut d), false) => {
                     if let Some(i) = own {
                         settings.dress(&mut d.skin);
@@ -548,6 +568,28 @@ impl Studio {
                 }
             }
         }
+    }
+
+    /// Write down a skin that works. Gives its place when it is a newer version of one that is here.
+    fn keep(&mut self, skin: &mut Skin) -> anyhow::Result<Option<usize>> {
+        let got = self.taking.remove(&gyre_tools::net::hash(skin.to_text().as_bytes()));
+        let old = got.as_ref().and_then(|g| g.instead.clone()).and_then(|id| self.shelf.iter().position(|i| i.skin.id == id && !i.built_in));
+        match old {
+            Some(i) => store::renew_skin(skin, &self.shelf[i].skin.id.clone())?,
+            None => { store::add_skin(skin)?; }
+        }
+        if let Some(g) = got {
+            store::came_from(&skin.id, &g.from)?;
+            self.workshop.stale();
+        }
+        Ok(old)
+    }
+
+    /// Fetch this one from the workshop, asked for by a link on the website.
+    pub fn take(&mut self, id: String) {
+        self.welcome = None;
+        self.tab = WORKSHOP;
+        self.workshop.want(id);
     }
 
     /// Skins in the skins folder reload when their files change, so they can be made in any editor.
@@ -818,8 +860,8 @@ impl Studio {
                 }
             }
             (_, WORKSHOP) => {
-                if let Some(s) = self.workshop.paint(&mut sheet(&mut self.ui), full) {
-                    self.todo.push(Todo::Take(Box::new(s)));
+                for a in self.workshop.paint(&mut sheet(&mut self.ui), gpu, full) {
+                    self.todo.push(match a { workshop::Act::Take(g) => Todo::Take(g), workshop::Act::Show(id) => Todo::Find(id) });
                 }
             }
             (_, MODULES) => self.modules.paint(&mut sheet(&mut self.ui), full),
@@ -845,7 +887,7 @@ impl Studio {
     #[allow(clippy::too_many_arguments)]
     fn skin_page(&mut self, p: &Pen, h: f32, settings: &Settings, worn: &Dressed, now: &Dressed, ink: Rgb, paper: Rgb) {
         let item = &self.shelf[self.at];
-        let skin = item.skin.clone();
+        let (skin, item_built_in) = (item.skin.clone(), item.built_in);
         let mut y = 92.0;
         y += p.say(&skin.name, &now.skin.page.font, 36.0, 600.0, X - 2.0, y, COL, true, ink, 1.0).1 + 8.0;
         let about = if item.built_in { skin.about.clone() } else { format!("{} Made by {}.", skin.about, skin.author) };
@@ -919,6 +961,13 @@ impl Studio {
             let a = area(X, cy + 8.0, p.wide("Reset changes", 13.5, 600.0) + 32.0, 36.0);
             if self.ui.button(p, 120, a, "Reset changes", 0.0, ink, paper) {
                 self.todo.push(Todo::Reset);
+            }
+            cy += 50.0;
+        }
+        if !item_built_in {
+            let a = area(X, cy + 8.0, p.wide("Remove this skin", 13.5, 600.0) + 32.0, 36.0);
+            if self.ui.button(p, 124, a, "Remove this skin", 0.0, ink, paper) {
+                self.todo.push(Todo::Remove);
             }
             cy += 50.0;
         }
@@ -1016,10 +1065,39 @@ impl Studio {
                     self.welcome = on.then(welcome::Welcome::new);
                     self.tab = SKINS;
                 }
-                Todo::Take(s) => {
+                Todo::Take(g) => {
                     self.tab = SKINS;
-                    self.tell(format!("Checking {}.", s.name), None);
-                    let _ = self.ask.send((String::new(), *s, true));
+                    self.tell(format!("Checking {}.", g.skin.name), None);
+                    let _ = self.ask.send((String::new(), g.skin.clone(), true));
+                    self.taking.insert(gyre_tools::net::hash(g.skin.to_text().as_bytes()), *g);
+                }
+                Todo::Find(id) => {
+                    self.tab = SKINS;
+                    if let Some(i) = self.shelf.iter().position(|i| i.skin.id == id) { self.show(i); }
+                }
+                Todo::Remove => {
+                    let i = self.at;
+                    let (id, name) = (self.shelf[i].skin.id.clone(), self.shelf[i].skin.name.clone());
+                    match crate::desk::recycle(&[store::skins_dir().join(&id)]) {
+                        Ok(()) => {
+                            self.show(if i > 0 { i - 1 } else { 1 });
+                            self.shelf.remove(i);
+                            self.minis.remove(i);
+                            if self.at > i { self.at -= 1; }
+                            settings.changes.remove(&id);
+                            // the wheel wears what is shown now, not something that is gone
+                            if worn.skin.id == id {
+                                if let Some(d) = self.shelf[self.at].ready.clone().or_else(|| self.shelf[0].ready.clone()) {
+                                    settings.skin = d.skin.id.clone();
+                                    *worn = d;
+                                }
+                            }
+                            self.workshop.stale();
+                            self.tell(format!("{name} is in the Recycle Bin."), None);
+                            save = true;
+                        }
+                        Err(e) => self.tell(format!("Could not remove {name}: {e}"), None),
+                    }
                 }
                 Todo::Show(i) => self.show(i),
                 Todo::Wear => {
@@ -1147,6 +1225,11 @@ impl Studio {
             }
             self.act(gpu, settings, worn);
             self.ui.heard();
+            self.collect(gpu, settings);
+            // files and compilers need real time
+            if self.workshop.busy() || !self.taking.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
         }
         let tex = self.surface.texture()?;
         Ok(gpu.read(&tex)?.0)
