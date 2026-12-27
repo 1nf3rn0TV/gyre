@@ -20,14 +20,16 @@ pub struct Page {
     at_start: bool,
     classic: bool,
     note: Option<String>,
+    /// The files of the sticky notes, read when the page opens.
+    notes: Option<Vec<std::path::PathBuf>>,
     watch: super::arrange::Watched,
 }
 
-const GROUPS: [&str; 8] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Watched folders", "Backup", "About"];
+const GROUPS: [&str; 9] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Watched folders", "Sticky notes", "Backup", "About"];
 
 impl Page {
     pub fn new() -> Page {
-        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, watch: Default::default() }
+        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, notes: None, watch: Default::default() }
     }
     #[cfg(test)]
     pub fn at(&self) -> usize {
@@ -44,6 +46,7 @@ impl Page {
             self.at = i;
             self.scroll = Scroll::default();
             self.note = None;
+            self.notes = None;
         }
         let (x, w) = (a.x + list + 48.0, (a.w - list - 48.0).min(820.0));
         let view = area(x - 14.0, a.y, w + 28.0, a.h);
@@ -88,6 +91,31 @@ impl Page {
             4 => y = s.opts(id + 100, (x, y, w), prefs::VIDEO),
             5 => y = self.watch.paint(s, id, (x, y, w)),
             6 => {
+                y += s.body("Small sheets that stay on the desktop. Make one here, from the icon by the clock, or by right click on the desktop.", x, y, w) + 16.0;
+                let bw = s.wide("New note");
+                if s.button(id, area(x, y, bw, 42.0), "New note", 1.0) { send(Event::Note(None)); }
+                if s.button(id + 5, area(x + bw + 8.0, y, s.wide("Open the folder"), 42.0), "Open the folder", 0.0) {
+                    let d = crate::sticky::dir();
+                    let _ = std::fs::create_dir_all(&d);
+                    shell::open(&d.display().to_string());
+                }
+                y += 62.0;
+                y = s.opts(id + 100, (x, y, w), options::NOTES) + 10.0;
+                let all = self.notes.get_or_insert_with(crate::sticky::all);
+                if !all.is_empty() {
+                    y += s.title("Your notes", x, y, w, 21.0) + 10.0;
+                    for (i, f) in all.iter().take(60).enumerate() {
+                        let a = area(x - 12.0, y, w + 24.0, 38.0);
+                        let (over, _, click) = s.ui.touch(id + 400 + i as u32 * 2, a);
+                        let g = s.ui.flow(id + 401 + i as u32 * 2, over as i32 as f32, 300.0, 30.0);
+                        s.p.fill(a, 11.0, s.ink, 0.10 * g);
+                        s.p.say(&f.file_stem().unwrap_or_default().to_string_lossy(), FALLBACK, 14.5, 500.0, x, y + 9.0, w, false, s.ink, 0.96);
+                        if click { send(Event::Note(Some(f.clone()))); }
+                        y += 38.0;
+                    }
+                }
+            }
+            7 => {
                 y += s.body("Your skins, wheels and settings in one file. Bring them to another PC, or keep them safe.", x, y, w) + 16.0;
                 let bw = s.wide("Save to a file");
                 if s.button(id, area(x, y, bw, 42.0), "Save to a file", 1.0) {

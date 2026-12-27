@@ -25,6 +25,7 @@ use crate::news::News;
 use crate::notes::{self, Note};
 use crate::setup::{self, Plan};
 use crate::shelf::Shelf;
+use crate::sticky::Sticky;
 use crate::codes::{self, Codes};
 use crate::{ask, desk, explorer, hook, keys, options, shell, update};
 use anyhow::{Context, Result};
@@ -106,6 +107,8 @@ pub enum Event {
     Outside(String, Vec<PathBuf>),
     /// `copied`, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
     Go(String),
+    /// Open this sticky note, or a new one.
+    Note(Option<PathBuf>),
     /// What the QR codes on the screen say.
     Codes(Vec<String>),
     /// Ask now whether there is a newer version.
@@ -419,8 +422,10 @@ impl App {
                 "copied" => self.hotkey()?,
                 "qr" => codes::look(),
                 "shelf" => self.shelf(vec![])?,
+                "note" => self.note(None)?,
                 _ => self.studio()?,
             },
+            Event::Note(f) => self.note(f)?,
             Event::Codes(v) if v.is_empty() => self.tell("No QR code found", "The whole code has to be on the screen")?,
             Event::Codes(v) => {
                 let p = Codes::new(&self.gpu, v)?;
@@ -489,6 +494,7 @@ impl App {
                 let p = ask::Ask::password(&self.gpu, job)?;
                 self.open(p)?;
             }
+            Event::Float(f) if f.starts_with(crate::sticky::dir()) && f.extension().is_some_and(|e| e == "md") => self.note(Some(f))?,
             Event::Float(f) => {
                 let p = Float::new(&self.gpu, f, Some(crate::overlay::cursor()))?;
                 self.open(p)?;
@@ -562,6 +568,31 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn note(&mut self, file: Option<PathBuf>) -> Result<()> {
+        if let Some(p) = file.as_deref().and_then(|f| self.panels.iter_mut().find(|p| p.note() == Some(f))) {
+            p.win().show();
+            p.win().stir();
+            return Ok(());
+        }
+        let p = Sticky::new(&self.gpu, file)?;
+        self.open(p)
+    }
+
+    /// The notes that were open last time. They do not come to the front.
+    fn bring_notes(&mut self) {
+        if !prefs::on("note.back") { return; }
+        for n in crate::sticky::places().into_iter().filter(|n| n.open).take(40) {
+            let r = Sticky::new(&self.gpu, Some(n.file)).and_then(|mut p| {
+                p.frame(&self.gpu, &self.text, &self.dress)?;
+                unsafe { let _ = ShowWindow(p.win().hwnd, SW_SHOWNOACTIVATE); }
+                p.win().stir();
+                self.panels.push(Box::new(p));
+                Ok(())
+            });
+            if let Err(e) = r { log(&format!("A note: {e:#}")); }
+        }
     }
 
     /// Explorer starts Gyre once for each file, so more of them may follow.
@@ -871,7 +902,7 @@ impl App {
 
     /// Nothing is open and nothing is being worked on.
     fn at_rest(&self) -> bool {
-        self.overlay.on == On::Hidden && self.panels.is_empty() && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy()
+        self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy()
     }
 
     fn news(&mut self, new: Vec<Note>, old: Vec<Note>, calm: bool) -> Result<()> {
@@ -1072,6 +1103,7 @@ fn start_with(first: Event, text: String) -> Result<()> {
     if let Err(e) = app.greet() {
         log(&format!("{e:#}"));
     }
+    app.bring_notes();
     // starting with Windows shows nothing
     if !matches!(first, Event::Changed) { send(first); }
     app.turn()?;

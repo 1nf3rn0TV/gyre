@@ -166,7 +166,7 @@ impl Welcome {
                     }
                 }
                 y += h;
-                let (h, hit) = s.switch(452_010, (x, y, w), "Right click menu", "Adds Open in Gyre when you right click a file", menu);
+                let (h, hit) = s.switch(452_010, (x, y, w), "Right click menu", "Convert, Tools and Actions when you right click a file", menu);
                 if hit {
                     match &mut self.plan {
                         Some(p) => p.in_menu = !menu,

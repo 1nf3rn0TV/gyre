@@ -39,7 +39,15 @@ pub static SAVING: &[Opt] = &[
     slide("save.jobs", "At the same time", "How many films or sounds are worked on together", "1", 1.0, 4.0, 1.0, ""),
 ];
 
-pub static ALL: &[(&str, &[Opt])] = &[("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
+pub static NOTES: &[Opt] = &[
+    switch("note.back", "Bring them back", "Notes that were open come back when Gyre starts", "yes"),
+    slide("note.size", "Size of the letters", "", "15", 11.0, 30.0, 1.0, ""),
+    Opt { key: "note.folder", name: "Folder", says: "Each note is a Markdown file. Empty means Gyre notes in your documents", how: How::Folder, usual: "" },
+];
+/// How the next note looks. The notes change these themselves.
+static NOTE: &[Opt] = &[pick("note.paper", "", "", "yellow", &[]), switch("note.top", "", "", "yes")];
+
+pub static ALL: &[(&str, &[Opt])] = &[("Sticky notes", NOTES), ("", NOTE), ("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
 
 pub fn start() {
     prefs::also(ALL);

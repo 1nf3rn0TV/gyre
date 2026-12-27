@@ -297,6 +297,8 @@ pub fn panel(args: &[String]) -> Result<()> {
         "pages" => Box::new(crate::pages::Pages::new(&gpu, files, &slice, Default::default())?),
         "timeline" => Box::new(crate::timeline::Timeline::new(&gpu, files, arg(args, "--tool").unwrap_or("trim"), &slice, Default::default())?),
         "edit" => Box::new(crate::editor::Editor::new(&gpu, files, arg(args, "--tool").unwrap_or("crop"), &slice, Default::default())?),
+        "note" => Box::new(crate::sticky::Sticky::new(&gpu, files.into_iter().next())?),
+        "codes" => Box::new(crate::codes::Codes::new(&gpu, args[2..].iter().take_while(|a| !a.starts_with("--")).map(|a| a.replace("|", "\n")).collect())?),
         "float" => Box::new(crate::float::Float::new(&gpu, files.into_iter().next().context("which file?")?, None)?),
         "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),
         "phone" => Box::new(crate::phone::Phone::new(&gpu, files)?),

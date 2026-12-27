@@ -145,7 +145,52 @@ impl Text {
     }
 }
 
+impl Text {
+    /// Wrapped text whose letters look different: how many letters, and how they look (see `page.rs`).
+    pub fn styled(&self, text: &str, size: f32, weight: f32, width: f32, looks: &[(u32, u8)], right: bool) -> Result<Line> {
+        use crate::page::*;
+        let line = self.line(text, FALLBACK, size, weight, width, true)?;
+        let mut at = 0;
+        for (n, look) in looks {
+            let r = DWRITE_TEXT_RANGE { startPosition: at, length: *n };
+            at += n;
+            unsafe {
+                if look & BOLD != 0 { line.layout.SetFontWeight(DWRITE_FONT_WEIGHT(700), r)?; }
+                if look & SLANT != 0 { line.layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r)?; }
+                if look & UNDER != 0 { line.layout.SetUnderline(true, r)?; }
+                if look & STRIKE != 0 { line.layout.SetStrikethrough(true, r)?; }
+            }
+        }
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            if right { line.layout.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?; }
+            line.layout.GetMetrics(&mut m)?;
+        }
+        Ok(Line { w: m.width, h: m.height, ..line })
+    }
+}
+
 impl Line {
+    /// Where the caret stands before this letter: x, y and height.
+    pub fn caret(&self, at: u32) -> (f32, f32, f32) {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        let _ = unsafe { self.layout.HitTestTextPosition(at, false, &mut x, &mut y, &mut m) };
+        (x, y, m.height)
+    }
+    /// The letter whose near side is at this place.
+    pub fn letter(&self, x: f32, y: f32) -> u32 {
+        let (mut after, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+        let _ = unsafe { self.layout.HitTestPoint(x, y, &mut after, &mut inside, &mut m) };
+        m.textPosition + if after.as_bool() { m.length } else { 0 }
+    }
+    /// The places of some letters: x, y, width, height.
+    pub fn places(&self, from: u32, n: u32) -> Vec<[f32; 4]> {
+        let mut found = vec![DWRITE_HIT_TEST_METRICS::default(); 64];
+        let mut count = 0;
+        if n == 0 || unsafe { self.layout.HitTestTextRange(from, n, 0.0, 0.0, Some(&mut found), &mut count) }.is_err() { return vec![]; }
+        found[..(count as usize).min(64)].iter().map(|m| [m.left, m.top, m.width, m.height]).collect()
+    }
+
     /// Wrapped text, each row centred.
     pub fn centred(self) -> Line {
         let _ = unsafe { self.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER) };

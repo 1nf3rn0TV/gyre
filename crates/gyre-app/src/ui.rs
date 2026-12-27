@@ -462,6 +462,10 @@ pub trait Panel {
     fn news(&mut self) -> Option<&mut crate::news::News> {
         None
     }
+    /// The file of a sticky note.
+    fn note(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 // ---------- a colour ----------
