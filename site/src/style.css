@@ -105,7 +105,10 @@ main { overflow-x: clip; }
 .lead { font-size: clamp(18px, 1.55vw, 21px); line-height: 1.55; color: #d3d4db; max-width: 30em; font-weight: 480; }
 .hero .lead { margin: 34px 0 30px; max-width: 25em; }
 .hero-wheel { display: grid; justify-items: center; gap: 4px; min-width: 0; }
-.wheel-slot { width: min(100%, 66svh, 600px); aspect-ratio: 1; }
+.wheel-slot { --side: min(100%, 35vw, 52svh, 500px); width: var(--side); aspect-ratio: 1; }
+/* the outer ring reaches this far past the wheel, so nothing else stands there */
+.hero-wheel { padding-top: calc(min(35vw, 52svh, 500px) * .16); }
+.hero-keys { margin-top: calc(min(35vw, 52svh, 500px) * .21); }
 .still { width: 100%; height: 100%; object-fit: contain; transition: opacity .9s var(--in); pointer-events: none; }
 [data-on] > .still, .play-view[data-on] ~ .play-wheel .still { opacity: 0; }
 .hero-keys { display: flex; gap: 10px; }
@@ -358,7 +361,8 @@ td:first-child { color: #fff; font-weight: 560; }
   .hero { grid-template-columns: minmax(0, 1fr); padding-top: 40px; gap: 34px; }
   .hero-words { display: contents; }
   .hero h1 { order: 1; } .hero .lead { order: 2; margin: -12px 0 0; } .hero .keys-row { order: 3; } .hero-wheel { order: 4; } .files { order: 5; justify-content: center; margin-top: 0; }
-  .wheel-slot { width: min(100%, 62svh, 520px); }
+  .wheel-slot { width: min(76vw, 50svh, 440px); }
+  .hero-keys { margin-top: calc(min(76vw, 50svh, 440px) * .2); } .hero-wheel { padding-top: calc(min(76vw, 50svh, 440px) * .16); }
   .what-in { grid-template-columns: minmax(0, 1fr); }
   .what-keys { flex-direction: row; align-self: stretch; }
   .what-key { flex: 1; flex-direction: column; gap: 11px; padding: 14px 6px; font-size: 18px; align-items: center; }

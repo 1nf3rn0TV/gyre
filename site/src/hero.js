@@ -1,48 +1,66 @@
 // The live demo at the top of the home page: drag a file onto the wheel, like in the app.
-// What each wheel offers is the same list as in crates/gyre-app/src/jobs.rs and crates/gyre-engines/src/quick.rs.
+// The wheels are the app's own: wheels.json is written by crates/gyre-tools/tests/website.rs, and names.json holds
+// what the app called each result when every slice was tried on these three files.
 
-import { Spring } from './wheel.js';
+import { Spring, TAU } from './wheel.js';
 import { $, $$, everyFrame, lenis, page, pointer } from './ui.js';
+import { ringed } from './gl.js';
 import { stage } from './stage.js';
+import WHEELS from './wheels.json';
+import NAMES from './names.json';
 
-const show = (e) => (e === 'webp' ? 'WebP' : e === 'webm' ? 'WEBM' : e.toUpperCase());
-const CONVERT = {
-  image: ['jpg', 'png', 'webp', 'avif', 'pdf', 'gif', 'ico', 'tiff', 'bmp'],
-  video: ['mp4', 'webm', 'gif', 'mp3', 'mov', 'mkv', 'wav', 'avi', 'm4a'],
-  audio: ['mp3', 'wav', 'flac', 'm4a', 'ogg', 'opus', 'aac', 'aiff'],
-};
-const TOOLS = {
-  image: [['Compress', 'small'], ['Half size', 'half'], ['Rotate', 'rotated'], ['Mirror', 'mirrored'], ['Square', 'square'], ['Strip info', 'clean'], ['Read text', null]],
-  video: [['Compress', 'small'], ['Under 10 MB', 'small'], ['Half size', 'half'], ['Rotate', 'rotated'], ['Mute', 'muted'], ['2x faster', '2x'], ['Take frame', 'frame', 'png'], ['Strip info', 'clean']],
-  audio: [['Compress', 'small', 'mp3'], ['Even volume', 'even'], ['Cut silence', 'trimmed'], ['Mono', 'mono'], ['2x faster', '2x'], ['Strip info', 'clean']],
-};
-const ACTIONS = [['Copy path', 'Copied'], ['Copy', 'Copied'], ['Copy to', 'Copied'], ['Move to', 'Moved'], ['Zip', 'Zipped', 'zip'], ['Terminal', 'Opened']];
 const KINDS = ['Convert', 'Tools', 'Actions'];
+const REACH = 1.62; // how far the outer ring goes, in wheel units
+// what the app does itself, without making a file
+const OWN = {
+  copy: ['Copied', 'the file'], 'copy-path': ['Copied', 'its path'], 'copy-name': ['Copied', 'its name'], 'copy-picture': ['Copied', 'the picture'], 'copy-hash': ['Copied', 'its SHA-256'],
+  'copy-to': ['Copied', 'to a folder'], 'move-to': ['Moved', 'to a folder'], reveal: ['Opened', 'its folder'], terminal: ['Opened', 'a terminal'], 'open-with': ['Opened', 'in another app'],
+  share: ['Share', 'from Windows'], shelf: ['On the shelf', 'until you need it'], float: ['Floating', 'on top of it all'], phone: ['Phone', 'scan the code'], facts: ['Info', 'everything about it'],
+  edit: ['Editor', 'opens in the app'], formats: ['Formats', 'the app lists all'], read: ['Copied', 'the text in it'],
+};
 
 function slices(kind, file) {
-  if (kind === 0) return CONVERT[file.kind].filter((e) => e !== file.ext).slice(0, 8).map((e) => ({ label: show(e), says: `to ${show(e)}`, name: `${file.stem}.${e}` }));
-  if (kind === 1) return TOOLS[file.kind].map(([label, word, ext]) => ({ label, says: label.toLowerCase().replace(' mb', ' MB'), name: word ? `${file.stem} ${word}.${ext ?? file.ext}` : null, note: word ? null : 'its text' }));
-  return ACTIONS.map(([label, done, ext]) => ({ label, says: label.toLowerCase(), done, name: ext ? `${file.stem}.${ext}` : null, note: file.stem }));
+  const one = ([label, says, recipe, subs = []]) => {
+    const end = NAMES[file.full][recipe], name = end && file.stem + end;
+    return { label, says, name, note: name ? null : OWN[recipe.split(' ')[0]] ?? ['Asks first', 'in the app'], subs: subs.map(one) };
+  };
+  return WHEELS[file.full][kind].map(one);
 }
 
 export function hero() {
   const files = $$('.file').map((el) => {
-    const f = { el, kind: el.dataset.kind, full: el.dataset.name, x: new Spring(), y: new Spring(), turn: new Spring(), size: new Spring(1), held: false, hidden: false };
-    [f.stem, f.ext] = [f.full.slice(0, f.full.lastIndexOf('.')), f.full.slice(f.full.lastIndexOf('.') + 1)];
+    const f = { el, full: el.dataset.name, x: new Spring(), y: new Spring(), turn: new Spring(), size: new Spring(1), held: false, hidden: false };
+    f.stem = f.full.slice(0, f.full.lastIndexOf('.'));
     return f;
   });
   const keys = $$('.key[data-kind]');
-  let file = files[0], kind = 0, list = [], held = null, idle = 0, orbit = 0, until = 0, result = null;
+  let file = files[0], kind = 0, list = [], held = null, idle = 0, result = null, roomy = '', since = 0;
 
   const fill = () => {
     list = slices(kind, file);
     stage.labels = list.map((s) => s.label);
     if (!stage.wheel) return; // still loading: the first frame fills it
     if (stage.wheel.count) stage.wheel.switch(list.length); else stage.wheel.count = list.length;
+    roomy = '';
+    tour = null;
     keys.forEach((k, i) => k.setAttribute('aria-pressed', i === kind));
   };
   const turnTo = (k) => { if (k !== kind && stage.wheel?.phase === 'open') { kind = k; fill(); } };
   const choose = (f) => { if (f !== file) { file = f; fill(); } };
+  const picked = () => { const w = stage.wheel, s = list[w.picked]; return (w.fan.of === w.picked && s?.subs[w.fan.picked]) || s; };
+
+  /** A slice gets its ring where the page has room for it. */
+  function offer() {
+    const w = stage.wheel, now = [innerWidth, innerHeight, stage.radius | 0].join();
+    if (now === roomy || !ringed(stage.skin)) return;
+    roomy = now;
+    const [x, y, r] = [stage.at[0], stage.at[1] + lenis.scroll, stage.radius * REACH];
+    w.subs = list.map((s, i) => {
+      const mid = (i / list.length) * TAU - w.twist * 0.42, half = (s.subs.length * TAU) / Math.max(s.subs.length, 8) / 4;
+      for (let a = -half; a <= half; a += 0.1) { const px = x + Math.sin(mid + a) * r, py = y - Math.cos(mid + a) * r; if (px < 4 || px > innerWidth - 4 || py < 80) return 0; }
+      return s.subs.length;
+    });
+  }
 
   keys.forEach((k, i) => k.addEventListener('click', () => { turnTo(i); idle = -2; }));
   const signal = page.signal;
@@ -52,18 +70,18 @@ export function hero() {
     if (held) e.preventDefault(); // Alt alone would move to the browser's menu
     keys[i].dataset.down = '';
     turnTo(i);
+    idle = Math.min(idle, -2);
   }, { signal });
   addEventListener('keyup', (e) => { const i = ['Shift', 'Control', 'Alt'].indexOf(e.key); if (i >= 0) { delete keys[i].dataset.down; if (held) e.preventDefault(); } }, { signal });
   addEventListener('blur', () => keys.forEach((k) => delete k.dataset.down), { signal });
 
-  const inside = (x, y) => Math.hypot(x - stage.at[0], y - stage.at[1]) < stage.radius * 1.12;
+  const far = (x, y) => Math.hypot(x - stage.at[0], y - stage.at[1]) / stage.radius;
+  const inside = (x, y) => far(x, y) < (stage.wheel.fan.picked >= 0 ? 1.75 : 1.12);
   function run(slice, f) {
     if (!slice || stage.wheel?.phase !== 'open') return false;
-    stage.wheel.picked = list.indexOf(slice);
     stage.wheel.begin('working');
     stage.wheel.goal = 0;
     result = { slice, f };
-    until = 0;
     return true;
   }
 
@@ -86,49 +104,92 @@ export function hero() {
       held = null;
       f.held = false;
       delete f.el.dataset.held;
-      if (e.type === 'pointerup' && stage.ready && inside(x, y) && stage.wheel.picked >= 0 && run(list[stage.wheel.picked], f)) f.hidden = true;
+      if (e.type === 'pointerup' && stage.ready && inside(x, y) && stage.wheel.picked >= 0 && run(picked(), f)) f.hidden = true;
       if (e.pointerType === 'touch') pointer.x = pointer.y = -1e4;
     };
     f.el.addEventListener('pointerup', drop);
     f.el.addEventListener('pointercancel', drop);
-    f.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(f); if (run(list[2], f)) f.hidden = true; } });
+    f.el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      choose(f);
+      if (kind) turnTo(0);
+      stage.wheel.picked = 1;
+      if (run(list[1], f)) f.hidden = true;
+    });
   }
-  $('.wheel-slot').addEventListener('click', (e) => { if (stage.ready && inside(e.clientX, e.clientY) && stage.wheel.picked >= 0 && run(list[stage.wheel.picked], file)) file.hidden = true; });
+  // the ring reaches past the wheel's own box, so a click counts anywhere in this part of the page
+  $('.hero').addEventListener('click', (e) => {
+    if (e.target.closest('a, button, .file')) return;
+    if (stage.ready && inside(e.clientX, e.clientY) && stage.wheel.picked >= 0 && run(picked(), file)) file.hidden = true;
+  });
 
   const rename = (f, name) => {
     f.el.toggleAttribute('data-fresh', !!name);
     $('.file-name', f.el).textContent = name ?? f.full;
   };
 
+  // ----- nobody is pointing at it: it shows itself. Around the wheel, out to one ring, then the next wheel. -----
+  const SHOW = [['WebP', 'Resize'], ['Rotate', 'Speed', 'Effects'], ['Copy', 'Zip']];
+  let tour = null, orbit = 0;
+  const angle = (i) => (i / list.length) * TAU;
+  function wander(dt) {
+    const w = stage.wheel;
+    if (!tour) {
+      const wants = list.findIndex((s, i) => w.subs[i] > 2 && SHOW[kind].includes(s.label));
+      const goal = wants >= 0 ? wants : list.findIndex((s, i) => w.subs[i] > 2);
+      // the long way round, so several slices light up first
+      const from = orbit % TAU;
+      let to = angle(Math.max(goal, 0));
+      while (to < from + 2.4) to += TAU;
+      tour = { t: 0, goal, from, to, time: (to - from) / 1.5, n: goal < 0 ? 0 : w.subs[goal] };
+    }
+    tour.t += dt;
+    const { t, goal, from, to, time, n } = tour, soft = (x) => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); };
+    const slow = (x) => Math.sin(Math.min(Math.max(x, 0), 1) * Math.PI - Math.PI / 2) / 2 + 0.5;
+    orbit = from + (to - from) * slow(t / time);
+    // passing by is too quick to open a ring
+    if (t < time) w.fan.rest = 0;
+    const into = Math.min(1, idle - 1.1);
+    let a = orbit, r = 0.72 * Math.min(1, into / 0.4);
+    const sweep = 0.55 + n * 0.42;
+    if (n && t > time + 0.5) {
+      const s = t - time - 0.5, half = ((n - 1) / 2) * (TAU / Math.max(n, 8) / 2);
+      const out = soft(s / 0.45) * (1 - soft((s - sweep) / 0.45));
+      r += (1.4 - 0.72) * out;
+      a += (2 * half * soft((s - 0.35) / (sweep - 0.45)) - half - w.twist * 0.42) * out;
+    }
+    if (t > time + (n ? 0.5 + sweep + 0.7 : 1.2)) { kind = (kind + 1) % 3; const at = orbit % TAU; fill(); orbit = at; }
+    return [Math.sin(a) * r, Math.cos(a) * r];
+  }
+
   stage.step = (dt, now) => {
     const w = stage.wheel;
     if (!w.count) fill();
-    const near = pointer.x > -1e3 && Math.hypot(pointer.x - stage.at[0], pointer.y - stage.at[1]) < stage.radius * 1.5 && (held || pointer.fine);
+    // the ring is prepared a little later, once everything else is there
+    if ((since += dt) > 1.2) offer();
+    const near = pointer.x > -1e3 && far(pointer.x, pointer.y) < 1.8 && (held || pointer.fine);
     idle = near || held ? 0 : idle + dt;
+    if (near) tour = null;
     let x, y;
-    if (idle > 1.1 && w.phase === 'open') {
-      // nobody is pointing at it: it shows itself
-      orbit += dt * 0.95;
-      const r = 0.72 * Math.min(1, (idle - 1.1) / 0.5);
-      [x, y] = [Math.sin(orbit) * r, Math.cos(orbit) * r];
-    } else {
-      [x, y] = near ? [(pointer.x - stage.at[0]) / stage.radius, (stage.at[1] - pointer.y) / stage.radius] : [0, 0];
-    }
+    if (idle > 1.1 && w.phase === 'open') [x, y] = wander(dt);
+    else [x, y] = near ? [(pointer.x - stage.at[0]) / stage.radius, (stage.at[1] - pointer.y) / stage.radius] : [0, 0];
     if (w.phase === 'working') {
       w.goal = Math.min(1, w.since / 0.75);
       if (w.since > 0.95) w.begin('done');
     } else if (w.phase === 'done' && w.since > 1.35) {
       const { f, slice } = result;
-      if (slice.name) { rename(f, slice.name); until = now + 4200; f.until = until; }
+      if (slice.name) { rename(f, slice.name); f.until = now + 4200; }
       f.hidden = false;
       f.x = new Spring(); f.y = new Spring(); f.size = new Spring(0.2);
       w.begin('open');
       result = null;
     }
     w.step(dt, x, y);
-    const picked = list[w.picked];
-    stage.centre = w.phase === 'done' ? [result?.slice.done ?? (result?.slice.name ? 'Done' : 'Copied'), result?.slice.name ?? result?.slice.note ?? '']
-      : [file.stem, w.phase === 'working' ? `${Math.round(Math.min(1, w.progress.x) * 100)}%` : picked?.says ?? KINDS[kind]];
+    if (w.fan.of >= 0) stage.ring = list[w.fan.of]?.subs.map((s) => s.label) ?? [];
+    const says = picked()?.says;
+    stage.centre = w.phase === 'done' ? (result?.slice.name ? ['Done', result.slice.name] : result?.slice.note ?? ['Done', ''])
+      : [file.stem, w.phase === 'working' ? `${Math.round(Math.min(1, w.progress.x) * 100)}%` : says ?? KINDS[kind]];
   };
 
   everyFrame((dt, now) => {

@@ -5,7 +5,7 @@ use crate::{Kind, Result, Skin, SkinError};
 use naga::{back::hlsl, front::glsl, valid, ShaderStage};
 
 const PRELUDE: &str = include_str!("prelude.glsl");
-const EPILOGUE: &str = include_str!("epilogue.glsl");
+const EPILOGUE: &str = concat!(include_str!("ring.glsl"), include_str!("epilogue.glsl"));
 /// Placed right after the skin's own `ground`, because it calls it.
 const BACKDROP: &str =
     " vec3 backdrop(vec2 p, float blur) { if (on_ring) { p = gy_back(p); } if (desktop) { return gy_screen(p, blur); } return ground(p); }";
@@ -148,9 +148,31 @@ fn connect_desktop(hlsl: &str) -> Result<String> {
 /// `false` for a second, much smaller program that draws the background alone.
 #[cfg(feature = "web")]
 pub fn to_web(skin: &Skin) -> Result<String> {
+    let mut text = web_text(skin, " vec3 backdrop(vec2 p, float blur) { return ground(p); }", include_str!("epilogue_web.glsl"))?;
+    // the last call of wheel() is ours, and the condition around it becomes a word the page can switch off
+    let lost = || broken("wheel not found");
+    let call = text.rfind("= wheel(").ok_or_else(lost)?;
+    let at = text[..call].rfind("if (").ok_or_else(lost)?;
+    let end = at + text[at..].find('{').ok_or_else(lost)?;
+    text.replace_range(at..end, "if (GY_WHEEL) ");
+    finish_web(&text)
+}
+
+/// The outer ring of the same skin, to lay over the wheel. It is see-through everywhere else.
+#[cfg(feature = "web")]
+pub fn to_web_ring(skin: &Skin) -> Result<String> {
+    let text = web_text(
+        skin,
+        " vec3 backdrop(vec2 p, float blur) { if (on_ring) { p = gy_back(p); } return ground(p); }",
+        concat!(include_str!("ring.glsl"), include_str!("epilogue_ring.glsl")),
+    )?;
+    finish_web(&text)
+}
+
+#[cfg(feature = "web")]
+fn web_text(skin: &Skin, backdrop: &str, epilogue: &str) -> Result<String> {
     use naga::back::glsl as out;
-    const BACKDROP: &str = " vec3 backdrop(vec2 p, float blur) { return ground(p); }";
-    let (module, info) = understand(skin, BACKDROP, include_str!("epilogue_web.glsl"))?;
+    let (module, info) = understand(skin, backdrop, epilogue)?;
     let options = out::Options { version: out::Version::Embedded { version: 300, is_webgl: true }, ..Default::default() };
     let pipeline = out::PipelineOptions { shader_stage: ShaderStage::Fragment, entry_point: "main".into(), multiview: None };
     let mut text = String::new();
@@ -162,15 +184,14 @@ pub fn to_web(skin: &Skin) -> Result<String> {
     let end = at + text[at..].find([' ', '{']).ok_or_else(|| lost("uniforms"))?;
     text.replace_range(at..end, "GyreBlock");
 
-    // the last call of wheel() is ours, and the condition around it becomes a word the page can switch off
-    let call = text.rfind("= wheel(").ok_or_else(|| lost("wheel"))?;
-    let at = text[..call].rfind("if (").ok_or_else(|| lost("wheel"))?;
-    let end = at + text[at..].find('{').ok_or_else(|| lost("wheel"))?;
-    text.replace_range(at..end, "if (GY_WHEEL) ");
+    Ok(text)
+}
 
-    // Windows counts pixels from the top, WebGL from the bottom
+/// Windows counts pixels from the top, WebGL from the bottom.
+#[cfg(feature = "web")]
+fn finish_web(text: &str) -> Result<String> {
     let text = text.replace("gl_FragCoord", "gyCoord");
-    let (first, rest) = text.split_once('\n').ok_or_else(|| lost("version"))?;
+    let (first, rest) = text.split_once('\n').ok_or_else(|| broken("version not found"))?;
     Ok(format!(
         "{first}\nprecision highp float;\nprecision highp int;\nuniform highp float gyHeight;\n\
          #define gyCoord vec4(gl_FragCoord.x, gyHeight - gl_FragCoord.y, gl_FragCoord.zw)\n{rest}"

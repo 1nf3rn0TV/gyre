@@ -11,7 +11,7 @@ const soft = (t) => { t = Math.min(Math.max(t, 0), 1); return t * t * (3 - 2 * t
 
 let slot = null, dim = 0.6;
 export const stage = {
-  skin: null, wheel: null, labels: [], centre: ['', ''], at: [0, 0], radius: 200, ready: false, step: null, onReady: null,
+  skin: null, wheel: null, labels: [], ring: [], centre: ['', ''], at: [0, 0], radius: 200, ready: false, step: null, onReady: null,
   /** The home page: the wheel stands in this element. */
   hold(el, dark) { slot = el; dim = dark; if (this.ready) this.onReady?.(); },
   /** Every other page: only the light, this much darker. */
@@ -72,7 +72,7 @@ export async function background() {
     stage.at = [x, y];
     stage.radius = r;
     if (shown && stage.ready) stage.step?.(dt, now);
-    draw(ctx, { skin, wheel: stage.wheel, labels: stage.labels, centre: stage.centre, at: [x * dpr, y * dpr], radius: r * dpr, time, sharp: pace.sharp, only: !shown || !stage.ready || !stage.wheel.count });
+    draw(ctx, { skin, wheel: stage.wheel, labels: stage.labels, ring: stage.ring, centre: stage.centre, at: [x * dpr, y * dpr], radius: r * dpr, time, sharp: pace.sharp, only: !shown || !stage.ready || !stage.wheel.count });
     if (d > 0.004) { ctx.globalAlpha = 1; ctx.fillStyle = `rgba(6,6,8,${d.toFixed(3)})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   });
 }

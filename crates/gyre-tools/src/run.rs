@@ -114,7 +114,7 @@ fn each(files: &[PathBuf], steps: &[Step], dir: &Path, last: bool, password: &st
 }
 
 /// What is added to the name, so the original keeps its own.
-fn word(steps: &[Step]) -> String {
+pub fn word(steps: &[Step]) -> String {
     let mut w: Vec<String> = Vec::new();
     for s in steps {
         let a = s.arg(0);

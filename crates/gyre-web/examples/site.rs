@@ -12,7 +12,13 @@ use std::path::{Path, PathBuf};
 fn main() {
     let to = PathBuf::from(std::env::args().nth(1).expect("where to?"));
     std::fs::create_dir_all(&to).unwrap();
-    let skins: Vec<_> = gyre_skin::built_in().iter().map(|s| gyre_web::describe(s).unwrap()).collect();
+    // what a page needs to draw a skin; the outer ring is a program of its own
+    let whole = |s: &Skin| -> Result<Value, Box<dyn std::error::Error>> {
+        let mut all = gyre_web::describe(s)?;
+        all["ring"] = gyre_skin::to_web_ring(s)?.into();
+        Ok(all)
+    };
+    let skins: Vec<_> = gyre_skin::built_in().iter().map(|s| whole(s).unwrap()).collect();
     std::fs::write(to.join("skins.json"), serde_json::to_string(&skins).unwrap()).unwrap();
     std::fs::write(to.join("prompt.txt"), gyre_skin::skin_prompt(None)).unwrap();
 
@@ -29,7 +35,7 @@ fn main() {
         let about: Value = serde_json::from_str(&read("meta.json")).unwrap();
         let text = skin.to_text();
         let hash: String = sha2::Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-        let mut all = gyre_web::describe(&skin).unwrap_or_else(|e| panic!("workshop/{id}: {e}"));
+        let mut all = whole(&skin).unwrap_or_else(|e| panic!("workshop/{id}: {e}"));
         all["added"] = about["added"].clone();
         let dir = out.join(&id);
         std::fs::create_dir_all(&dir).unwrap();

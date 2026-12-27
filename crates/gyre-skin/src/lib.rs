@@ -11,7 +11,7 @@ mod skin;
 pub use check::check_source;
 pub use prompt::{fix_prompt, skin_prompt};
 #[cfg(feature = "web")]
-pub use shader::to_web;
+pub use shader::{to_web, to_web_ring};
 pub use shader::{to_hlsl, Hlsl};
 pub use skin::{hex, parse_hex, slug, Kind, Page, Shape, Skin, Value, Var};
 

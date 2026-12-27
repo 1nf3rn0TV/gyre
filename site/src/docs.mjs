@@ -7,7 +7,7 @@ import { icon, safe } from './pages.mjs';
 import { paint } from './code.js';
 
 const GROUPS = [
-  ['Start', ['start', 'wheel', 'formats', 'problems']],
+  ['Start', ['start', 'wheel', 'slices', 'formats', 'problems']],
   ['On your PC', ['windows', 'settings', 'uninstall']],
   ['Skins', ['change-a-skin', 'ai', 'skins', 'share']],
   ['Project', ['build', 'signing', 'privacy', 'credits']],

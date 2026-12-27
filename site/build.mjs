@@ -31,7 +31,7 @@ async function make() {
 
   const { metafile } = await build({
     entryPoints: { main: 'src/main.js', style: 'src/style.css' },
-    outdir: 'dist', bundle: true, splitting: true, format: 'esm', minify: true,
+    absWorkingDir: here, outdir: 'dist', bundle: true, splitting: true, format: 'esm', minify: true,
     chunkNames: 'js/[name]-[hash]', external: ['fonts/*', 'media/*'],
     target: ['chrome111', 'firefox115', 'safari16.4'], logLevel: 'warning', metafile: true,
   });
@@ -93,7 +93,7 @@ function links(count) {
 await make();
 
 if (process.argv.includes('--serve')) {
-  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8' };
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8' };
   createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/gyre\//, '/');
     let file = join('dist', path);
