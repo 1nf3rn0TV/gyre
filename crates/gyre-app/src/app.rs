@@ -107,7 +107,7 @@ pub enum Event {
     Room(Room),
     /// Files from the right click menu, and what to do with them.
     Outside(String, Vec<PathBuf>),
-    /// `copied`, `float`, `play` and a link, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
+    /// `copied`, `float`, `play` and a link, `load` and maybe a link, `downloads`, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
     Go(String),
     /// Open this sticky note, or a new one.
     Note(Option<PathBuf>),
@@ -427,6 +427,9 @@ impl App {
                     let w = &w[5..];
                     self.float(if gyre_tools::link::is_link(w) { Source::Link(w.into()) } else { Source::of(w.into()) }, crate::overlay::cursor())?;
                 }
+                "load" => self.load_copied()?,
+                "downloads" => send(Event::Room(Room::Downloads(String::new()))),
+                w if w.starts_with("load ") => send(Event::Room(Room::Downloads(w[5..].into()))),
                 "qr" => codes::look(),
                 "shelf" => self.shelf(vec![])?,
                 "note" => self.note(None)?,
@@ -462,6 +465,7 @@ impl App {
                 Some(shell::Pick::Note) => send(Event::Go("note".into())),
                 Some(shell::Pick::Codes) => codes::look(),
                 Some(shell::Pick::Float) => self.float_copied()?,
+                Some(shell::Pick::Load) => self.load_copied()?,
                 Some(shell::Pick::Undo) => match jobs::undo_last() {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
@@ -674,6 +678,15 @@ impl App {
             Some(desk::Clip::Text(t)) => { let f = desk::keep_text(&t)?; self.floats(vec![f]) }
             None => self.tell("Nothing was copied", "Copy a file, a picture or the link of a film first"),
         }
+    }
+
+    /// The page for downloads, with the link that was copied.
+    fn load_copied(&mut self) -> Result<()> {
+        match shell::paste_text().filter(|t| gyre_tools::link::is_link(t)) {
+            Some(t) => send(Event::Room(Room::Downloads(t.trim().into()))),
+            None => send(Event::Room(Room::Downloads(String::new()))),
+        }
+        Ok(())
     }
 
     /// Floating windows that were open last time.
@@ -918,6 +931,14 @@ impl App {
                 self.overlay.close();
                 self.floats(files)?;
             }
+            "load" => {
+                self.overlay.close();
+                for f in &files {
+                    let t = String::from_utf8_lossy(&std::fs::read(f)?).into_owned();
+                    let url = gyre_tools::link::shortcut(&t).context("There is no link in this file")?;
+                    self.watch(crate::loads::card(crate::loads::add(&url, gyre_tools::load::Want::read(&first.args), None, None)))?;
+                }
+            }
             "edit" => {
                 self.overlay.close();
                 if !gyre_tools::run::missing(&files, &Recipe::default()).is_empty() {
@@ -945,7 +966,7 @@ impl App {
 
     /// Nothing is open and nothing is being worked on.
     fn at_rest(&self) -> bool {
-        self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy()
+        self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy() && !crate::loads::busy()
     }
 
     fn news(&mut self, new: Vec<Note>, old: Vec<Note>, calm: bool) -> Result<()> {
@@ -1148,6 +1169,7 @@ fn start_with(first: Event, text: String) -> Result<()> {
     }
     app.bring_notes();
     app.bring_floats();
+    crate::loads::go_on();
     // starting with Windows shows nothing
     if !matches!(first, Event::Changed) { send(first); }
     app.turn()?;

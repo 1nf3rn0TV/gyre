@@ -6,7 +6,7 @@
 use crate::gpu::{Behind, Frame, Gpu};
 use crate::look::{draw, Dressed, Look};
 use crate::overlay::{no_motion, screen_at};
-use crate::rooms::{arrange, modules, settings as tune, welcome, workshop, Sheet};
+use crate::rooms::{arrange, downloads, modules, settings as tune, welcome, workshop, Sheet};
 use crate::store::{self, Settings};
 use crate::surface::Surface;
 use crate::text::{Text, FALLBACK};
@@ -34,16 +34,19 @@ const SIDE: f32 = X + COL + 40.0;
 const THUMB: f32 = 84.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
 const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
-pub const TABS: [&str; 5] = ["Skins", "Wheel", "Workshop", "Modules", "Settings"];
+pub const TABS: [&str; 6] = ["Skins", "Wheel", "Workshop", "Downloads", "Modules", "Settings"];
 const SKINS: usize = 0;
 const WHEEL: usize = 1;
 const WORKSHOP: usize = 2;
-const MODULES: usize = 3;
+const DOWNLOADS: usize = 3;
+const MODULES: usize = 4;
 
 /// A page other windows can point to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Room {
     Workshop,
+    /// With this link in it.
+    Downloads(String),
     Module(Helper),
     Settings(&'static str),
 }
@@ -184,6 +187,7 @@ pub struct Studio {
     modules: modules::Modules,
     page: tune::Page,
     workshop: workshop::Workshop,
+    downloads: downloads::Downloads,
     /// Skins from the workshop that are being compiled, by the hash of their text.
     taking: HashMap<String, workshop::Got>,
     colour_of_frame: Option<Rgb>,
@@ -277,6 +281,7 @@ impl Studio {
             modules: modules::Modules::new(),
             page: tune::Page::new(),
             workshop: workshop::Workshop::new(),
+            downloads: downloads::Downloads::new(),
             taking: HashMap::new(),
             colour_of_frame: None,
         })
@@ -303,6 +308,10 @@ impl Studio {
         self.welcome = None;
         match to {
             Room::Workshop => self.tab = WORKSHOP,
+            Room::Downloads(url) => {
+                self.tab = DOWNLOADS;
+                if !url.is_empty() { self.downloads.open(&url); }
+            }
             Room::Module(h) => {
                 self.tab = MODULES;
                 self.modules.show(h);
@@ -864,6 +873,7 @@ impl Studio {
                     self.todo.push(match a { workshop::Act::Take(g) => Todo::Take(g), workshop::Act::Show(id) => Todo::Find(id) });
                 }
             }
+            (_, DOWNLOADS) => self.downloads.paint(&mut sheet(&mut self.ui), gpu, full, self.hwnd.0 as isize),
             (_, MODULES) => self.modules.paint(&mut sheet(&mut self.ui), full),
             (_, SKINS) => self.skin_page(&p, h, settings, worn, &now, ink, paper),
             _ => {
@@ -1194,6 +1204,8 @@ impl Studio {
         self.welcome = pose.welcome.map(|s| { let mut w = if pose.setup { welcome::Welcome::setup() } else { welcome::Welcome::new() }; w.step = s; w });
         if let Some(h) = pose.group.as_deref().and_then(Helper::by_id) {
             self.modules.show(h);
+        } else if let Some(u) = pose.group.as_deref().filter(|g| gyre_tools::link::is_link(g)) {
+            self.downloads.open(u);
         } else if let Some(g) = &pose.group {
             self.page.show(g);
         }
@@ -1227,7 +1239,7 @@ impl Studio {
             self.ui.heard();
             self.collect(gpu, settings);
             // files and compilers need real time
-            if self.workshop.busy() || !self.taking.is_empty() {
+            if self.workshop.busy() || self.downloads.busy() || !self.taking.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(16));
             }
         }
@@ -1474,7 +1486,7 @@ pub mod tests {
         gyre_tools::menu::change(Default::default());
 
         // every other page draws, and can be left again
-        for (x, tab) in [(210.0, WORKSHOP), (296.0, MODULES), (374.0, 4), (74.0, SKINS)] {
+        for (x, tab) in [(210.0, WORKSHOP), (296.0, DOWNLOADS), (396.0, MODULES), (476.0, 5), (74.0, SKINS)] {
             h.click(x, 50.0);
             assert_eq!(h.s.tab, tab);
             h.frames(4);

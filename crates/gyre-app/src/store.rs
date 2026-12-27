@@ -38,6 +38,12 @@ pub fn workshop_dir() -> PathBuf {
     own.unwrap_or_else(|| known("LOCALAPPDATA")).join("workshop")
 }
 
+/// Small pictures of downloads.
+pub fn thumbs_dir() -> PathBuf {
+    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
+    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("thumbs")
+}
+
 /// Drawings of the editor, until the work with them is done.
 pub fn edits_dir() -> PathBuf {
     std::env::temp_dir().join("Gyre edits")

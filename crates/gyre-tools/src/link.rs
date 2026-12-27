@@ -5,8 +5,13 @@ use anyhow::{bail, Context, Result};
 use crate::CancelToken;
 use serde_json::Value;
 use std::io::Read;
-use std::process::Stdio;
+use std::os::windows::io::AsRawHandle;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::JobObjects::*;
 
 const MEDIA: &[&str] = &["mp4", "m4v", "mov", "webm", "mp3", "m4a", "aac", "wav", "flac", "m3u8"];
 /// How sharp a film may be, best first.
@@ -52,31 +57,101 @@ pub fn find(url: &str, most: u32, stop: &CancelToken) -> Result<Found> {
         return Ok(Found { title: name.into(), video: url.into(), ..Default::default() });
     }
     match ask(url, most, stop) {
-        // sites change all the time: get the newest reader once, then try again
-        Err(e) if !stop.is_cancelled() && !e.is::<helper::Missing>() => {
-            let _ = run(&["--ignore-config", "-U"], 120, stop);
-            ask(url, most, stop)
-        }
+        // sites change all the time: get the newest reader, then try again
+        Err(e) if !stop.is_cancelled() && !e.is::<helper::Missing>() => if renew(stop) { ask(url, most, stop) } else { Err(e) },
         r => r,
     }
 }
 
-fn run(args: &[&str], seconds: u64, stop: &CancelToken) -> Result<(bool, String, String)> {
+/// A program with everything it starts. All of it ends together, also when Gyre does.
+pub struct Tied {
+    pub child: std::process::Child,
+    group: Arc<Group>,
+}
+struct Group(HANDLE);
+unsafe impl Send for Group {}
+unsafe impl Sync for Group {}
+impl Drop for Group {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+/// Ends the program when the person says stop.
+pub struct Watch(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+        if let Some(t) = self.1.take() { let _ = t.join(); }
+    }
+}
+
+impl Tied {
+    pub fn start(c: &mut Command) -> Result<Tied> {
+        let group = unsafe {
+            let g = Group(CreateJobObjectW(None, None)?);
+            let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(g.0, JobObjectExtendedLimitInformation, &i as *const _ as _, size_of_val(&i) as u32)?;
+            g
+        };
+        let child = c.env("PYTHONIOENCODING", "utf-8").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        unsafe { AssignProcessToJobObject(group.0, HANDLE(child.as_raw_handle()))? };
+        Ok(Tied { child, group: Arc::new(group) })
+    }
+    pub fn end(&self) {
+        let _ = unsafe { TerminateJobObject(self.group.0, 1) };
+    }
+    pub fn watch(&self, stop: &CancelToken) -> Watch {
+        let (over, group, stop) = (Arc::new(AtomicBool::new(false)), self.group.clone(), stop.clone());
+        let mine = over.clone();
+        Watch(over, Some(std::thread::spawn(move || {
+            while !mine.load(Relaxed) {
+                if stop.is_cancelled() { let _ = unsafe { TerminateJobObject(group.0, 1) }; return; }
+                std::thread::sleep(Duration::from_millis(60));
+            }
+        })))
+    }
+}
+
+pub(crate) fn run(args: &[&str], seconds: u64, stop: &CancelToken) -> Result<(bool, String, String)> {
     let exe = helper::need(Helper::Links)?;
-    let mut c = gyre_engines::tools::hidden_command(&exe).args(args).current_dir(std::env::temp_dir()).env("PYTHONIOENCODING", "utf-8").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut c = Tied::start(gyre_engines::tools::hidden_command(&exe).args(args).current_dir(std::env::temp_dir()))?;
     let read = |mut r: Box<dyn Read + Send>| std::thread::spawn(move || { let mut b = vec![]; let _ = r.read_to_end(&mut b); String::from_utf8_lossy(&b).into_owned() });
-    let (out, err) = (read(Box::new(c.stdout.take().context("no output")?)), read(Box::new(c.stderr.take().context("no output")?)));
+    let (out, err) = (read(Box::new(c.child.stdout.take().context("no output")?)), read(Box::new(c.child.stderr.take().context("no output")?)));
     let start = Instant::now();
     let done = loop {
-        if let Some(s) = c.try_wait()? { break s.success(); }
+        if let Some(s) = c.child.try_wait()? { break s.success(); }
         if stop.is_cancelled() || start.elapsed() > Duration::from_secs(seconds) {
-            let _ = c.kill();
-            let _ = c.wait();
+            c.end();
+            let _ = c.child.wait();
             bail!("{}", if stop.is_cancelled() { "Cancelled" } else { "This page takes too long to answer" });
         }
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(30));
     };
     Ok((done, out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+}
+
+/// Get the newest yt-dlp when the last look was a while ago. True when it changed.
+pub fn renew(stop: &CancelToken) -> bool {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = helper::folder(Helper::Links).join("looked.txt");
+    if seen.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() < 6 * 3600) { return false; }
+    let before = version();
+    let _ = run(&["--ignore-config", "-U"], 180, stop);
+    let _ = std::fs::write(&seen, "");
+    version() != before
+}
+/// Look right now, whenever the last time was.
+pub fn renew_now(stop: &CancelToken) -> Result<(bool, String)> {
+    helper::need(Helper::Links)?;
+    let _ = std::fs::remove_file(helper::folder(Helper::Links).join("looked.txt"));
+    let new = renew(stop);
+    Ok((new, version()))
+}
+/// The version of yt-dlp that is here.
+pub fn version() -> String {
+    run(&["--version"], 20, &CancelToken::new()).map(|r| r.1.trim().to_string()).unwrap_or_default()
 }
 
 fn ask(url: &str, most: u32, stop: &CancelToken) -> Result<Found> {
@@ -93,7 +168,7 @@ fn ask(url: &str, most: u32, stop: &CancelToken) -> Result<Found> {
 }
 
 /// The last complaint, without the parts that only a programmer needs.
-fn said(err: &str) -> String {
+pub(crate) fn said(err: &str) -> String {
     let e = err.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).unwrap_or("This page plays nothing that can float");
     let e = e.strip_prefix('[').and_then(|e| e.split_once("] ")).map_or(e, |e| e.1);
     let e = e.split_once(": ").filter(|p| !p.0.contains(' ')).map_or(e, |p| p.1);

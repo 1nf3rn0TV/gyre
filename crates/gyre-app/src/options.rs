@@ -63,6 +63,9 @@ pub fn shown(key: &str) -> bool {
     match key {
         "save.folder" => prefs::get("save.where") == "folder",
         "app.menu" => crate::shell::in_menu(),
+        "load.pattern" => prefs::get("load.name") == "own",
+        "load.lang" | "load.auto" => prefs::get("load.subs") != "no",
+        "load.cookiefile" => prefs::get("load.cookies") == "file",
         "app.sound" | "app.loud" => prefs::on("app.sounds"),
         _ => true,
     }

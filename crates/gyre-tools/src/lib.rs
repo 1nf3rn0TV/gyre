@@ -12,6 +12,7 @@ pub mod helper;
 pub mod kind;
 pub mod layout;
 pub mod link;
+pub mod load;
 pub mod mail;
 pub mod menu;
 pub mod midi;

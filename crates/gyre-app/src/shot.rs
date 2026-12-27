@@ -243,10 +243,10 @@ fn hands(d: &str, k: f32) -> Result<Vec<(usize, crate::ui::Heard)>> {
     use crate::ui::Heard;
     let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.trim().parse::<f32>().ok()?, b.trim().parse::<f32>().ok()?)));
     let go = |p: (f32, f32)| Heard::Move((p.0 * k) as i32, (p.1 * k) as i32);
-    let mut out = vec![];
+    let (mut out, mut late) = (vec![], 0);
     for (n, step) in d.split(';').map(str::trim).enumerate().filter(|s| !s.1.is_empty()) {
         let (what, with) = step.split_once(' ').unwrap_or((step, ""));
-        let t = n * 12;
+        let t = n * 12 + late;
         match what {
             "click" => {
                 if let Some(p) = pair(with) { out.push((t, go(p))); }
@@ -264,6 +264,8 @@ fn hands(d: &str, k: f32) -> Result<Vec<(usize, crate::ui::Heard)>> {
             }
             "type" => out.extend(with.chars().map(|c| (t, Heard::Char(c)))),
             "key" => out.push((t, Heard::Key(with.parse()?))),
+            // so many frames later
+            "wait" => late += with.parse::<usize>()?,
             "turn" => out.push((t, Heard::Turn(with.parse()?))),
             w => anyhow::bail!("the hand does not know how to {w}"),
         }

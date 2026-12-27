@@ -283,7 +283,7 @@ Source files of most languages.
 | Word |  |
 | Markdown |  |
 | Text |  |
-| DOCM |  |
+| RST |  |
 
 | Tools | On the outer ring |
 |---|---|

@@ -110,9 +110,13 @@ impl Card {
                 _ => end("Gyre".into(), "is up to date".into(), "Close"),
             },
             About::Work(job) => match job.look(|s| (s.fraction, s.waiting, s.end.clone())) {
+                (f, _, None) if job.look(|s| s.now.is_some()) => {
+                    let (title, note) = job.look(|s| s.now.clone()).unwrap_or_default();
+                    Face { title, note, button: "Cancel", ended: false, fraction: f, waits: true }
+                }
                 (_, true, None) => Face { title: job.title.clone(), note: format!("{}, waits for its turn", job.says), button: "Cancel", ended: false, fraction: 0.0, waits: true },
                 (f, _, None) => Face { title: job.title.clone(), note: format!("{}, {:.0}%", tr(&job.says), f * 100.0), button: "Cancel", ended: false, fraction: f, waits: true },
-                (_, _, Some(Ok(d))) => end(job.title.clone(), format!("{}, {}", tr(&d.title), tr(&d.note)), if d.files.is_empty() { "Close" } else { "Show" }),
+                (_, _, Some(Ok(d))) => end(job.look(|s| s.now.as_ref().map_or(job.title.clone(), |n| n.0.clone())), format!("{}, {}", tr(&d.title), tr(&d.note)), if d.files.is_empty() { "Close" } else { "Show" }),
                 (_, _, Some(Err(Why::Missing(h)))) => {
                     let mb: u32 = h.iter().map(|h| h.left()).sum();
                     let name = h.first().map_or("a module", |h| h.info().name);

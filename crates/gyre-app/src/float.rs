@@ -90,6 +90,7 @@ enum Act {
     Back,
     Show,
     Open,
+    Load,
     Copy,
     Close,
 }
@@ -952,6 +953,7 @@ impl Panel for Float {
             Some(Act::Back) => self.step(gpu, false),
             Some(Act::Show) => if let Source::File(f) = &self.source { shell::reveal(f) },
             Some(Act::Open) => shell::open(&self.source.text()),
+            Some(Act::Load) => app::send(app::Event::Go(format!("load {}", self.source.text()))),
             Some(Act::Copy) => {
                 match &self.source { Source::File(f) => shell::copy_files(std::slice::from_ref(f))?, Source::Link(l) => shell::copy_text(l)? }
                 self.say("Copied".into());
@@ -1086,6 +1088,7 @@ impl Menu {
             if s.film { rows.push(Row::Again); }
             rows.extend([Row::Keep, Row::Bar, Row::Gap]);
             if !s.link { rows.extend([Row::Do("Next in the folder", Act::Next), Row::Do("The one before", Act::Back), Row::Do("Show in its folder", Act::Show)]); }
+            if s.link { rows.push(Row::Do("Download", Act::Load)); }
             rows.extend([Row::Do(if s.link { "Open the page" } else { "Open" }, Act::Open), Row::Do("Copy", Act::Copy), Row::Do("Close", Act::Close)]);
         }
         let h: f32 = rows.iter().map(|r| r.tall()).sum::<f32>() + 16.0;

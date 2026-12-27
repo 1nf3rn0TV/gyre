@@ -79,7 +79,29 @@ pub static VIDEO: &[Opt] = &[
     pick("gif.width", "GIF size", "Longest side of a GIF made from a video", "560", &[("360", "360"), ("480", "480"), ("560", "560"), ("800", "800"), ("1200", "1200"), ("0", "Same as the video")]),
     pick("gif.fps", "GIF frames", "Frames per second of a GIF made from a video", "20", &[("10", "10"), ("15", "15"), ("20", "20"), ("25", "25"), ("33", "33"), ("50", "50")]),
 ];
-pub static LINKS: &[Opt] = &[pick("link.sharp", "Sharpness", "The most a film from a link may have. Less is easier on a slow connection", "1080", &[("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p")])];
+pub static LINKS: &[Opt] = &[pick("link.sharp", "Sharpness of floating films", "The most a film may have when it plays from a link. Less is easier on a slow connection", "1080", &[("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p")])];
+/// How downloads are made.
+pub static LOADS: &[Opt] = &[
+    Opt { key: "load.folder", name: "Folder", says: "Empty means your Downloads", how: How::Folder, usual: "" },
+    pick("load.name", "Name", "How the files are called", "title", &[("title", "Title"), ("by", "Channel and title"), ("date", "Date and title"), ("id", "Title and ID"), ("own", "Own pattern")]),
+    Opt { key: "load.pattern", name: "Own pattern", says: "With the words of yt-dlp, such as %(title)s", how: How::Text("%(uploader)s - %(title)s"), usual: "" },
+    pick("load.codec", "Films should", "H.264 plays on everything and goes up to 1080p. Sharper films only come in newer formats", "fit", &[("fit", "Play everywhere"), ("best", "Look best"), ("small", "Be small")]),
+    switch("load.cover", "Cover", "The picture of the film goes into the file", "yes"),
+    switch("load.details", "Details", "Title, channel, date and chapters go into the file", "yes"),
+    pick("load.subs", "Subtitles", "When the film has them", "no", &[("no", "None"), ("in", "In the film"), ("by", "Next to it")]),
+    Opt { key: "load.lang", name: "Languages", says: "Two letters each, such as en, fr. Write all for every one", how: How::Text("en"), usual: "en" },
+    switch("load.auto", "Also subtitles made by a computer", "They have mistakes, but most films have them", "no"),
+    pick("load.ads", "Ads inside the film", "Viewers mark them on SponsorBlock, for YouTube only", "no", &[("no", "Keep"), ("mark", "Mark as chapters"), ("cut", "Cut out")]),
+    switch("load.split", "One file for each chapter", "Next to the whole film", "no"),
+    pick("load.cookies", "Signed in as", "For films that only you may see. Chrome and Edge do not let other programs read their sign-in", "no", &[("no", "Nobody"), ("firefox", "Me in Firefox"), ("file", "A cookies file")]),
+    Opt { key: "load.cookiefile", name: "Cookies file", says: "The whole path of a cookies.txt", how: How::Text("C:\\Users\\me\\cookies.txt"), usual: "" },
+    slide("load.many", "Downloads at the same time", "", "3", 1.0, 8.0, 1.0, ""),
+    slide("load.pieces", "Pieces at the same time", "More can be faster, until a site gets angry", "4", 1.0, 16.0, 1.0, ""),
+    slide("load.limit", "Speed limit", "0 is as fast as it goes", "0", 0.0, 100.0, 1.0, "MB/s"),
+    Opt { key: "load.extra", name: "More for yt-dlp", says: "Any of its options, as you would type them", how: How::Text("--geo-bypass"), usual: "" },
+];
+/// What the page for downloads remembers.
+static LOADED: &[Opt] = &[pick("load.kind", "", "", "film", &[]), pick("load.most", "", "", "0", &[]), pick("load.film", "", "", "mp4", &[]), pick("load.song", "", "", "mp3", &[]), pick("load.bits", "", "", "best", &[])];
 pub static PICTURES: &[Opt] = &[
     slide("jpg.quality", "JPG quality", "88 looks the same as the original to most eyes", "88", 40.0, 100.0, 1.0, ""),
     slide("webp.quality", "WebP quality", "", "82", 40.0, 100.0, 1.0, ""),
@@ -90,7 +112,7 @@ pub static PICTURES: &[Opt] = &[
 ];
 
 /// Every group, with its title.
-pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS)];
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("", LOADED)];
 
 type Group = (&'static str, &'static [Opt]);
 static MORE: OnceLock<&'static [Group]> = OnceLock::new();
@@ -146,7 +168,7 @@ mod tests {
         for o in ALL.iter().flat_map(|g| g.1) {
             assert!(seen.insert(o.key), "{}", o.key);
             match o.how {
-                How::Pick(l) => assert!(l.iter().any(|c| c.0 == o.usual), "{}", o.key),
+                How::Pick(l) => assert!(l.is_empty() || l.iter().any(|c| c.0 == o.usual), "{}", o.key),
                 How::Slide { min, max, .. } => assert!((min..=max).contains(&(number(o.usual).unwrap() as f32)), "{}", o.key),
                 How::Switch => assert!(matches!(o.usual, "yes" | "no"), "{}", o.key),
                 How::Folder => assert_eq!(o.usual, ""),

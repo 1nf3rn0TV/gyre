@@ -1,6 +1,7 @@
 //! The pages of the big window next to the one for skins.
 
 pub mod arrange;
+pub mod downloads;
 pub mod modules;
 pub mod settings;
 pub mod welcome;

@@ -400,7 +400,7 @@ static SEVENZIP: Info = Info {
 };
 static LINKS: Info = Info {
     name: "yt-dlp",
-    does: "Plays YouTube and more than a thousand other sites in a small window on top of everything. It plays and does not save",
+    does: "Saves films and sounds from YouTube and more than a thousand other sites, and plays them in a small window on top of everything",
     mb: 68,
     home: "https://github.com/yt-dlp/yt-dlp",
     licence: "Unlicense, with parts under GPL-3.0",

@@ -19,6 +19,7 @@ mod gpu;
 mod hook;
 mod jobs;
 mod keys;
+mod loads;
 mod look;
 mod marks;
 mod media;

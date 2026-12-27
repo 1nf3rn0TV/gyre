@@ -53,6 +53,8 @@ pub struct State {
     pub fraction: f32,
     /// Other work goes first.
     pub waiting: bool,
+    /// Another title and other words than it began with.
+    pub now: Option<(String, String)>,
     pub end: Option<std::result::Result<Finished, Why>>,
 }
 
@@ -81,6 +83,9 @@ impl Job {
     /// How far it is.
     pub fn at(&self, f: f32) {
         self.change(|s| s.fraction = f.clamp(0.0, 1.0));
+    }
+    pub fn tell(&self, title: &str, says: &str) {
+        self.change(|s| if s.now.as_ref().is_none_or(|n| n.0 != title || n.1 != says) { s.now = Some((title.into(), says.into())) });
     }
     pub fn look<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(|e| e.into_inner()))

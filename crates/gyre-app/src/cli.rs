@@ -28,6 +28,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre modules add <name>                fetch one, such as ffmpeg or upscale
   gyre modules remove <name>
   gyre wheel <files>                     open the wheel for these files
+  gyre download <link> [1080] [mp4]      save a film, or its sound with mp3
   gyre play <link or file>               a film in a window on top of everything
   gyre --version
 
@@ -52,7 +53,7 @@ How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -180,17 +181,18 @@ fn files(names: &[String], deep: bool, folders: bool) -> Result<Vec<PathBuf>> {
 /// Follow this work until it ends, with its progress when somebody looks.
 fn follow(job: &Arc<Job>, name: &str, quiet: bool) -> Result<Finished, Why> {
     let shows = !quiet && std::io::stderr().is_terminal();
-    let mut last = -1;
+    let (mut last, mut said) = (-1, String::new());
     loop {
-        let (f, end) = job.look(|s| ((s.fraction * 100.0) as i32, s.end.clone()));
+        let (f, end, now) = job.look(|s| ((s.fraction * 100.0) as i32, s.end.clone(), s.now.clone()));
         if let Some(e) = end {
             if shows { eprint!("\r{:79}\r", ""); }
             return e;
         }
-        if shows && f != last {
-            let short: String = name.chars().take(60).collect();
-            eprint!("\r{short} {f:3} %");
-            last = f;
+        let words = now.map_or(name.to_string(), |n| format!("{}: {}", n.1, n.0));
+        if shows && (f != last || words != said) {
+            let short: String = words.chars().take(72).collect();
+            eprint!("\r{short:72} {f:3} %");
+            (last, said) = (f, words);
         }
         std::thread::sleep(Duration::from_millis(15));
     }
@@ -376,6 +378,7 @@ pub fn main(args: &[String]) -> i32 {
                 std::process::Command::new(std::env::current_exe()?).arg("--go").arg(format!("play {what}")).spawn()?;
                 Ok(true)
             }
+            "download" => download(&w),
             "--version" | "version" => { line(&format!("Gyre {}", crate::update::HERE)); Ok(true) }
             _ => { line(HELP); Ok(true) }
         }
@@ -385,6 +388,31 @@ pub fn main(args: &[String]) -> i32 {
         Ok(false) => 1,
         Err(e) => { eprintln!("{}", jobs::plain(&e)); 2 }
     }
+}
+
+/// `gyre download https://… 720 mp4 --out D:\Films`
+fn download(w: &Wish) -> Result<bool> {
+    let (urls, words): (Vec<String>, Vec<String>) = w.files.iter().cloned().partition(|t| gyre_tools::link::is_link(t));
+    if urls.is_empty() { bail!("Say which link: gyre download https://… 1080") }
+    let want = gyre_tools::load::Want::read(&words);
+    if let Some(o) = words.iter().find(|o| !gyre_tools::load::knows(o)) { bail!("Gyre does not know \"{o}\". Say a height such as 1080, or mp4, mkv, webm, mp3, m4a, opus, flac, wav, mute") }
+    let to = std::path::absolute(w.out.clone().unwrap_or_else(|| PathBuf::from(".")))?;
+    let mut good = true;
+    for (i, url) in urls.iter().enumerate() {
+        let (u, want, to) = (url.clone(), want.clone(), to.clone());
+        let job = jobs::quick(url, "", vec![], move |j| {
+            let at = to.join(format!(".gyre-{}-{i}", std::process::id()));
+            let opts = gyre_tools::load::args(&want);
+            let r = gyre_tools::load::save(&u, &want, &opts, &at, &to, &j.cancel, &mut |n| {
+                if let Some(a) = n.at { j.at(a); }
+                j.tell(if n.title.is_empty() { &u } else { &n.title }, &n.says);
+            });
+            if r.is_err() { let _ = std::fs::remove_dir_all(&at); }
+            Ok(Finished { files: r?, ..Default::default() })
+        });
+        good &= tell(w, url, &follow(&job, url, w.quiet || w.json));
+    }
+    Ok(good)
 }
 
 // ---------- "gyre" in every console ----------

@@ -830,6 +830,14 @@ Slideshow = film mp4
 + One PDF = pdf
 
 [other tools]
+{url} Download (save the film or the song) = load
+> Best = load best
+> 1080p = load 1080
+> 720p = load 720
+> 480p = load 480
+> MP3 = load mp3
+> M4A = load m4a
+> No sound = load mute
 {url} Play (play it on top of everything) = float
 {001} Glue = glue
 Parts = parts 25mb
