@@ -70,6 +70,11 @@ fn own(ext: &str) -> bool {
     TABLE.iter().any(|(_, list)| list.split(' ').any(|e| e == ext))
 }
 
+/// Every extension Gyre knows by itself.
+pub fn known() -> impl Iterator<Item = &'static str> {
+    TABLE.iter().flat_map(|(_, list)| list.split(' '))
+}
+
 pub fn ext_of(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }

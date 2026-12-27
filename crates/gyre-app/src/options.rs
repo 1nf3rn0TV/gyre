@@ -11,6 +11,7 @@ const WHEELS: &[(&str, &str)] = &[("no", "Off"), ("yes", "Convert"), ("tools", "
 pub static GENERAL: &[Opt] = &[
     pick("app.language", "Language", "", "auto", &[("auto", "Like Windows"), ("en", "English"), ("fr", "Français")]),
     pick("app.updates", "Updates", "Gyre asks GitHub for the newest version. Nothing about you is sent", "auto", &[("auto", "Automatic"), ("ask", "Tell me first"), ("off", "Off")]),
+    pick("app.menu", "What a right click shows", "Every slice in submenus, or only one entry that opens the wheel", "full", &[("full", "Convert, Tools and Actions"), ("short", "Only the wheel")]),
     switch("app.news", "Messages from the maker", "A small card now and then, with news about Gyre", "yes"),
     switch("app.sounds", "Sounds", "A tick on every slice, and a tone when work is done", "no"),
     pick("app.sound", "Which sounds", "You hear each one when you choose it", "soft", &[("soft", "Soft"), ("wood", "Wood"), ("glass", "Glass"), ("bubble", "Bubble"), ("click", "Click")]),
@@ -48,6 +49,7 @@ pub fn start() {
 pub fn shown(key: &str) -> bool {
     match key {
         "save.folder" => prefs::get("save.where") == "folder",
+        "app.menu" => crate::shell::in_menu(),
         "app.sound" | "app.loud" => prefs::on("app.sounds"),
         _ => true,
     }

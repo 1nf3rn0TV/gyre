@@ -114,14 +114,29 @@ pub fn screen_at(p: (i32, i32)) -> (RECT, f32) {
 
 /// What is on the screen in this square, for the glass to bend.
 pub fn grab(x: i32, y: i32, side: i32) -> Result<Vec<u8>> {
+    grab_area(x, y, side, side)
+}
+
+/// Every screen, as Windows places them.
+pub fn screens() -> Vec<RECT> {
+    unsafe extern "system" fn one(_: HMONITOR, _: HDC, r: *mut RECT, to: LPARAM) -> windows::core::BOOL {
+        (*(to.0 as *mut Vec<RECT>)).push(*r);
+        true.into()
+    }
+    let mut v: Vec<RECT> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(one), LPARAM(&mut v as *mut _ as isize)) };
+    v
+}
+
+pub fn grab_area(x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>> {
     unsafe {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let head = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: side,
-                biHeight: -side,
+                biWidth: w,
+                biHeight: -h,
                 biPlanes: 1,
                 biBitCount: 32,
                 ..Default::default()
@@ -132,9 +147,9 @@ pub fn grab(x: i32, y: i32, side: i32) -> Result<Vec<u8>> {
         let made = CreateDIBSection(Some(dc), &head, DIB_RGB_COLORS, &mut bits, None, 0);
         let out = made.map(|b| {
             let old = SelectObject(dc, b.into());
-            let _ = BitBlt(dc, 0, 0, side, side, Some(screen), x, y, SRCCOPY);
+            let _ = BitBlt(dc, 0, 0, w, h, Some(screen), x, y, SRCCOPY);
             let _ = GdiFlush();
-            let v = std::slice::from_raw_parts(bits as *const u8, (side * side * 4) as usize).to_vec();
+            let v = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
             SelectObject(dc, old);
             let _ = DeleteObject(b.into());
             v

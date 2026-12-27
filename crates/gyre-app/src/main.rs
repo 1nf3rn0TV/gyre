@@ -4,12 +4,14 @@ mod app;
 mod ask;
 mod card;
 mod cli;
+mod codes;
 mod collage;
 mod compile;
 mod desk;
 mod facts;
 mod drop_target;
 mod editor;
+mod explorer;
 mod film;
 mod float;
 mod formats;
@@ -84,6 +86,9 @@ fn main() {
         Some("--pack") => shot::pack(&args[1..]),
         // from the website: gyre://skin/vinyl
         Some("--link") => app::run_link(args.get(1).map_or("", String::as_str)),
+        // from the right click menu: gyre --do "to png" file, once for each file
+        Some("--do") => app::run_do(args.get(1).map_or("", String::as_str), args.iter().skip(2).map(std::path::PathBuf::from).collect()),
+        Some("--go") => app::run_go(args.get(1).map_or("", String::as_str)),
         Some("--open") => app::run(args[1..].iter().map(std::path::PathBuf::from).collect(), true),
         Some("--again") => {
             // started by a Gyre that is closing: wait until it is gone
@@ -95,7 +100,7 @@ fn main() {
     if let Err(e) = r {
         eprintln!("{e:#}");
         // a person started this, and there is no other window that could say it
-        let alone = matches!(args.first().map(String::as_str), None | Some("--uninstall" | "--after-msi" | "--open" | "--again" | "--link"));
+        let alone = matches!(args.first().map(String::as_str), None | Some("--uninstall" | "--after-msi" | "--open" | "--do" | "--go" | "--again" | "--link"));
         if alone && !cfg!(debug_assertions) && !args.iter().any(|a| a == "/S") {
             shell::say(&jobs::plain(&e));
         }

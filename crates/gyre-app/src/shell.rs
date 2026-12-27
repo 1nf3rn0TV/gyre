@@ -187,6 +187,23 @@ pub fn reg_set(path: &str, name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+/// Many texts at once. Those of one key stand together, so each key is opened once.
+pub fn reg_set_all(all: &[(String, &'static str, String)]) -> Result<()> {
+    let mut at = 0;
+    while at < all.len() {
+        let end = all[at..].iter().position(|x| x.0 != all[at].0).map_or(all.len(), |n| at + n);
+        unsafe {
+            let mut k = HKEY::default();
+            RegCreateKeyExW(HKEY_CURRENT_USER, Wide::new(&all[at].0).ptr(), None, None, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut k, None).ok()?;
+            let r = all[at..end].iter().try_for_each(|(_, name, value)| RegSetValueExW(k, Wide::new(name).ptr(), None, REG_SZ, Some(&utf16(value))).ok());
+            let _ = RegCloseKey(k);
+            r?;
+        }
+        at = end;
+    }
+    Ok(())
+}
+
 pub fn reg_set_number(path: &str, name: &str, value: u32) -> Result<()> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, Wide::new(path).ptr(), Wide::new(name).ptr(), REG_DWORD.0, Some(&value as *const u32 as _), 4).ok()? };
     Ok(())
@@ -244,7 +261,28 @@ fn reg_read(root: HKEY, path: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf))
 }
 
-fn exe() -> String {
+/// A text of any length, empty when there is none.
+pub fn reg_long(path: &str, name: &str) -> String {
+    reg_raw(path, name).ok().flatten().map(|v| v.0).unwrap_or_default()
+}
+
+/// Take a key away when nothing is in it.
+pub fn reg_tidy(path: &str) {
+    unsafe {
+        let mut k = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, Wide::new(path).ptr(), None, KEY_READ, &mut k).is_err() { return; }
+        let (mut keys, mut values) = (1u32, 1u32);
+        let r = RegQueryInfoKeyW(k, None, None, None, Some(&mut keys), None, None, Some(&mut values), None, None, None, None);
+        let _ = RegCloseKey(k);
+        if r.is_ok() && keys == 0 && values == 0 { let _ = RegDeleteKeyW(HKEY_CURRENT_USER, Wide::new(path).ptr()); }
+    }
+}
+
+pub fn menus_changed() {
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
+pub fn exe() -> String {
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default().trim_start_matches(r"\\?\").to_string()
 }
 
@@ -268,25 +306,7 @@ pub fn starts_something() -> bool {
 }
 
 pub fn set_menu(on: bool) -> Result<()> {
-    set_menu_of(&exe(), on)
-}
-
-/// The setup does this for the Gyre it installs.
-pub fn set_menu_of(e: &str, on: bool) -> Result<()> {
-    if on {
-        reg_set(MENU, "", &tr("Open in Gyre"))?;
-        reg_set(MENU, "Icon", &format!("\"{e}\",0"))?;
-        // one entry for the whole selection, up to 100 files
-        reg_set(MENU, "MultiSelectModel", "Player")?;
-        reg_set(&format!(r"{MENU}\command"), "", &menu_command(e))?;
-    } else {
-        let gone = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, Wide::new(MENU).ptr()) };
-        if gone != ERROR_FILE_NOT_FOUND {
-            gone.ok()?;
-        }
-    }
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-    Ok(())
+    crate::explorer::set_of(&exe(), on)
 }
 
 pub fn at_start() -> bool {
@@ -325,7 +345,7 @@ pub fn set_links_of(e: &str) -> Result<()> {
 
 /// Takes everything Gyre added to Windows out again. Settings and skins stay until their folder is deleted.
 pub fn remove() -> Result<()> {
-    set_menu(false)?;
+    crate::explorer::set_of("", false)?;
     set_at_start(false)?;
     crate::cli::set_everywhere_of("", false)?;
     reg_remove(LINKS)
@@ -394,6 +414,8 @@ pub enum Pick {
     Start,
     Skins,
     Shelf,
+    Note,
+    Codes,
     Undo,
     Quit,
 }
@@ -423,6 +445,9 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
         let _ = add(1, "Open Gyre", false);
         let _ = SetMenuDefaultItem(m, 1, 0);
         let _ = add(7, "Shelf", false);
+        let _ = add(9, "New sticky note", false);
+        let _ = add(10, "Read a QR code on the screen", false);
+        let _ = line();
         let _ = add(8, "Undo last", false);
         let _ = add(5, "Skins folder", false);
         let _ = line();
@@ -445,6 +470,8 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
             5 => Some(Pick::Skins),
             7 => Some(Pick::Shelf),
             8 => Some(Pick::Undo),
+            9 => Some(Pick::Note),
+            10 => Some(Pick::Codes),
             6 => Some(Pick::Quit),
             _ => None,
         }

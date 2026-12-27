@@ -25,7 +25,8 @@ use crate::news::News;
 use crate::notes::{self, Note};
 use crate::setup::{self, Plan};
 use crate::shelf::Shelf;
-use crate::{ask, desk, hook, keys, options, shell, update};
+use crate::codes::{self, Codes};
+use crate::{ask, desk, explorer, hook, keys, options, shell, update};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
 use gyre_tools::menu::{self, Slice};
@@ -52,6 +53,9 @@ const WHEEL: PCWSTR = w!("GyreWheel");
 const CARD: PCWSTR = w!("GyreCard");
 /// Marks messages from a second Gyre: its files, or "show yourself".
 const HELLO: usize = 0x67_79_72_65;
+/// What a message starts with that is more than files. No path begins like this.
+const DO: &str = "\u{1}do ";
+const GO: &str = "\u{1}go ";
 /// Explorer starts Gyre once per file. Files that arrive this close together belong together.
 const TOGETHER: Duration = Duration::from_millis(180);
 
@@ -98,6 +102,12 @@ pub enum Event {
     Reload,
     /// Open the big window at this page.
     Room(Room),
+    /// Files from the right click menu, and what to do with them.
+    Outside(String, Vec<PathBuf>),
+    /// `copied`, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
+    Go(String),
+    /// What the QR codes on the screen say.
+    Codes(Vec<String>),
     /// Ask now whether there is a newer version.
     LookForUpdate,
     /// Show what is new in this version.
@@ -176,6 +186,8 @@ pub struct App {
     panels: Vec<Box<dyn Panel>>,
     waiting: Vec<PathBuf>,
     waited: Option<Instant>,
+    /// What the files that are waiting are for. Empty opens the wheel.
+    what: String,
     alone: bool,
     /// The window that shows the file while it is dragged.
     peek: Option<isize>,
@@ -207,6 +219,14 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 let text = String::from_utf8_lossy(b);
                 if let Some(id) = linked(&text) {
                     send(Event::Skin(id));
+                    return LRESULT(1);
+                }
+                if let Some((recipe, rest)) = text.strip_prefix(DO).and_then(|t| t.split_once('\n')) {
+                    send(Event::Outside(recipe.into(), rest.lines().map(PathBuf::from).filter(|p| p.exists()).collect()));
+                    return LRESULT(1);
+                }
+                if let Some(t) = text.strip_prefix(GO) {
+                    send(Event::Go(t.trim().into()));
                     return LRESULT(1);
                 }
                 let files: Vec<PathBuf> = text.lines().map(PathBuf::from).filter(|p| p.exists()).collect();
@@ -288,9 +308,12 @@ fn floating(name: PCWSTR) -> Result<HWND> {
 
 /// If Gyre is already running, hand it the files and say so.
 pub fn hand_over(files: &[PathBuf]) -> bool {
+    say_to_it(&(files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n") + "\n"))
+}
+
+fn say_to_it(text: &str) -> bool {
     unsafe {
         let Ok(h) = FindWindowW(MAIN, None) else { return false };
-        let text = files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n") + "\n";
         let d = COPYDATASTRUCT { dwData: HELLO, cbData: text.len() as u32, lpData: text.as_ptr() as _ };
         // let the running Gyre come to the front
         let mut pid = 0;
@@ -334,7 +357,7 @@ impl App {
         HOME.store(main.0 as isize, Relaxed);
         let overlay = Overlay::new(&gpu, floating(WHEEL)?)?;
         if alone {
-            return Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone, peek: None });
+            return Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, what: String::new(), alone, peek: None });
         }
         drops::register(main.0 as usize, overlay.hwnd.0 as usize).map_err(anyhow::Error::msg)?;
         hook::install(main.0 as usize);
@@ -346,7 +369,7 @@ impl App {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
         });
-        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone, peek: None };
+        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, what: String::new(), alone, peek: None };
         app.apply();
         Ok(app)
     }
@@ -354,6 +377,7 @@ impl App {
     /// Settings that Windows has to know about.
     fn apply(&self) {
         options::apply();
+        explorer::follow();
         let k = keys::read(&prefs::get("key.hotkey"));
         let free = keys::claim(self.main, 1, k);
         options::TAKEN.store(!free, Relaxed);
@@ -389,9 +413,18 @@ impl App {
                 }
             }
             Event::Leave => self.overlay.left(),
-            Event::Files(f) => {
-                self.waiting.extend(f);
-                self.waited = Some(Instant::now());
+            Event::Files(f) => self.wait_for(String::new(), f)?,
+            Event::Outside(r, f) => self.wait_for(r, f)?,
+            Event::Go(w) => match w.as_str() {
+                "copied" => self.hotkey()?,
+                "qr" => codes::look(),
+                "shelf" => self.shelf(vec![])?,
+                _ => self.studio()?,
+            },
+            Event::Codes(v) if v.is_empty() => self.tell("No QR code found", "The whole code has to be on the screen")?,
+            Event::Codes(v) => {
+                let p = Codes::new(&self.gpu, v)?;
+                self.open(p)?;
             }
             Event::Wheel(f) => self.overlay.open_for(&self.gpu, &self.dress, f, Later::Nothing)?,
             Event::Show => self.studio()?,
@@ -414,6 +447,8 @@ impl App {
                     shell::open(&d.display().to_string());
                 }
                 Some(shell::Pick::Shelf) => self.shelf(vec![])?,
+                Some(shell::Pick::Note) => send(Event::Go("note".into())),
+                Some(shell::Pick::Codes) => codes::look(),
                 Some(shell::Pick::Undo) => match jobs::undo_last() {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
@@ -527,6 +562,28 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Explorer starts Gyre once for each file, so more of them may follow.
+    fn wait_for(&mut self, what: String, files: Vec<PathBuf>) -> Result<()> {
+        if self.waited.is_some() && what != self.what { self.waited_enough()?; }
+        self.what = what;
+        self.waiting.extend(files);
+        self.waited = Some(Instant::now());
+        Ok(())
+    }
+
+    fn waited_enough(&mut self) -> Result<()> {
+        self.waited = None;
+        let files = std::mem::take(&mut self.waiting);
+        let what = std::mem::take(&mut self.what);
+        if files.is_empty() { return Ok(()); }
+        if what.is_empty() { return self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing); }
+        // the words of the slice, when there is one like it
+        let known = menu::Page::ALL.iter().flat_map(|p| menu::wheel(*p, &files)).flat_map(|s| std::iter::once(s.clone()).chain(s.subs)).find(|s| s.recipe == what);
+        // nobody outside gets past the question before files are gone for good
+        if known.is_none() && what.contains("shred") { return Ok(()); }
+        self.act(&known.unwrap_or_else(|| Slice { label: what.clone(), says: what.clone(), recipe: what, subs: vec![] }), files)
     }
 
     /// Space during a drag shows the file next to the wheel, and Space again puts it away.
@@ -976,9 +1033,7 @@ impl App {
             if let Some(h) = self.peek.take() { send(Event::Closed(h)); }
         }
         if self.waited.is_some_and(|t| t.elapsed() > TOGETHER) {
-            self.waited = None;
-            let files = std::mem::take(&mut self.waiting);
-            self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing)?;
+            self.waited_enough()?;
         }
         Ok(())
     }
@@ -989,12 +1044,24 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
     if hand_over(&files) {
         return Ok(());
     }
+    let text = files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n") + "\n";
+    if let Some(id) = files.first().and_then(|f| linked(&f.to_string_lossy())) {
+        return start_with(Event::Skin(id), text);
+    }
+    if !files.is_empty() {
+        return start_with(Event::Files(files), text);
+    }
+    start_with(if quiet { Event::Changed } else { Event::Show }, text)
+}
+
+/// Be the one Gyre that runs, and begin with this. `text` says the same to another Gyre that was quicker.
+fn start_with(first: Event, text: String) -> Result<()> {
     let _one = unsafe { CreateMutexW(None, true, w!("Local\\GyreOneAtATime"))? };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         // the other one is still starting: give it a moment
         for _ in 0..40 {
             std::thread::sleep(Duration::from_millis(100));
-            if hand_over(&files) {
+            if say_to_it(&text) {
                 return Ok(());
             }
         }
@@ -1005,13 +1072,8 @@ pub fn run(files: Vec<PathBuf>, quiet: bool) -> Result<()> {
     if let Err(e) = app.greet() {
         log(&format!("{e:#}"));
     }
-    if let Some(id) = files.first().and_then(|f| linked(&f.to_string_lossy())) {
-        send(Event::Skin(id));
-    } else if !files.is_empty() {
-        send(Event::Files(files));
-    } else if !quiet {
-        send(Event::Show);
-    }
+    // starting with Windows shows nothing
+    if !matches!(first, Event::Changed) { send(first); }
     app.turn()?;
     // a new version that waits is put in place on the way out
     if matches!(update::state(), update::State::Ready(..)) {
@@ -1051,6 +1113,22 @@ pub fn run_alone(what: Alone) -> Result<()> {
 fn linked(text: &str) -> Option<String> {
     let id = text.trim().strip_prefix("gyre://skin/")?.trim_end_matches('/').to_string();
     crate::rooms::workshop::is_id(&id).then_some(id)
+}
+
+/// `gyre --do "to png" file`, from the right click menu.
+pub fn run_do(recipe: &str, files: Vec<PathBuf>) -> Result<()> {
+    Recipe::parse(recipe)?;
+    let text = format!("{DO}{recipe}\n{}\n", files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n"));
+    if say_to_it(&text) { return Ok(()); }
+    // it is not running yet, so this one stays
+    start_with(Event::Outside(recipe.into(), files), text)
+}
+
+/// `gyre --go qr`, from the menu of the desktop.
+pub fn run_go(what: &str) -> Result<()> {
+    let text = format!("{GO}{what}");
+    if say_to_it(&text) { return Ok(()); }
+    start_with(Event::Go(what.into()), text)
 }
 
 pub fn run_link(link: &str) -> Result<()> {

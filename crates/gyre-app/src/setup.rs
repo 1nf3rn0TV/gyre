@@ -98,10 +98,10 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
     std::fs::rename(&next, &exe).map_err(|_| cannot(&p.to))?;
     let text = exe.display().to_string();
     if let Some(l) = shortcut(false) {
-        link(&l, &exe)?;
+        link(&l, &exe, "")?;
     }
     if let Some(l) = shortcut(true) {
-        if p.desktop { link(&l, &exe)? } else { let _ = std::fs::remove_file(l); }
+        if p.desktop { link(&l, &exe, "")? } else { let _ = std::fs::remove_file(l); }
     }
     for (k, v) in [
         ("DisplayName", "Gyre".into()),
@@ -120,7 +120,7 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
     for (k, v) in [("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", (std::fs::metadata(&exe)?.len() / 1024) as u32)] {
         shell::reg_set_number(LISTED, k, v)?;
     }
-    shell::set_menu_of(&text, p.in_menu)?;
+    crate::explorer::set_of(&text, p.in_menu)?;
     shell::set_links_of(&text)?;
     shell::set_at_start_of(&text, p.at_start)?;
     Ok(exe)
@@ -152,21 +152,25 @@ pub fn is_now(version: &str) {
     }
 }
 
-fn shortcut(desktop: bool) -> Option<PathBuf> {
-    let id = if desktop { &FOLDERID_Desktop } else { &FOLDERID_Programs };
+pub fn folder(id: &windows::core::GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as _));
-        Some(PathBuf::from(s?).join("Gyre.lnk"))
+        Some(PathBuf::from(s?))
     }
 }
 
-fn link(at: &Path, exe: &Path) -> Result<()> {
+fn shortcut(desktop: bool) -> Option<PathBuf> {
+    folder(if desktop { &FOLDERID_Desktop } else { &FOLDERID_Programs }).map(|d| d.join("Gyre.lnk"))
+}
+
+pub fn link(at: &Path, exe: &Path, args: &str) -> Result<()> {
     let _com = shell::Com::new();
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         l.SetPath(Wide::new(exe).ptr())?;
+        l.SetArguments(Wide::new(args).ptr())?;
         l.SetWorkingDirectory(Wide::new(exe.parent().unwrap_or(exe)).ptr())?;
         l.SetDescription(w!("Drag a file and press Shift"))?;
         std::fs::create_dir_all(at.parent().context("no folder")?)?;

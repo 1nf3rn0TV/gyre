@@ -58,7 +58,7 @@ impl Page {
                 let (h, hit) = s.switch(id, (x, y, w), "Start with Windows", "Gyre waits in the tray until you need it", self.at_start);
                 if hit { fail(shell::set_at_start(!self.at_start), &mut self.note); self.at_start = shell::at_start(); }
                 y += h;
-                let (h, hit) = s.switch(id + 10, (x, y, w), "Right click menu", "Adds Open in Gyre when you right click a file", self.in_menu);
+                let (h, hit) = s.switch(id + 10, (x, y, w), "Right click menu", "Gyre in the menus of files, folders and the desktop, in Send to and in Open with", self.in_menu);
                 if hit { fail(shell::set_menu(!self.in_menu), &mut self.note); self.in_menu = shell::in_menu(); }
                 y += h;
                 if desk::windows_11() {
