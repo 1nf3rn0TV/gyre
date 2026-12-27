@@ -11,6 +11,11 @@ use crate::store::{self, Settings};
 use crate::studio::Studio;
 use crate::text::Text;
 use crate::ui::{Heard, Panel};
+use crate::facts::Facts;
+use crate::float::Float;
+use crate::formats::Formats;
+use crate::phone::Phone;
+use crate::shelf::Shelf;
 use crate::{ask, desk, hook, options, shell};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
@@ -74,6 +79,7 @@ pub enum Event {
     Tell(String, String),
     /// Open the wheel for these files, without a drag.
     Wheel(Vec<PathBuf>),
+    Float(PathBuf),
     /// Settings were changed.
     Changed,
     /// Install the new version.
@@ -362,7 +368,11 @@ impl App {
             Event::Watch(job) => self.watch(job)?,
             Event::Locked(job) => {
                 let p = ask::Ask::password(&self.gpu, job)?;
-                self.panels.push(Box::new(p));
+                self.open(p)?;
+            }
+            Event::Float(f) => {
+                let p = Float::new(&self.gpu, f, Some(crate::overlay::cursor()))?;
+                self.open(p)?;
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
             Event::Changed => {
@@ -430,8 +440,8 @@ impl App {
             } else if a.starts_with("?file") {
                 return Ok(());
             }
-            self.panels.push(Box::new(ask::Ask::new(&self.gpu, recipe, slice, files)?));
-            return Ok(());
+            let p = ask::Ask::new(&self.gpu, recipe, slice, files)?;
+            return self.open(p);
         }
         let job = jobs::start(recipe, &slice.says, files, "");
         self.follow(job)
@@ -532,6 +542,35 @@ impl App {
                 self.overlay.close();
                 self.shelf(files)?;
             }
+            "formats" => {
+                self.overlay.close();
+                let p = Formats::new(&self.gpu, files)?;
+                self.open(p)?;
+            }
+            "facts" => {
+                self.overlay.close();
+                let p = Facts::new(&self.gpu, files)?;
+                self.open(p)?;
+            }
+            "phone" => {
+                self.overlay.close();
+                let p = Phone::new(&self.gpu, files)?;
+                self.open(p)?;
+            }
+            "float" => {
+                self.overlay.close();
+                let (yes, no): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| Float::can(f));
+                if yes.is_empty() {
+                    if let Some(f) = no.first() {
+                        shell::open(&f.display().to_string());
+                    }
+                }
+                let at = crate::overlay::cursor();
+                for (i, f) in yes.into_iter().take(12).enumerate() {
+                    let p = Float::new(&self.gpu, f, Some((at.0 + i as i32 * 36, at.1 + i as i32 * 36)))?;
+                    self.open(p)?;
+                }
+            }
             _ => {
                 self.overlay.close();
                 let _ = rest;
@@ -541,8 +580,26 @@ impl App {
         Ok(())
     }
 
-    fn shelf(&mut self, _files: Vec<PathBuf>) -> Result<()> {
-        self.tell("Not there yet", "shelf")
+    fn shelf(&mut self, files: Vec<PathBuf>) -> Result<()> {
+        for p in &mut self.panels {
+            if let Some(s) = p.shelf() {
+                s.add(files);
+                p.win().show();
+                return Ok(());
+            }
+        }
+        let mut p = Shelf::new(&self.gpu, false)?;
+        p.add(files);
+        self.open(p)
+    }
+
+    /// Put a window on the screen, with something in it from the first moment.
+    fn open(&mut self, mut p: impl Panel + 'static) -> Result<()> {
+        p.frame(&self.gpu, &self.text, &self.dress)?;
+        p.win().show();
+        p.win().stir();
+        self.panels.push(Box::new(p));
+        Ok(())
     }
 
     fn studio(&mut self) -> Result<()> {

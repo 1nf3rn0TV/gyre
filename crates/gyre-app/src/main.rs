@@ -5,14 +5,21 @@ mod ask;
 mod card;
 mod compile;
 mod desk;
+mod facts;
 mod drop_target;
 mod film;
+mod float;
+mod formats;
 mod gpu;
 mod hook;
 mod jobs;
 mod look;
+mod media;
 mod options;
 mod overlay;
+mod phone;
+mod pictures;
+mod shelf;
 mod shell;
 mod shot;
 mod sound;
@@ -38,6 +45,7 @@ fn main() {
         Some("--film-studio") => film::studio(&args[1..]),
         Some("--shot") => shot::shot(&args[1..]),
         Some("--shot-studio") => shot::studio(&args[1..]),
+        Some("--shot-panel") => shot::panel(&args[1..]),
         Some("--check") => shot::check(&args[1..]),
         Some("--open") => app::run(args[1..].iter().map(std::path::PathBuf::from).collect(), true),
         Some("--again") => {

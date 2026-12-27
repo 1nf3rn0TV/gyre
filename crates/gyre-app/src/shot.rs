@@ -170,3 +170,73 @@ pub fn studio(args: &[String]) -> Result<()> {
     image::save_buffer(out, &px, w, h, image::ColorType::Rgba8)?;
     Ok(())
 }
+
+/// `gyre --shot-panel out.png facts a.jpg b.mp4 --point 0.5,0.3 --frames 40`: a picture of one of the windows, without showing it.
+pub fn panel(args: &[String]) -> Result<()> {
+    use crate::ui::{Heard, Panel};
+    let (out, name) = (args.first().context("where should the picture go?")?, args.get(1).context("which window?")?);
+    let files: Vec<std::path::PathBuf> = args[2..].iter().take_while(|a| !a.starts_with("--")).map(|a| std::path::absolute(a).unwrap_or_else(|_| a.into())).collect();
+    let _com = crate::shell::Com::new();
+    let (gpu, text) = (Gpu::new()?, Text::new()?);
+    let mut settings = store::Settings::load();
+    if let Some(s) = arg(args, "--skin") {
+        settings.skin = s.into();
+    }
+    if let Some(l) = arg(args, "--language") {
+        crate::words::choose(l);
+    }
+    let dress = crate::app::wear(&gpu, &mut settings)?;
+    let recipe = arg(args, "--recipe").unwrap_or("stamp text \"?text:Words across every page\"");
+    let slice = gyre_tools::menu::Slice { label: arg(args, "--label").unwrap_or("Stamp").into(), recipe: recipe.into(), ..Default::default() };
+    let mut p: Box<dyn Panel> = match name.as_str() {
+        "ask" => Box::new(crate::ask::Ask::new(&gpu, gyre_tools::recipe::Recipe::parse(recipe)?, &slice, files)?),
+        "facts" => Box::new(crate::facts::Facts::new(&gpu, files)?),
+        "float" => Box::new(crate::float::Float::new(&gpu, files.into_iter().next().context("which file?")?, None)?),
+        "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),
+        "phone" => Box::new(crate::phone::Phone::new(&gpu, files)?),
+        "shelf" => { let mut s = crate::shelf::Shelf::new(&gpu, false)?; s.add(files); Box::new(s) }
+        n => anyhow::bail!("there is no window called {n}"),
+    };
+    let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
+    let least = arg(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(40);
+    let start = std::time::Instant::now();
+    for i in 0.. {
+        let k = p.win().ui.scale;
+        if let Some((x, y)) = arg(args, "--point").and_then(pair) {
+            p.win().hear(Heard::Move((x * k) as i32, (y * k) as i32));
+        }
+        // --do "click 100,200; type hello; key 13; turn -3"
+        if let Some(step) = arg(args, "--do").and_then(|d| d.split(';').map(str::trim).nth(i / 12)).filter(|s| !s.is_empty()) {
+            let (what, with) = step.split_once(' ').unwrap_or((step, ""));
+            let at = |t: &str| pair(t).map(|(x, y)| Heard::Move((x * k) as i32, (y * k) as i32));
+            match (what, i % 12) {
+                ("click", 0) => { if let Some(m) = at(with) { p.win().hear(m); } p.win().hear(Heard::Down); }
+                ("click", 3) => p.win().hear(Heard::Up),
+                ("drag", n @ 0..=9) => {
+                    let (a, b) = with.split_once(' ').unwrap_or((with, with));
+                    if let (Some(a), Some(b)) = (pair(a), pair(b)) {
+                        let t = (n as f32 / 8.0).min(1.0);
+                        p.win().hear(Heard::Move(((a.0 + (b.0 - a.0) * t) * k) as i32, ((a.1 + (b.1 - a.1) * t) * k) as i32));
+                    }
+                    if n == 0 { p.win().hear(Heard::Down) } else if n == 9 { p.win().hear(Heard::Up) }
+                }
+                ("type", 0) => with.chars().for_each(|c| p.win().hear(Heard::Char(c))),
+                ("key", 0) => p.win().hear(Heard::Key(with.parse()?)),
+                ("turn", 0) => p.win().hear(Heard::Turn(with.parse()?)),
+                _ => {}
+            }
+        }
+        p.frame(&gpu, &text, &dress)?;
+        let steps = arg(args, "--do").map_or(0, |d| d.split(';').count() * 12);
+        if (i > least + steps && !p.win().lively) || i > least + steps + 200 || start.elapsed().as_secs() > 25 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(9));
+    }
+    let tex = p.win().surface.texture()?;
+    let (mut px, w, h) = gpu.read(&tex)?;
+    // see-through windows over a plain gray
+    px.chunks_exact_mut(4).for_each(|p| { let a = p[3] as u32; (0..3).for_each(|i| p[i] = (p[i] as u32 + 120 * (255 - a) / 255).min(255) as u8); p[3] = 255; });
+    image::save_buffer(out, &px, w, h, image::ColorType::Rgba8)?;
+    Ok(())
+}

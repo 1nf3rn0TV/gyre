@@ -83,7 +83,6 @@ impl Ask {
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
         let mut win = Win::new(gpu, "Gyre", (W, 250.0), (0.0, 0.0), Some(crate::overlay::cursor()), style, WS_EX_TOPMOST)?;
         win.ui.focus = Some(10);
-        win.show();
         Ok(Ask { win, recipe, then, title, about, kind: Kind::Text, prompt: String::new(), field: Field::default(), colour: Picker::on([1.0; 3]), picked: [1.0; 3], show: false, wrong: None, shake: 0.0 })
     }
 

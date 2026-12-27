@@ -798,7 +798,7 @@ pub fn facts(src: &Path, password: &str, cx: Cx) -> Result<Facts> {
             let p = av::probe(src)?;
             let s = p.seconds.round() as u64;
             let mut v: Facts = vec![("Length".into(), if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) })];
-            if let Some(c) = &p.picture { v.push(("Picture".into(), format!("{} x {}, {:.4} frames a second, {}", p.width, p.height, (p.fps * 100.0).round() / 100.0, c.to_uppercase()))); }
+            if let Some(c) = &p.picture { v.push(("Picture".into(), format!("{} x {}, {} frames a second, {}", p.width, p.height, (p.fps * 100.0).round() / 100.0, c.to_uppercase()))); }
             if let Some(c) = &p.sound { v.push(("Sound".into(), format!("{}, {} channel{}, {} Hz", c.to_uppercase(), p.channels, if p.channels == 1 { "" } else { "s" }, p.rate))); }
             if !p.subs.is_empty() { v.push(("Subtitles".into(), p.subs.len().to_string())); }
             if p.seconds > 0.0 { v.push(("Data rate".into(), format!("{:.0} kbit/s", m.len() as f64 * 8.0 / p.seconds / 1000.0))); }

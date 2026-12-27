@@ -7,7 +7,7 @@ use windows::core::{s, Interface};
 use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT};
 use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::Direct3D::Fxc::{D3DCompile, D3DCOMPILE_OPTIMIZATION_LEVEL3};
+use windows::Win32::Graphics::Direct3D::Fxc::{D3DCompile, D3DCOMPILE_OPTIMIZATION_LEVEL1};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -128,7 +128,7 @@ pub fn compile(source: &str, entry: &str, target: &str) -> Result<Vec<u8>> {
             None,
             windows::core::PCSTR(entry.as_ptr()),
             windows::core::PCSTR(target.as_ptr()),
-            D3DCOMPILE_OPTIMIZATION_LEVEL3,
+            D3DCOMPILE_OPTIMIZATION_LEVEL1,
             0,
             &mut code,
             Some(&mut errors),
@@ -152,12 +152,14 @@ impl Gpu {
             // tests can ask for the software renderer, which is all that build servers have
             let all = [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP];
             let soft = cfg!(test) && std::env::var_os("GYRE_WARP").is_some();
-            for driver in all.into_iter().skip(soft as usize) {
+            // not every driver can decode films
+            let kinds = all.into_iter().skip(soft as usize).flat_map(|d| [(d, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT), (d, D3D11_CREATE_DEVICE_BGRA_SUPPORT)]);
+            for (driver, flags) in kinds {
                 let r = D3D11CreateDevice(
                     None,
                     driver,
                     HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    flags,
                     Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),
                     D3D11_SDK_VERSION,
                     Some(&mut device),

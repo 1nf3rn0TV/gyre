@@ -167,6 +167,33 @@ impl Pen<'_> {
             }
         }
     }
+    /// The sign for play.
+    pub fn triangle(&self, x: f32, y: f32, w: f32, h: f32, c: Rgb, o: f32) {
+        self.shape_of(&[(x, y), (x + w, y + h / 2.0), (x, y + h)], c, o);
+    }
+    /// A filled shape with straight sides.
+    pub fn shape_of(&self, points: &[(f32, f32)], c: Rgb, o: f32) {
+        let s = self.s;
+        let at = |p: &(f32, f32)| Vector2 { X: p.0 * s, Y: p.1 * s };
+        let draw = || unsafe {
+            let g = self.d.GetFactory()?.CreatePathGeometry()?;
+            let k = g.Open()?;
+            k.BeginFigure(at(&points[0]), D2D1_FIGURE_BEGIN_FILLED);
+            points[1..].iter().for_each(|p| k.AddLine(at(p)));
+            k.EndFigure(D2D1_FIGURE_END_CLOSED);
+            k.Close()?;
+            let b = self.d.CreateSolidColorBrush(&rgba(c, o), None)?;
+            self.d.FillGeometry(&g, &b, None);
+            Ok::<_, windows::core::Error>(())
+        };
+        if points.len() > 2 {
+            let _ = draw();
+        }
+    }
+    pub fn cross(&self, x: f32, y: f32, r: f32, c: Rgb, o: f32) {
+        self.line((x - r, y - r), (x + r, y + r), 1.8, c, o);
+        self.line((x - r, y + r), (x + r, y - r), 1.8, c, o);
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn say(&self, t: &str, font: &str, size: f32, weight: f32, x: f32, y: f32, width: f32, wrap: bool, c: Rgb, o: f32) -> (f32, f32) {
         let s = self.s;
@@ -304,6 +331,10 @@ impl Win {
 
     /// Start a frame. The pen draws until `end`.
     pub fn begin<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb) -> Result<(Pen<'a>, f32, f32)> {
+        self.begin_on(gpu, text, ink, paper, 1.0)
+    }
+    /// The same on see-through ground.
+    pub fn begin_on<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, ink: Rgb, paper: Rgb, solid: f32) -> Result<(Pen<'a>, f32, f32)> {
         self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
         self.ui.last = Instant::now();
         self.time += self.ui.dt;
@@ -319,7 +350,7 @@ impl Win {
         self.ui.start();
         let s = self.ui.scale;
         let c = self.surface.canvas(gpu)?;
-        gpu.clear(c, [paper[0], paper[1], paper[2], 1.0]);
+        gpu.clear(c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
         unsafe {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
@@ -368,6 +399,10 @@ pub trait Panel {
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()>;
     /// Files were dropped on it.
     fn files(&mut self, _files: Vec<std::path::PathBuf>) {}
+    /// The shelf takes more files while it is open.
+    fn shelf(&mut self) -> Option<&mut crate::shelf::Shelf> {
+        None
+    }
 }
 
 // ---------- a colour ----------
