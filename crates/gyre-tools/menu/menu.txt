@@ -8,7 +8,7 @@
 #
 # Recipes that start with one of these are done by the app itself:
 #   edit formats facts copy copy-path copy-name copy-picture copy-to move-to
-#   reveal terminal open-with share shelf float phone rename unblock shred compare
+#   reveal terminal open-with share shelf float phone send rename unblock shred compare
 #   install paper
 #
 # {*motion} is only for photos with a film inside, {*rar} only where WinRAR is.
@@ -888,6 +888,7 @@ Share = share (keep it at hand) = shelf
 > Shelf (keep it at hand) = shelf
 > Float on top = float
 Phone (send to your phone) = phone
+Devices (to another device) = send
 Open = reveal
 > Folder (show in its folder) = reveal
 > Terminal (a terminal here) = terminal

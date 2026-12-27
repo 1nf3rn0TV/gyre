@@ -6,7 +6,7 @@
 use crate::gpu::{Behind, Frame, Gpu};
 use crate::look::{draw, Dressed, Look};
 use crate::overlay::{no_motion, screen_at};
-use crate::rooms::{arrange, downloads, modules, settings as tune, welcome, workshop, Sheet};
+use crate::rooms::{arrange, devices, downloads, modules, settings as tune, welcome, workshop, Sheet};
 use crate::store::{self, Settings};
 use crate::surface::Surface;
 use crate::text::{Text, FALLBACK};
@@ -34,12 +34,13 @@ const SIDE: f32 = X + COL + 40.0;
 const THUMB: f32 = 84.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
 const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
-pub const TABS: [&str; 6] = ["Skins", "Wheel", "Workshop", "Downloads", "Modules", "Settings"];
+pub const TABS: [&str; 7] = ["Skins", "Wheel", "Workshop", "Downloads", "Devices", "Modules", "Settings"];
 const SKINS: usize = 0;
 const WHEEL: usize = 1;
 const WORKSHOP: usize = 2;
 const DOWNLOADS: usize = 3;
-const MODULES: usize = 4;
+const DEVICES: usize = 4;
+const MODULES: usize = 5;
 
 /// A page other windows can point to.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +48,7 @@ pub enum Room {
     Workshop,
     /// With this link in it.
     Downloads(String),
+    Devices,
     Module(Helper),
     Settings(&'static str),
 }
@@ -188,6 +190,7 @@ pub struct Studio {
     page: tune::Page,
     workshop: workshop::Workshop,
     downloads: downloads::Downloads,
+    devices: devices::Devices,
     /// Skins from the workshop that are being compiled, by the hash of their text.
     taking: HashMap<String, workshop::Got>,
     colour_of_frame: Option<Rgb>,
@@ -282,6 +285,7 @@ impl Studio {
             page: tune::Page::new(),
             workshop: workshop::Workshop::new(),
             downloads: downloads::Downloads::new(),
+            devices: devices::Devices::new(),
             taking: HashMap::new(),
             colour_of_frame: None,
         })
@@ -312,6 +316,7 @@ impl Studio {
                 self.tab = DOWNLOADS;
                 if !url.is_empty() { self.downloads.open(&url); }
             }
+            Room::Devices => self.tab = DEVICES,
             Room::Module(h) => {
                 self.tab = MODULES;
                 self.modules.show(h);
@@ -321,6 +326,15 @@ impl Studio {
                 self.page.show(n);
             }
         }
+    }
+
+    /// Files that were dropped on one of the devices are on their way. Gives back what belongs elsewhere.
+    pub fn dropped(&mut self, at: (f32, f32), files: Vec<std::path::PathBuf>) -> Option<Vec<std::path::PathBuf>> {
+        if self.tab != DEVICES || self.welcome.is_some() { return Some(files); }
+        self.devices.dropped(at, files)
+    }
+    pub fn shows_devices(&self) -> bool {
+        self.tab == DEVICES && self.visible()
     }
 
     pub fn visible(&self) -> bool {
@@ -784,6 +798,11 @@ impl Studio {
         let kinds = &KINDS[..if self.tab == WHEEL && step.is_none() { 4 } else { 3 }];
         let kinds_w: f32 = 6.0 + kinds.iter().map(|k| wide(text, &tr(k), s) + 28.0).sum::<f32>();
         let views_w = 62.0 + wide(text, &tr("Page"), s) + wide(text, &tr("Desktop"), s);
+        // beside the tabs, or under them where the window is narrow
+        let tabs_w: f32 = 6.0 + TABS.iter().map(|k| wide(text, &tr(k), s) + 28.0).sum::<f32>();
+        let beside = X + tabs_w + 18.0;
+        let fits = beside + kinds_w + 18.0 < w - 32.0 - if shelf { views_w } else { 0.0 };
+        let (kinds_x, kinds_y) = if fits { ((SIDE + 10.0).max(beside), 32.0) } else { (SIDE + 10.0, 80.0) };
         if self.desktop && shelf {
             // controls on top of the wallpaper get a plate, so they can be read on any picture
             let target = c.bitmap.clone();
@@ -793,7 +812,8 @@ impl Studio {
                 let p = Pen { d: &gpu.d2d, text, s };
                 let x = (row_x - 18.0).max(row.x + 4.0);
                 p.fill(area(x, h - 152.0, (row_w + 36.0).min(w - x - 14.0), 140.0), 26.0, paper, 0.84);
-                p.fill(area(SIDE + 5.0, 27.0, kinds_w + 10.0, 46.0), 23.0, paper, 0.84);
+                p.fill(area(X - 5.0, 27.0, tabs_w + 10.0, 46.0), 23.0, paper, 0.84);
+                p.fill(area(kinds_x - 5.0, kinds_y - 5.0, kinds_w + 10.0, 46.0), 23.0, paper, 0.84);
                 p.fill(area(w - 37.0 - views_w, 27.0, views_w + 10.0, 46.0), 23.0, paper, 0.84);
                 let end = gpu.d2d.EndDraw(None, None);
                 gpu.d2d.SetTarget(None);
@@ -832,8 +852,8 @@ impl Studio {
             l.middle(&gpu.d2d, (a.x + THUMB / 2.0) * s, (a.y + THUMB + 20.0) * s, 1.0, ink, if i == self.at { 1.0 } else { 0.84 });
         }
         if out < 0.98 {
-            let up = 32.0 - 70.0 * out;
-            if let (_, Some(i)) = self.ui.segments(&p, 40, SIDE + 10.0, up, 36.0, kinds, self.kind.min(kinds.len() - 1), ink, paper, None) {
+            let up = kinds_y - (kinds_y + 38.0) * out;
+            if let (_, Some(i)) = self.ui.segments(&p, 40, kinds_x, up, 36.0, kinds, self.kind.min(kinds.len() - 1), ink, paper, None) {
                 self.todo.push(Todo::Wheel(i));
             }
             let up = 32.0 - 70.0 * out.max(low);
@@ -874,6 +894,7 @@ impl Studio {
                 }
             }
             (_, DOWNLOADS) => self.downloads.paint(&mut sheet(&mut self.ui), gpu, full, self.hwnd.0 as isize),
+            (_, DEVICES) => self.devices.paint(&mut sheet(&mut self.ui), gpu, full, self.hwnd.0 as isize),
             (_, MODULES) => self.modules.paint(&mut sheet(&mut self.ui), full),
             (_, SKINS) => self.skin_page(&p, h, settings, worn, &now, ink, paper),
             _ => {
@@ -1239,7 +1260,7 @@ impl Studio {
             self.ui.heard();
             self.collect(gpu, settings);
             // files and compilers need real time
-            if self.workshop.busy() || self.downloads.busy() || !self.taking.is_empty() {
+            if self.workshop.busy() || self.downloads.busy() || self.devices.busy() || !self.taking.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(16));
             }
         }
@@ -1486,9 +1507,9 @@ pub mod tests {
         gyre_tools::menu::change(Default::default());
 
         // every other page draws, and can be left again
-        for (x, tab) in [(210.0, WORKSHOP), (296.0, DOWNLOADS), (396.0, MODULES), (476.0, 5), (74.0, SKINS)] {
+        for (x, tab) in [(210.0, WORKSHOP), (296.0, DOWNLOADS), (396.0, DEVICES), (476.0, MODULES), (560.0, 6), (74.0, SKINS)] {
             h.click(x, 50.0);
-            assert_eq!(h.s.tab, tab);
+            assert_eq!(h.s.tab, tab, "at {x}, held {:?}, scale {}", h.s.ui.held, h.s.ui.scale);
             h.frames(4);
         }
         std::fs::remove_dir_all(home()).unwrap();

@@ -135,7 +135,7 @@ fn chips(s: &mut Sheet, id: u32, (x, y, w): (f32, f32, f32), items: &[(String, S
 }
 
 /// A round button with a small drawing.
-fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), draw: impl FnOnce(&Pen, Rgb)) -> bool {
+pub fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), draw: impl FnOnce(&Pen, Rgb)) -> bool {
     let r = area(x - 17.0, y - 17.0, 34.0, 34.0);
     let (over, held, click) = s.ui.touch(id, r);
     let g = s.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
@@ -146,7 +146,7 @@ fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), draw: impl FnOnce(&Pen, Rgb
 }
 
 /// The way of a download as a bar. Without a number, a light runs along it.
-fn way(s: &Sheet, a: Area, at: Option<f32>, clock: f32) {
+pub fn way(s: &Sheet, a: Area, at: Option<f32>, clock: f32) {
     s.p.fill(a, a.h / 2.0, s.ink, 0.13);
     match at {
         Some(t) if t > 0.0 => s.p.fill(area(a.x, a.y, (a.w * t).max(a.h), a.h), a.h / 2.0, s.ink, 0.95),

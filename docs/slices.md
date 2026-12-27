@@ -386,6 +386,7 @@ GeoJSON, KML, GPX and SHP.
 | Rename | By hand, Numbers, Date, Small letters, No blocking, Shred |
 | Share | Shelf, Float on top |
 | Phone |  |
+| Devices |  |
 | Open | Folder, Terminal, Open with |
 | Info |  |
 

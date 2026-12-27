@@ -18,6 +18,7 @@ use crate::timeline::Timeline;
 use crate::facts::Facts;
 use crate::float::{Float, Source};
 use crate::formats::Formats;
+use crate::give::{self, Give};
 use crate::phone::Phone;
 use crate::rename::{self, Rename};
 use crate::tagger::Tagger;
@@ -97,6 +98,8 @@ pub enum Event {
     /// Open the wheel for these files, without a drag.
     Wheel(Vec<PathBuf>),
     Float(Source),
+    /// Something came from another device, or a parcel ended.
+    Parcel(Arc<crate::devices::Parcel>, bool),
     /// Open the menu of this window.
     Menu(isize),
     /// Settings were changed.
@@ -382,6 +385,7 @@ impl App {
     /// Settings that Windows has to know about.
     fn apply(&self) {
         options::apply();
+        crate::devices::follow();
         explorer::follow();
         let k = keys::read(&prefs::get("key.hotkey"));
         let free = keys::claim(self.main, 1, k);
@@ -428,6 +432,9 @@ impl App {
                     self.float(if gyre_tools::link::is_link(w) { Source::Link(w.into()) } else { Source::of(w.into()) }, crate::overlay::cursor())?;
                 }
                 "load" => self.load_copied()?,
+                "send" => self.send_copied()?,
+                "devices" => send(Event::Room(Room::Devices)),
+                w if w.starts_with("tell ") => self.tell_device(&w[5..])?,
                 "downloads" => send(Event::Room(Room::Downloads(String::new()))),
                 w if w.starts_with("load ") => send(Event::Room(Room::Downloads(w[5..].into()))),
                 "qr" => codes::look(),
@@ -466,6 +473,7 @@ impl App {
                 Some(shell::Pick::Codes) => codes::look(),
                 Some(shell::Pick::Float) => self.float_copied()?,
                 Some(shell::Pick::Load) => self.load_copied()?,
+                Some(shell::Pick::Send) => self.send_copied()?,
                 Some(shell::Pick::Undo) => match jobs::undo_last() {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
@@ -492,10 +500,17 @@ impl App {
                 if let Some(p) = self.panel(h) { p.leave(); }
                 self.panels.retain_mut(|p| p.win().hwnd.0 as isize != h);
             }
-            Event::Dropped(h, files) => match self.panel(h) {
+            Event::Dropped(h, files) => {
+                let big = self.studio.as_ref().is_some_and(|s| s.hwnd.0 as isize == h);
+                match self.panel(h) {
                 Some(p) => p.files(files),
+                None if big => {
+                    let at = crate::overlay::cursor_in(HWND(h as _));
+                    if let Some(files) = self.studio.as_mut().and_then(|s| s.dropped(at, files)) { self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing)?; }
+                }
                 None => self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing)?,
-            },
+                }
+            }
             Event::DragOut(..) => {} // only makes sense in the outer loop, see `run`
             Event::Do(s, f) => self.act(&s, f)?,
             Event::Unlock(job, password) => {
@@ -518,6 +533,18 @@ impl App {
                 }
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
+            Event::Parcel(p, over) => {
+                if !over && p.wants() {
+                    let mut w = give::Take::new(&self.gpu, p)?;
+                    // it came by itself, so whoever is typing goes on typing
+                    w.frame(&self.gpu, &self.text, &self.dress)?;
+                    unsafe { let _ = ShowWindow(w.win().hwnd, SW_SHOWNOACTIVATE); }
+                    self.panels.push(Box::new(w));
+                } else {
+                    let seen = self.studio.as_ref().is_some_and(|s| s.shows_devices());
+                    if let Some(e) = crate::devices::news(p, over, seen) { send(e); }
+                }
+            }
             Event::Changed => {
                 self.settings.save()?;
                 self.apply();
@@ -686,6 +713,26 @@ impl App {
             Some(t) => send(Event::Room(Room::Downloads(t.trim().into()))),
             None => send(Event::Room(Room::Downloads(String::new()))),
         }
+        Ok(())
+    }
+
+    /// What was copied, to another device.
+    fn send_copied(&mut self) -> Result<()> {
+        let what = match desk::clipboard() {
+            Some(desk::Clip::Files(f)) => give::What::Files(f),
+            Some(desk::Clip::Picture(p)) => give::What::Files(vec![desk::keep_picture(&p)?]),
+            Some(desk::Clip::Text(t)) => give::What::Words(t),
+            None => return self.tell("Nothing was copied", "Copy files, a picture or words first"),
+        };
+        let p = Give::new(&self.gpu, what)?;
+        self.open(p)
+    }
+
+    /// `gyre send Laptop "some words"`: the name in the first line, then the words.
+    fn tell_device(&mut self, t: &str) -> Result<()> {
+        let (name, words) = t.split_once('\n').context("Say what to send")?;
+        let id = crate::devices::find(name).with_context(|| format!("No device is called {name}"))?;
+        give::go(&id, give::What::Words(words.into()), true);
         Ok(())
     }
 
@@ -922,6 +969,14 @@ impl App {
                 let p = Facts::new(&self.gpu, files)?;
                 self.open(p)?;
             }
+            "send" => {
+                self.overlay.close();
+                let what = give::What::Files(files);
+                match crate::devices::find(to) {
+                    Some(id) => give::go(&id, what, true),
+                    None => { let p = Give::new(&self.gpu, what)?; self.open(p)?; }
+                }
+            }
             "phone" => {
                 self.overlay.close();
                 let p = Phone::new(&self.gpu, files)?;
@@ -966,7 +1021,7 @@ impl App {
 
     /// Nothing is open and nothing is being worked on.
     fn at_rest(&self) -> bool {
-        self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy() && !crate::loads::busy()
+        self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy() && !crate::loads::busy() && !crate::devices::busy()
     }
 
     fn news(&mut self, new: Vec<Note>, old: Vec<Note>, calm: bool) -> Result<()> {
@@ -1170,9 +1225,11 @@ fn start_with(first: Event, text: String) -> Result<()> {
     app.bring_notes();
     app.bring_floats();
     crate::loads::go_on();
+    crate::devices::go_on();
     // starting with Windows shows nothing
     if !matches!(first, Event::Changed) { send(first); }
     app.turn()?;
+    crate::devices::close();
     // a new version that waits is put in place on the way out
     if matches!(update::state(), update::State::Ready(..)) {
         update::on_the_way_out();

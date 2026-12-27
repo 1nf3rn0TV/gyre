@@ -30,6 +30,8 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre wheel <files>                     open the wheel for these files
   gyre download <link> [1080] [mp4]      save a film, or its sound with mp3
   gyre play <link or file>               a film in a window on top of everything
+  gyre devices                           the devices linked with this PC
+  gyre send <device> <files or words>    straight to that device
   gyre --version
 
 Files can be written as *.png, and a folder stands for the files in it.
@@ -53,7 +55,7 @@ How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -379,6 +381,28 @@ pub fn main(args: &[String]) -> i32 {
                 Ok(true)
             }
             "download" => download(&w),
+            "devices" => {
+                let all = gyre_devices::linked(&store::home());
+                for (c, mine) in &all { if w.json { line(&serde_json::json!({"name": c.name, "kind": c.kind, "mine": mine}).to_string()) } else { line(&format!("{:<30} {}", c.name, if *mine { "mine" } else { "a friend" })) } }
+                if all.is_empty() { line("No device is linked yet. Open Gyre and go to Devices") }
+                Ok(true)
+            }
+            "send" => {
+                if w.files.len() < 2 { bail!("Say where to and what: gyre send Laptop film.mp4") }
+                let name = w.files.remove(0);
+                let id = crate::devices::find(&name).with_context(|| format!("No device is called {name}. See them with: gyre devices"))?;
+                let exe = std::env::current_exe()?;
+                // one thing that is no file is a message
+                let words = w.files.len() == 1 && !Path::new(&w.files[0]).exists() && !w.files[0].contains(['*', '\\', '?']);
+                if words {
+                    std::process::Command::new(exe).arg("--go").arg(format!("tell {id}\n{}", w.files[0])).spawn()?;
+                } else {
+                    // a folder goes as it is
+                    let f = files(&w.files, false, true)?;
+                    std::process::Command::new(exe).arg("--do").arg(format!("send {id}")).args(f).spawn()?;
+                }
+                Ok(true)
+            }
             "--version" | "version" => { line(&format!("Gyre {}", crate::update::HERE)); Ok(true) }
             _ => { line(HELP); Ok(true) }
         }

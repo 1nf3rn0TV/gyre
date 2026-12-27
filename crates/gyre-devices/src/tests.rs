@@ -230,3 +230,31 @@ fn one_big_file() {
     assert_eq!(b.home.join("in/big.bin").metadata().unwrap().len(), (mb << 20) as u64);
     clean([a, b]);
 }
+
+/// `GYRE_HOME=folder cargo test -p gyre-devices sample -- --ignored`: a few made up devices, to take pictures of the page.
+#[test]
+#[ignore = "writes into a folder for pictures"]
+fn sample() {
+    use crate::circle::{Card, Circle};
+    let home = PathBuf::from(std::env::var("GYRE_HOME").expect("GYRE_HOME"));
+    for f in ["devices.json", "parcels.json"] { let _ = std::fs::remove_file(home.join(f)); }
+    let mut c = Circle::open(&home.join("devices.json"), "Desk", "pc").unwrap();
+    let card = |name: &str, kind: &str| Card::new(&SecretKey::generate(), name, kind, 1_800_000_000);
+    let (laptop, tv, studio, mila) = (card("Travel laptop", "laptop"), card("Living room", "server"), card("Studio PC", "pc"), card("Mila", "laptop"));
+    for d in [&laptop, &tv, &studio] { c.take(d); }
+    c.friends.push(mila.clone());
+    c.save().unwrap();
+    let small = std::env::var("GYRE_SMALL").ok().and_then(|p| std::fs::read(p).ok()).map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b)).unwrap_or_default();
+    let here = home.join("notes");
+    let row = |n: u32, d: &Card, out: bool, is: &str, list: serde_json::Value, text: &str, small: &str| serde_json::json!({"id": format!("{n:032x}"), "peer": d.id, "name": d.name, "out": out, "mine": d.name != "Mila", "from": [], "to": home, "text": text, "small": small, "born": 1_800_000_000 + n, "list": list, "is": is, "why": "", "files": if is == "Done" && text.is_empty() { vec![here.clone()] } else { vec![] }});
+    let it = |p: &str, s: u64| serde_json::json!({"path": p, "size": s});
+    let rows = vec![
+        row(1, &laptop, true, "Done", serde_json::json!([it("Holiday/IMG_2041.jpg", 4_200_000), it("Holiday/IMG_2042.jpg", 5_100_000), it("Holiday/IMG_2043.jpg", 3_900_000)]), "", &small),
+        row(2, &studio, false, "Done", serde_json::json!([]), "https://github.com/1nf3rn0TV/gyre", ""),
+        row(3, &tv, true, "Refused", serde_json::json!([it("Notes.pdf", 820_000)]), "", ""),
+        row(4, &mila, false, "Asks", serde_json::json!([it("Wedding film.mov", 18_400_000_000), it("Guests.xlsx", 48_000)]), "", &small),
+        row(5, &studio, true, "Paused", serde_json::json!([it("Raw footage.mov", 74_800_000_000)]), "", ""),
+        row(6, &tv, true, "Waits", serde_json::json!([it("Series", 0), it("Series/01.mkv", 2_400_000_000), it("Series/02.mkv", 2_300_000_000)]), "", &small),
+    ];
+    std::fs::write(home.join("parcels.json"), serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
+}

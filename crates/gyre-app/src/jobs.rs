@@ -400,7 +400,7 @@ fn next(job: &Job, files: Vec<PathBuf>) {
     }
 }
 
-fn weight(p: &Path) -> u64 {
+pub fn weight(p: &Path) -> u64 {
     if p.is_dir() { std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| weight(&e.path())).sum() } else { p.metadata().map_or(0, |m| m.len()) }
 }
 

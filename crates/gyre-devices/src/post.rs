@@ -86,7 +86,7 @@ pub struct Parcel {
 struct State {
     is: Is,
     why: String,
-    /// What arrived, or what was sent.
+    /// What arrived. Empty for what was sent.
     files: Vec<PathBuf>,
 }
 
@@ -118,6 +118,11 @@ impl Parcel {
         }
     }
     pub fn is(&self) -> Is { self.state.lock().is }
+    /// For pictures: look like this.
+    #[doc(hidden)]
+    pub fn pose(&self, is: Is) { self.set(is, ""); }
+    /// A person here has to say yes or no first.
+    pub fn wants(&self) -> bool { !self.out && self.is() == Is::Asks && self.word.lock().is_none() }
     pub fn why(&self) -> String { self.state.lock().why.clone() }
     pub fn files(&self) -> Vec<PathBuf> { self.state.lock().files.clone() }
     pub fn items(&self) -> &[Item] { self.list.get().map_or(&[], |l| l) }

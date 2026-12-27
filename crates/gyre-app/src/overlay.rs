@@ -100,6 +100,15 @@ pub fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
+/// Where the pointer is in this window, in its own measure.
+pub fn cursor_in(h: HWND) -> (f32, f32) {
+    let (x, y) = cursor();
+    let mut p = POINT { x, y };
+    let _ = unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p) };
+    let k = crate::ui::scale_of(h);
+    (p.x as f32 / k, p.y as f32 / k)
+}
+
 /// The usable part of the screen a point is on, and its scale.
 pub fn screen_at(p: (i32, i32)) -> (RECT, f32) {
     unsafe {
@@ -321,6 +330,8 @@ impl Overlay {
     fn show(&mut self, page: usize) {
         self.page = page;
         self.slices = menu::wheel(Page::ALL[page], &self.files);
+        // every device has its place in the ring
+        for s in self.slices.iter_mut().filter(|s| s.recipe == "send") { s.subs = crate::devices::ring(); }
         self.labels = self.slices.iter().map(|s| tr(&s.label).into_owned()).collect();
         self.wheel.switch(self.slices.len());
         self.wheel.offer(self.slices.iter().map(|s| s.subs.len()));

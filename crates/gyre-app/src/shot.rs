@@ -206,6 +206,7 @@ pub fn studio(args: &[String]) -> Result<()> {
     let out = args.first().context("where should the picture go?")?;
     let gpu = Gpu::new()?;
     let text = Text::new()?;
+    crate::devices::STILL.store(std::env::var_os("GYRE_LIVE").is_none(), std::sync::atomic::Ordering::Relaxed);
     let mut settings = store::Settings::load();
     let mut worn = crate::app::wear(&gpu, &mut settings)?;
     let pair = |s: &str, by: char| s.split_once(by).and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
@@ -278,6 +279,7 @@ pub fn panel(args: &[String]) -> Result<()> {
     use crate::ui::{Heard, Panel};
     let (out, name) = (args.first().context("where should the picture go?")?, args.get(1).context("which window?")?);
     let files: Vec<std::path::PathBuf> = args[2..].iter().take_while(|a| !a.starts_with("--")).map(|a| std::path::absolute(a).unwrap_or_else(|_| a.into())).collect();
+    crate::devices::STILL.store(std::env::var_os("GYRE_LIVE").is_none(), std::sync::atomic::Ordering::Relaxed);
     let _com = crate::shell::Com::new();
     let (gpu, text) = (Gpu::new()?, Text::new()?);
     let mut settings = store::Settings::load();
@@ -312,6 +314,11 @@ pub fn panel(args: &[String]) -> Result<()> {
             let read = |v: &str, d: &str| -> Result<Note> { Ok(Note::read(v, true, d, &std::fs::read_to_string(files.first().context("which note?")?)?)) };
             let old = |v: &str, d: &str| Note { id: v.into(), title: format!("Gyre {v}"), text: String::new(), picture: String::new(), button: None, ..read(v, d).unwrap_or_default() };
             Box::new(crate::news::News::new(&gpu, vec![read("0.2.0", "27 December 2026")?], vec![old("0.1.0", "26 December 2026")], false)?)
+        }
+        "give" => Box::new(crate::give::Give::new(&gpu, crate::give::What::Files(files))?),
+        "take" => {
+            let p = crate::devices::engine()?.parcels().into_iter().find(|p| p.wants()).context("nobody wants to send anything")?;
+            Box::new(crate::give::Take::new(&gpu, p)?)
         }
         "leave" => Box::new(crate::leave::Leave::new(&gpu)?),
         n => anyhow::bail!("there is no window called {n}"),

@@ -186,6 +186,15 @@ fn signed(between: &[u8; 32]) -> Vec<u8> {
     [b"gyre me ".as_slice(), between].concat()
 }
 
+/// Who is linked with the device that lives in this folder, and which of them are mine. Reads the file and nothing else.
+pub fn linked(home: &Path) -> Vec<(Card, bool)> {
+    let f = home.join("devices.json");
+    if !f.exists() { return vec![]; }
+    let Ok(c) = Circle::open(&f, "", "") else { return vec![] };
+    let mine: Vec<(Card, bool)> = c.others().into_iter().map(|c| (c.clone(), true)).collect();
+    mine.into_iter().chain(c.friends.iter().map(|c| (c.clone(), false))).collect()
+}
+
 /// `laptop` when it has a battery.
 pub fn kind() -> &'static str {
     #[cfg(windows)]

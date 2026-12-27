@@ -25,7 +25,7 @@ pub struct Page {
     watch: super::arrange::Watched,
 }
 
-const GROUPS: [&str; 10] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
+const GROUPS: [&str; 11] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Devices", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
 
 impl Page {
     pub fn new() -> Page {
@@ -89,8 +89,9 @@ impl Page {
             2 => y = s.opts(id + 100, (x, y, w), options::SAVING),
             3 => y = s.opts(id + 100, (x, y, w), prefs::PICTURES),
             4 => y = s.opts(id + 100, (x, y, w), prefs::VIDEO),
-            5 => y = self.watch.paint(s, id, (x, y, w)),
-            6 => {
+            5 => y = s.opts(id + 100, (x, y, w), prefs::DEVICES),
+            6 => y = self.watch.paint(s, id, (x, y, w)),
+            7 => {
                 y += s.body("Small sheets that stay on the desktop. Make one here, from the icon by the clock, or by right click on the desktop.", x, y, w) + 16.0;
                 let bw = s.wide("New note");
                 if s.button(id, area(x, y, bw, 42.0), "New note", 1.0) { send(Event::Note(None)); }
@@ -115,7 +116,7 @@ impl Page {
                     }
                 }
             }
-            7 => {
+            8 => {
                 y += s.body("Pictures, films, PDFs, songs and links that stay on top of everything. A right click on the window shows all it can do.", x, y, w) + 16.0;
                 let bw = s.wide("Float what I copied");
                 if s.button(id, area(x, y, bw, 42.0), "Float what I copied", 1.0) { send(Event::Go("float".into())); }
@@ -123,7 +124,7 @@ impl Page {
                 y = s.opts(id + 100, (x, y, w), options::FLOATS) + 6.0;
                 y = s.opts(id + 300, (x, y, w), prefs::LINKS);
             }
-            8 => {
+            9 => {
                 y += s.body("Your skins, wheels and settings in one file. Bring them to another PC, or keep them safe.", x, y, w) + 16.0;
                 let bw = s.wide("Save to a file");
                 if s.button(id, area(x, y, bw, 42.0), "Save to a file", 1.0) {
