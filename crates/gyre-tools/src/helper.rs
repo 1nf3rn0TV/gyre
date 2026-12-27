@@ -23,6 +23,10 @@ pub enum Helper {
     Ghostscript,
     Tesseract,
     SevenZip,
+    /// Pictures and films on NVIDIA cards.
+    Cuda,
+    /// Speech on NVIDIA cards.
+    CudaSpeech,
 }
 
 /// Something is missing that Gyre can fetch. The app turns this into a question.
@@ -203,6 +207,12 @@ static UPSCALE: Info = Info {
     ],
     opts: prefs::UPSCALE,
 };
+/// NVIDIA hands out its libraries as Python packages.
+macro_rules! wheel {
+    ($f:literal) => {
+        concat!("https://files.pythonhosted.org/packages/", $f)
+    };
+}
 macro_rules! rembg {
     ($f:literal) => {
         concat!("https://github.com/danielgatis/rembg/releases/download/v0.0.0/", $f)
@@ -388,8 +398,65 @@ static SEVENZIP: Info = Info {
 };
 const SEVEN_FILES: &[(&str, &str)] = &[("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), ("License.txt", "License.txt")];
 
+static CUDA: Info = Info {
+    name: "ONNX Runtime with CUDA",
+    does: "Runs smooth motion, upscale and the background remover on CUDA. They use your NVIDIA card without it as well, so take it when you do a lot of films",
+    mb: 1465,
+    home: "https://onnxruntime.ai",
+    licence: "MIT, and NVIDIA's own for its libraries",
+    folder: "cuda",
+    main: "onnxruntime.dll",
+    parts: &[
+        Part::Some(wheel!("45/a1/a17fade6567c57452cfc8f967a40d1035bb9301db52f27808167fbb2be2f/nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl"), &[
+            ("nvidia_cublas_cu12-12.9.1.4.dist-info/licenses/License.txt", "CUDA licence.txt", "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"),
+            ("nvidia/cublas/bin/cublas64_12.dll", "cublas64_12.dll", "90052a83efd1b57a8e3616a6590b335855f81b814a4f16eecb7b5bf6d1b1d4eb"),
+            ("nvidia/cublas/bin/cublasLt64_12.dll", "cublasLt64_12.dll", "c3a05ea244c937314afec09f87b91f814c7e27977681f6c67eb51bb06ced3a4a"),
+        ]),
+        Part::Some(wheel!("3e/fe/ed733d2337cdde5af83f6520778c90d5fe6bd5e5cbca16e368e8392ae5f8/nvidia_cudnn_cu12-9.29.0.40-py3-none-win_amd64.whl"), &[
+            ("nvidia_cudnn_cu12-9.29.0.40.dist-info/licenses/LICENSE", "cuDNN licence.txt", "295a1b7118d3417f5d6a943e5f87b59e2a0631fb277129c3b15dee6248adc7cf"),
+            ("nvidia/cudnn/bin/cudnn64_9.dll", "cudnn64_9.dll", "668200996003bba8806f55b02874f89950649b14e4a502a133831ce79c5c8214"),
+            ("nvidia/cudnn/bin/cudnn_adv64_9.dll", "cudnn_adv64_9.dll", "db7a08fa82c9b3aba9635b4b555d76a5424f5c6534596bca431ff7b39a330946"),
+            ("nvidia/cudnn/bin/cudnn_cnn64_9.dll", "cudnn_cnn64_9.dll", "1b139b84a9bd2b350e6d3d60bd43b76240e93cbc3b652110f3a920861761442d"),
+            ("nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll", "cudnn_engines_precompiled64_9.dll", "270cb1f0bb787bd7983589200576748d8996b18bb88c4b59a8dbb26d1c98b3c1"),
+            ("nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll", "cudnn_engines_runtime_compiled64_9.dll", "81b59fa9703958363566af2dc285749479cc1eea297d85b6dbae2fe7855164a5"),
+            ("nvidia/cudnn/bin/cudnn_engines_tensor_ir64_9.dll", "cudnn_engines_tensor_ir64_9.dll", "15b7100dd303a31d162c48b2a2f4b785044635853fc32f32f656e49338d93ebc"),
+            ("nvidia/cudnn/bin/cudnn_ext64_9.dll", "cudnn_ext64_9.dll", "ca3e124f685d7a75411122bd1d7b152a8503edc7fe8f3e35df805597904a0912"),
+            ("nvidia/cudnn/bin/cudnn_graph64_9.dll", "cudnn_graph64_9.dll", "45cce1360a8bb7d710fda82d535d63f5f8ee69e0e3a958f955a73dbae06e01f4"),
+            ("nvidia/cudnn/bin/cudnn_heuristic64_9.dll", "cudnn_heuristic64_9.dll", "332aaa33ed50034ed5f18d72aee4e035b26307910afa478eb0ec989207b6ee5d"),
+            ("nvidia/cudnn/bin/cudnn_ops64_9.dll", "cudnn_ops64_9.dll", "1c1911dd7c4489a288cfcc3ac3dbb36e86ac573e446008e65c3d692401ee1b3d"),
+        ]),
+        Part::Some(wheel!("20/ee/29955203338515b940bd4f60ffdbc073428f25ef9bfbce44c9a066aedc5c/nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl"), &[("nvidia/cufft/bin/cufft64_11.dll", "cufft64_11.dll", "5b90655ca9cdf5d91cbdf2c72b995ec937eed0aef2d6954370c711b45c929b35")]),
+        Part::Some(wheel!("59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl"), &[("nvidia/cuda_runtime/bin/cudart64_12.dll", "cudart64_12.dll", "760c38928bbe5759f7b31ed6692599eb7ec83cedd5702e84c2b72028a89837e1")]),
+        Part::Some("https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.gpu.windows/1.23.2/microsoft.ml.onnxruntime.gpu.windows.1.23.2.nupkg", &[
+            ("LICENSE", "LICENSE.txt", "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674"),
+            ("ThirdPartyNotices.txt", "ThirdPartyNotices.txt", "e00f828e0a33de591a355ae6606d2625f5758da7d2c844db7821c9dd3e3647b6"),
+            ("runtimes/win-x64/native/onnxruntime_providers_cuda.dll", "onnxruntime_providers_cuda.dll", "cfbc1a2695c0a8ece2a9ab353ceacdab6c1e8b6dee49c754c2aef20963f41c82"),
+            ("runtimes/win-x64/native/onnxruntime_providers_shared.dll", "onnxruntime_providers_shared.dll", "00c2b097fd23ead95b202b6be5754db5522f668466935f79a0cd170d8feed712"),
+            ("runtimes/win-x64/native/onnxruntime.dll", "onnxruntime.dll", "c6025322130f27a72dca766fd006d9dd0617b74e576e70f4c8c30978f9cda82c"),
+        ]),
+    ],
+    models: &[],
+    opts: &[],
+};
+static CUDA_SPEECH: Info = Info {
+    name: "Whisper with CUDA",
+    does: "Runs speech to text on your NVIDIA card instead of the processor, which is many times faster",
+    mb: 701,
+    home: "https://github.com/ggml-org/whisper.cpp",
+    licence: "MIT, and NVIDIA's own for its libraries",
+    folder: "cuda-speech",
+    main: "whisper-cli.exe",
+    parts: &[Part::Whole("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip", "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039", &[
+        ("whisper-cli.exe", "whisper-cli.exe"), ("whisper.dll", "whisper.dll"), ("ggml.dll", "ggml.dll"), ("ggml-base.dll", "ggml-base.dll"), ("ggml-cuda.dll", "ggml-cuda.dll"),
+        ("ggml-cpu-alderlake.dll", "ggml-cpu-alderlake.dll"), ("ggml-cpu-cannonlake.dll", "ggml-cpu-cannonlake.dll"), ("ggml-cpu-cascadelake.dll", "ggml-cpu-cascadelake.dll"), ("ggml-cpu-haswell.dll", "ggml-cpu-haswell.dll"), ("ggml-cpu-icelake.dll", "ggml-cpu-icelake.dll"), ("ggml-cpu-sandybridge.dll", "ggml-cpu-sandybridge.dll"), ("ggml-cpu-skylakex.dll", "ggml-cpu-skylakex.dll"), ("ggml-cpu-sse42.dll", "ggml-cpu-sse42.dll"), ("ggml-cpu-x64.dll", "ggml-cpu-x64.dll"),
+        ("cublas64_12.dll", "cublas64_12.dll"), ("cublasLt64_12.dll", "cublasLt64_12.dll"), ("cudart64_12.dll", "cudart64_12.dll"),
+    ])],
+    models: &[],
+    opts: &[],
+};
+
 impl Helper {
-    pub const ALL: [Helper; 12] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip];
+    pub const ALL: [Helper; 14] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Cuda, Helper::CudaSpeech];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -405,6 +472,8 @@ impl Helper {
             Helper::Ghostscript => &GHOSTSCRIPT,
             Helper::Tesseract => &TESSERACT,
             Helper::SevenZip => &SEVENZIP,
+            Helper::Cuda => &CUDA,
+            Helper::CudaSpeech => &CUDA_SPEECH,
         }
     }
     /// What it is for, in the words of the pages.
@@ -422,11 +491,13 @@ impl Helper {
             Helper::Ghostscript => "PostScript",
             Helper::Tesseract => "Picture subtitles",
             Helper::SevenZip => "Rare archives",
+            Helper::Cuda => "NVIDIA for pictures and films",
+            Helper::CudaSpeech => "NVIDIA for speech",
         }
     }
     /// Those that make sense on this PC.
     pub fn offered() -> Vec<Helper> {
-        Helper::ALL.into_iter().filter(|h| !h.cuda() || crate::win::nvidia()).collect()
+        Helper::ALL.into_iter().filter(|h| !h.cuda() || X64 && crate::win::nvidia()).collect()
     }
     /// Ticked at first, because many tools want it.
     pub fn usual(self) -> bool {
@@ -434,7 +505,7 @@ impl Helper {
     }
     /// Only for NVIDIA cards.
     pub fn cuda(self) -> bool {
-        false
+        matches!(self, Helper::Cuda | Helper::CudaSpeech)
     }
     /// A short name for command lines and settings.
     pub fn id(self) -> &'static str {
@@ -711,6 +782,46 @@ fn unpack(pack: &std::path::Path, dst: &std::path::Path, pick: &[(&str, &str)]) 
     Ok(())
 }
 
+/// A piece of a file on the web, read as it is needed.
+struct Stream<'a> {
+    url: &'a str,
+    start: u64,
+    at: u64,
+    end: u64,
+    buf: Vec<u8>,
+    read: usize,
+    cx: Cx<'a>,
+    say: &'a dyn Fn(u64),
+}
+
+impl Read for Stream<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.read == self.buf.len() {
+            if self.at >= self.end {
+                return Ok(0);
+            }
+            let upto = (self.at + (4 << 20)).min(self.end) - 1;
+            let mut tries = 0;
+            self.buf = loop {
+                self.cx.go_on().map_err(std::io::Error::other)?;
+                match net::part(self.url, self.at, upto) {
+                    Ok(b) if !b.0.is_empty() => break b.0,
+                    // a long download may well be interrupted for a moment
+                    r if tries >= 4 => return Err(std::io::Error::other(r.err().map_or("The connection was lost".to_string(), |e| e.to_string()))),
+                    _ => { tries += 1; std::thread::sleep(std::time::Duration::from_secs(tries)); }
+                }
+            };
+            self.at += self.buf.len() as u64;
+            self.read = 0;
+            (self.say)(self.at - self.start);
+        }
+        let n = out.len().min(self.buf.len() - self.read);
+        out[..n].copy_from_slice(&self.buf[self.read..self.read + n]);
+        self.read += n;
+        Ok(n)
+    }
+}
+
 /// Fetch a few files out of a large zip without fetching the rest.
 fn some(url: &str, list: &[(&str, &str, &str)], dst: &std::path::Path, cx: Cx) -> Result<()> {
     let u16 = |b: &[u8], i: usize| b.get(i..i + 2).map_or(0, |v| u16::from_le_bytes([v[0], v[1]]) as u64);
@@ -746,27 +857,30 @@ fn some(url: &str, list: &[(&str, &str, &str)], dst: &std::path::Path, cx: Cx) -
         }
         let (head, _) = net::part(url, at, at + 29)?;
         let start = at + 30 + u16(&head, 26) + u16(&head, 28);
-        let mut data = Vec::with_capacity(packed as usize);
-        while (data.len() as u64) < packed {
-            cx.go_on()?;
-            let from = start + data.len() as u64;
-            let upto = (from + (4 << 20)).min(start + packed) - 1;
-            data.extend(net::part(url, from, upto)?.0);
-            (cx.say)((done + data.len() as u64) as f32 / all as f32);
-        }
-        done += packed;
-        let mut out = Vec::with_capacity(plain as usize);
-        match how {
-            0 => out = data,
-            8 => { flate2::read::DeflateDecoder::new(&data[..]).take(plain + 1).read_to_end(&mut out)?; }
-            _ => bail!("This zip file is not as expected"),
-        }
-        if net::hash(&out) != *sha {
-            bail!("The download did not arrive as it should. Nothing was kept.");
-        }
         std::fs::create_dir_all(to.parent().context("no folder")?)?;
         let half = to.with_extension("part");
-        std::fs::write(&half, out)?;
+        let before = done;
+        let say = |n: u64| (cx.say)((before + n) as f32 / all as f32);
+        // some of these are larger than the memory anyone would give for them
+        let from = Stream { url, at: start, end: start + packed, start, buf: vec![], read: 0, cx: Cx { say: &|_| {}, cancel: cx.cancel }, say: &say };
+        let mut from: Box<dyn Read> = match how {
+            0 => Box::new(from),
+            8 => Box::new(flate2::read::DeflateDecoder::new(from).take(plain + 1)),
+            _ => bail!("This zip file is not as expected"),
+        };
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&half)?);
+        let copied = std::io::copy(&mut from, &mut out).and_then(|_| std::io::Write::flush(&mut out));
+        drop(out);
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&half);
+            cx.go_on()?;
+            return Err(e.into());
+        }
+        done += packed;
+        if net::hash_file(&half)? != *sha {
+            std::fs::remove_file(&half)?;
+            bail!("The download did not arrive as it should. Nothing was kept.");
+        }
         std::fs::rename(half, to)?;
     }
     Ok(())

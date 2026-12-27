@@ -1021,7 +1021,8 @@ pub fn cutout(img: &DynamicImage, st: &Step) -> Result<Vec<f32>> {
             input[c * side * side + i] = (p[c] as f32 / max - mean[c]) / std[c];
         }
     }
-    let out = win::run_model(&model, side, &input, prefs::of(st, "cutout", "device") == "cpu")?;
+    let cuda = crate::neural::wanted("cutout.device").then(|| crate::neural::cut(&model, side, &input).ok()).flatten();
+    let out = match cuda { Some(o) => o, None => win::run_model(&model, side, &input, prefs::of(st, "cutout", "device") == "cpu")? };
     let mut out = out.get(..side * side).ok_or_else(|| anyhow!("The background model gave no answer"))?.to_vec();
     if m.id == "fine" {
         out.iter_mut().for_each(|v| *v = 1.0 / (1.0 + (-*v).exp()));

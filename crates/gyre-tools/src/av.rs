@@ -4,7 +4,7 @@ use crate::helper::{self, Helper};
 use crate::kind::{ext_of, usual, Kind};
 use crate::paint::{self, Style};
 use crate::recipe::{number, Step};
-use crate::{pic, prefs, svg, Cx, Temp, To};
+use crate::{pic, prefs, svg, win, Cx, Temp, To};
 use anyhow::{anyhow, bail, Result};
 use gyre_engines::tools::{self, Tool};
 use serde_json::Value;
@@ -93,6 +93,26 @@ fn path(p: &Path) -> String {
 
 /// Run FFmpeg in a folder. `args` holds the inputs and options; the output comes last.
 fn go(args: &[String], dst: &Path, seconds: f64, dir: Option<&Path>, cx: Cx) -> Result<()> {
+    if prefs::on("video.read") {
+        // NVDEC on NVIDIA, D3D11 on others. Every frame has to come back from the card, so this only helps a weak processor
+        let mut fast = Vec::with_capacity(args.len() + 4);
+        let mut any = false;
+        for (i, a) in args.iter().enumerate() {
+            if a == "-i" && args.get(i + 1).is_some_and(|f| matches!(ext_of(Path::new(f)).as_str(), "mp4" | "mkv" | "mov" | "m4v" | "webm" | "avi" | "ts" | "mts" | "m2ts")) {
+                fast.extend([s("-hwaccel"), s(if win::nvidia() { "cuda" } else { "d3d11va" })]);
+                any = true;
+            }
+            fast.push(a.clone());
+        }
+        // whatever it chokes on, the processor can read
+        if any && (go_on(&fast, dst, seconds, dir, cx).is_ok() || cx.cancel.is_cancelled()) {
+            return cx.go_on();
+        }
+    }
+    go_on(args, dst, seconds, dir, cx)
+}
+
+fn go_on(args: &[String], dst: &Path, seconds: f64, dir: Option<&Path>, cx: Cx) -> Result<()> {
     helper::need(Helper::Ffmpeg)?;
     let exe = tools::find(Tool::Ffmpeg).ok_or_else(|| anyhow!("no ffmpeg"))?;
     let mut c = tools::hidden_command(exe);
@@ -722,9 +742,22 @@ pub fn whisper(src: &Path, p: &Probe, language: &str, cx: Cx) -> Result<String> 
     }
     let t = Temp::new()?;
     go(&[words("-i"), vec![path(src)], words("-vn -ac 1 -ar 16000 -c:a pcm_s16le")].concat(), &t.0.join("a.wav"), p.seconds, None, Cx { say: &|f| (cx.say)(f * 0.05), cancel: cx.cancel })?;
+    let model = helper::model_file(Helper::Whisper)?;
+    if prefs::get("speech.device") != "cpu" && win::nvidia() && helper::is_ready(Helper::CudaSpeech) {
+        match hear(&helper::need(Helper::CudaSpeech)?, &model, &t.0, language, cx) {
+            // an old driver or a full card: the processor can always do it
+            Err(_) if !cx.cancel.is_cancelled() => {}
+            r => return r,
+        }
+    }
+    hear(&exe, &model, &t.0, language, cx)
+}
+
+/// Let whisper listen to `a.wav` in this folder.
+fn hear(exe: &Path, model: &Path, dir: &Path, language: &str, cx: Cx) -> Result<String> {
     let cores = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(2, 12));
     let mut c = tools::hidden_command(exe);
-    c.current_dir(&t.0).arg("-m").arg(helper::model_file(Helper::Whisper)?);
+    c.current_dir(dir).arg("-m").arg(model);
     let own = prefs::get("speech.language");
     c.args(["-f", "a.wav", "-l", if language.is_empty() { &own } else { language }, "-osrt", "-of", "out", "-pp", "-np", "-t", &s(cores), "-ml", &s(prefs::num("speech.line") as u32), "-sow"]);
     if prefs::on("speech.english") {
@@ -741,8 +774,11 @@ pub fn whisper(src: &Path, p: &Probe, language: &str, cx: Cx) -> Result<String> 
             (cx.say)(0.05 + v / 100.0 * 0.95);
         }
     }
-    child.wait()?;
-    let out = std::fs::read_to_string(t.0.join("out.srt")).unwrap_or_default();
+    let well = child.wait()?.success();
+    let out = std::fs::read_to_string(dir.join("out.srt")).unwrap_or_default();
+    if !well && out.trim().is_empty() {
+        bail!("Whisper stopped");
+    }
     if out.trim().is_empty() {
         bail!("No words were heard");
     }

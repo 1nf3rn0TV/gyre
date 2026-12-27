@@ -38,9 +38,16 @@ mod watch;
 mod words;
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // the NVIDIA engine: this Gyre only works through pictures another one hands it
+    if args.first().is_some_and(|a| a == "--net") {
+        if gyre_tools::neural::main(&args[1..]).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     options::start();
     gyre_tools::helper::set_dir(store::modules_dir());
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
         Some("--compile-skin") => {
             compile::serve();

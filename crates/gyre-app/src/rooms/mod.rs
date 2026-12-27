@@ -69,6 +69,8 @@ impl Sheet<'_, '_> {
         let (cx, cy) = if side { (x + w - cw, y) } else { (x, y + tall + 8.0) };
         let h = match &o.how {
             How::Pick(of) => {
+                // CUDA means nothing to other cards
+                let of: Vec<_> = of.iter().filter(|v| v.0 != "cuda" || gyre_tools::win::nvidia()).collect();
                 let names: Vec<&str> = of.iter().map(|v| v.1).collect();
                 let (h, i) = self.ui.choice(self.p, id, (cx, cy, cw), &names, of.iter().position(|v| v.0 == now).unwrap_or(0), self.ink, self.paper);
                 if let Some(i) = i { keep(of[i].0, true); }

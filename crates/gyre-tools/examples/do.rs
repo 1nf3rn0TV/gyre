@@ -2,6 +2,7 @@
 use gyre_tools::{prefs, recipe::Recipe, run, Cx};
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a.first().is_some_and(|a| a == "--net") { return gyre_tools::neural::main(&a[1..]).unwrap(); }
     if let Ok(d) = std::env::var("GYRE_HELPERS") { gyre_tools::helper::set_dir(d.into()); }
     for s in std::env::var("SET").unwrap_or_default().split(' ').filter_map(|s| s.split_once('=')) { prefs::set(s.0, s.1); }
     std::fs::create_dir_all(&a[1]).unwrap();

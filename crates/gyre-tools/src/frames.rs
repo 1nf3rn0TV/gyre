@@ -4,6 +4,7 @@ use crate::av::{ffmpeg, split, Probe, EVEN, GIF, SDR};
 use crate::helper::{self, Helper};
 use crate::kind::ext_of;
 use crate::recipe::{number, Step};
+use crate::neural::{self, Net};
 use crate::{prefs, Cx, Temp, To};
 use anyhow::{anyhow, bail, Context, Result};
 use gyre_engines::tools::hidden_command;
@@ -88,8 +89,45 @@ fn unpack(src: &Path, p: &Probe, gif: bool, dir: &Path, cx: Cx) -> Result<Film> 
 fn device(key: &str) -> Vec<String> {
     match prefs::get(key).as_str() {
         "cpu" => split("-g -1"),
-        "auto" => vec![],
+        "auto" | "cuda" => vec![],
         n => split(&format!("-g {n}")),
+    }
+}
+
+/// What does the work: the program for every card, or CUDA.
+enum Engine {
+    Any(PathBuf),
+    Cuda(std::sync::Mutex<Net>, PathBuf),
+}
+
+impl Engine {
+    /// CUDA when it is there and wanted, otherwise the usual program.
+    fn pick(h: Helper, what: &str, model: &Path, key: &str) -> Result<Engine> {
+        let exe = helper::need(h)?;
+        if neural::wanted(key) {
+            if let Ok(n) = Net::start(what, model) {
+                return Ok(Engine::Cuda(std::sync::Mutex::new(n), exe));
+            }
+        }
+        Ok(Engine::Any(exe))
+    }
+    /// Work through a folder: `args` is for the program, `line` for CUDA.
+    fn run(&self, args: &[String], line: &[String], out: &Path, count: usize, cx: Cx) -> Result<()> {
+        let exe = match self {
+            Engine::Any(exe) => exe,
+            Engine::Cuda(net, exe) => {
+                std::fs::create_dir_all(out)?;
+                let mut net = net.lock().map_err(|_| anyhow!("It has stopped"))?;
+                let mut far = || std::fs::read_dir(out).map_or(0, |d| d.count()) as f32 / count.max(1) as f32;
+                match net.ask(line, cx, &mut far) {
+                    Ok(()) => return Ok(()),
+                    // the program for every card runs on NVIDIA as well
+                    Err(e) if !cx.cancel.is_cancelled() => { neural::why(&e); std::fs::remove_dir_all(out)?; exe }
+                    e => return e,
+                }
+            }
+        };
+        run(exe, args, out, count, cx)
     }
 }
 
@@ -151,10 +189,10 @@ pub fn smooth(src: &Path, p: &Probe, how: &str, slow: f64, to: &To, cx: Cx) -> R
     if slow <= 1.0 && rate <= own * 1.02 {
         bail!("This already has {} frames per second", own.round());
     }
-    let exe = helper::need(Helper::Rife)?;
+    let engine = Engine::pick(Helper::Rife, "smooth", &helper::folder(Helper::Rife).join("rife-v4.6").join("flownet.param"), "smooth.device")?;
     let t = Temp::new()?;
     let film = unpack(src, p, gif, &t.0.join("in"), Cx { say: &|f| (cx.say)(f * 0.08), cancel: cx.cancel })?;
-    match draw(&exe, src, p, &film, rate, slow, gif, to, &t.0, Cx { say: &|f| (cx.say)(0.08 + f * 0.92), cancel: cx.cancel }) {
+    match draw(&engine, src, p, &film, rate, slow, gif, to, &t.0, Cx { say: &|f| (cx.say)(0.08 + f * 0.92), cancel: cx.cancel }) {
         Err(e) if !cx.cancel.is_cancelled() && e.to_string().starts_with("It stopped") => {
             // no card that can do it: FFmpeg has a simpler way of its own
             blend(src, p, rate, slow, gif, to, cx).map_err(|_| e)
@@ -190,7 +228,7 @@ fn apart(a: &Path, b: &Path) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw(exe: &Path, src: &Path, p: &Probe, film: &Film, rate: f64, slow: f64, gif: bool, to: &To, work: &Path, cx: Cx) -> Result<PathBuf> {
+fn draw(engine: &Engine, src: &Path, p: &Probe, film: &Film, rate: f64, slow: f64, gif: bool, to: &To, work: &Path, cx: Cx) -> Result<PathBuf> {
     let n = film.len();
     let steps: Vec<f64> = (0..n).map(|i| film.at[i + 1] - film.at[i]).collect();
     let usual = { let mut v = steps.clone(); v.sort_by(f64::total_cmp); v[v.len() / 2].max(0.001) };
@@ -249,6 +287,7 @@ fn draw(exe: &Path, src: &Path, p: &Probe, film: &Film, rate: f64, slow: f64, gi
             }
             let count = b - a + more;
             let want = (count as f64 * per).round() as usize;
+            let line = [s(dir.display()), s(out.display()), s(want), s(film.ext), s(if prefs::on("smooth.best") { "x" } else { "" })];
             let mut args = vec![s("-i"), s(dir.display()), s("-o"), s(out.display()), s("-n"), s(want), s("-m"), s(helper::folder(Helper::Rife).join("rife-v4.6").display()), s("-f"), format!("%06d.{}", film.ext)];
             args.extend(device("smooth.device"));
             if prefs::on("smooth.best") {
@@ -258,7 +297,7 @@ fn draw(exe: &Path, src: &Path, p: &Probe, film: &Film, rate: f64, slow: f64, gi
                 args.push(s("-u"));
             }
             if count > 1 {
-                run(exe, &args, &out, want, Cx { say: &|f| share(if clear { if alpha { 0.5 + f * 0.5 } else { f * 0.5 } } else { f }), cancel: cx.cancel })?;
+                engine.run(&args, &line, &out, want, Cx { say: &|f| share(if clear { if alpha { 0.5 + f * 0.5 } else { f * 0.5 } } else { f }), cancel: cx.cancel })?;
             }
             Ok(out)
         };
@@ -374,16 +413,23 @@ pub fn upscayl_models() -> Option<PathBuf> {
     ["ProgramFiles", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).flat_map(|d| [PathBuf::from(&d).join("Upscayl"), PathBuf::from(d).join("Programs").join("Upscayl")]).map(|d| d.join("resources").join("models")).find(|d| d.is_dir())
 }
 
-fn enlarge(from: &Path, to: &Path, st: &Step, (name, dir, sizes): &(String, PathBuf, &'static [u32]), k: f64, count: usize, ext: &str, cx: Cx) -> Result<u32> {
-    let exe = helper::need(Helper::Upscale)?;
+#[allow(clippy::too_many_arguments)]
+fn enlarge(engine: &Engine, from: &Path, to: &Path, st: &Step, (name, dir, sizes): &(String, PathBuf, &'static [u32]), k: f64, count: usize, ext: &str, cx: Cx) -> Result<u32> {
     let size = sizes.iter().copied().find(|s| *s as f64 >= k).or(sizes.last().copied()).unwrap_or(4);
     let mut a = vec![s("-i"), s(from.display()), s("-o"), s(to.display()), s("-n"), name.clone(), s("-s"), s(size), s("-m"), s(dir.display()), s("-t"), prefs::of(st, "upscale", "tile"), s("-f"), s(ext)];
     a.extend(device("upscale.device"));
-    if prefs::of(st, "upscale", "best") == "yes" {
+    let care = prefs::of(st, "upscale", "best") == "yes";
+    if care {
         a.push(s("-x"));
     }
-    run(&exe, &a, to, count, cx)?;
+    engine.run(&a, &[s(from.display()), s(to.display()), s(size), s(ext), s(if care { "x" } else { "" }), prefs::of(st, "upscale", "tile")], to, count, cx)?;
     Ok(size)
+}
+
+/// The file with the plan of a model. Of those that come in three sizes, the largest can do all.
+fn plan((name, dir, _): &(String, PathBuf, &'static [u32])) -> PathBuf {
+    let one = dir.join(format!("{name}.param"));
+    if one.is_file() { one } else { dir.join(format!("{name}-x4.param")) }
 }
 
 /// Make a picture larger and sharper: `upscale 4x model=drawing`.
@@ -398,12 +444,13 @@ pub fn upscale_picture(img: &DynamicImage, st: &Step, cx: Cx) -> Result<DynamicI
     let twice = prefs::of(st, "upscale", "twice") == "yes" || k > 4.0;
     let mut now = img.clone();
     let rounds = if twice { 2 } else { 1 };
+    let engine = Engine::pick(Helper::Upscale, "enlarge", &plan(&m), "upscale.device")?;
     for r in 0..rounds {
         let (a, b) = (t.0.join(format!("a{r}")), t.0.join(format!("b{r}")));
         std::fs::create_dir_all(&a)?;
         now.save(a.join("p.png"))?;
         let left = k * w as f64 / now.width() as f64;
-        enlarge(&a, &b, st, &m, if twice && r == 0 { m.2[0] as f64 } else { left }, 1, "png", Cx { say: &|f| (cx.say)((r as f32 + f * 0.9) / rounds as f32), cancel: cx.cancel })?;
+        enlarge(&engine, &a, &b, st, &m, if twice && r == 0 { m.2[0] as f64 } else { left }, 1, "png", Cx { say: &|f| (cx.say)((r as f32 + f * 0.9) / rounds as f32), cancel: cx.cancel })?;
         now = image::open(b.join("p.png"))?;
     }
     let (nw, nh) = ((w as f64 * k).round() as u32, (h as f64 * k).round() as u32);
@@ -419,7 +466,7 @@ pub fn upscale_film(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result
     let gif = ext_of(src) == "gif";
     let k = size(st).min(4.0);
     let m = model(st, true)?;
-    helper::need(Helper::Upscale)?;
+    let engine = Engine::pick(Helper::Upscale, "enlarge", &plan(&m), "upscale.device")?;
     if (p.width.max(p.height) as f64 * k) > 8200.0 {
         bail!("The result would be larger than 8K");
     }
@@ -429,7 +476,7 @@ pub fn upscale_film(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result
     let (w, h) = ((p.width as f64 * k / 2.0).round() as u32 * 2, (p.height as f64 * k / 2.0).round() as u32 * 2);
     if gif {
         let out = t.0.join("out");
-        enlarge(&film.dir_only(&t.0)?, &out, st, &m, k, n, "png", Cx { say: &|f| (cx.say)(0.05 + f * 0.85), cancel: cx.cancel })?;
+        enlarge(&engine, &film.dir_only(&t.0)?, &out, st, &m, k, n, "png", Cx { say: &|f| (cx.say)(0.05 + f * 0.85), cancel: cx.cancel })?;
         let list = (0..n).fold(s("ffconcat version 1.0\n"), |l, i| l + &format!("file '{:06}.png'\noption framerate 100\nduration {:.4}\n", i + 1, film.at[i + 1] - film.at[i])) + &format!("file '{n:06}.png'\noption framerate 100\n");
         std::fs::write(out.join("list.txt"), list)?;
         let dst = to.file("gif");
@@ -450,7 +497,7 @@ pub fn upscale_film(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result
         for i in a..b {
             std::fs::rename(film.file(i), dir.join(format!("{:06}.jpg", i + 1)))?;
         }
-        enlarge(&dir, &out, st, &m, k, b - a, "jpg", Cx { say: &|f| (cx.say)(0.05 + (a as f32 + f * (b - a) as f32) / n as f32 * 0.92), cancel: cx.cancel })?;
+        enlarge(&engine, &dir, &out, st, &m, k, b - a, "jpg", Cx { say: &|f| (cx.say)(0.05 + (a as f32 + f * (b - a) as f32) / n as f32 * 0.92), cancel: cx.cancel })?;
         let crf = match prefs::get("video.quality").as_str() { "small" => 24, "best" => 15, _ => 19 };
         let args = split(&format!("-framerate {rate:.6} -start_number {} -i %06d.jpg -vf scale={w}:{h}:flags=lanczos:in_color_matrix=bt601:in_range=full:out_color_matrix=bt709:out_range=limited,format=yuv420p -c:v libx264 -preset fast -crf {crf} -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv", a + 1));
         ffmpeg(&args, &t.0.join(format!("{parts}.mkv")), (b - a) as f64 / rate, Some(&out), Cx { say: &|_| {}, cancel: cx.cancel })?;

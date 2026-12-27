@@ -31,7 +31,8 @@ pub const fn switch(key: &'static str, name: &'static str, says: &'static str, u
     Opt { key, name, says, how: How::Switch, usual }
 }
 
-const DEVICE: &[(&str, &str)] = &[("auto", "Automatic"), ("0", "First card"), ("1", "Second card"), ("cpu", "Processor")];
+/// `cuda` is only shown on a PC with an NVIDIA card.
+const DEVICE: &[(&str, &str)] = &[("auto", "Automatic"), ("cuda", "CUDA"), ("0", "First card"), ("1", "Second card"), ("cpu", "Processor")];
 
 pub static UPSCALE: &[Opt] = &[
     slide("upscale.scale", "Size", "How much larger a picture gets when you do not say", "2", 2.0, 8.0, 1.0, "x"),
@@ -48,7 +49,7 @@ pub static CUTOUT: &[Opt] = &[
     switch("cutout.clean", "Clean the rim", "Takes the colour of the old background out of hair and edges", "yes"),
     switch("cutout.trim", "Cut to the subject", "Removes the empty room around it", "no"),
     pick("cutout.save", "Save as", "Both keep the clear parts", "png", &[("png", "PNG"), ("webp", "WebP")]),
-    pick("cutout.device", "Runs on", "Which part of this PC does the work", "auto", &[("auto", "Automatic"), ("cpu", "Processor")]),
+    pick("cutout.device", "Runs on", "Which part of this PC does the work", "auto", &[("auto", "Automatic"), ("cuda", "CUDA"), ("cpu", "Processor")]),
 ];
 pub static SMOOTH: &[Opt] = &[
     pick("smooth.gif", "GIF speed", "Frames per second of a smooth GIF", "50", &[("25", "25"), ("33", "33"), ("50", "50")]),
@@ -64,11 +65,13 @@ pub static SPEECH: &[Opt] = &[
         ("ar", "Arabic"), ("tr", "Turkish"), ("ru", "Russian"), ("uk", "Ukrainian"), ("hi", "Hindi"), ("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean"),
     ]),
     switch("speech.english", "Translate to English", "Writes English whatever is spoken", "no"),
+    pick("speech.device", "Runs on", "Which part of this PC does the work", "auto", &[("auto", "Automatic"), ("cuda", "CUDA"), ("cpu", "Processor")]),
     slide("speech.line", "Line length", "Characters in one line of subtitles", "42", 20.0, 90.0, 1.0, ""),
 ];
 pub static VIDEO: &[Opt] = &[
     pick("video.quality", "Video quality", "Better looks need larger files", "good", &[("small", "Small"), ("good", "Good"), ("best", "Best")]),
-    pick("video.encoder", "Encode with", "A graphics card is faster, the processor makes smaller files", "cpu", &[("cpu", "Processor"), ("gpu", "Graphics card")]),
+    pick("video.encoder", "Films are made by", "A graphics card is faster (NVENC, AMF or Quick Sync), the processor makes smaller files", "cpu", &[("cpu", "Processor"), ("gpu", "Graphics card")]),
+    switch("video.read", "Read films on the card", "Helps when the processor is weak, slows a strong one down", "no"),
     pick("gif.width", "GIF size", "Longest side of a GIF made from a video", "560", &[("360", "360"), ("480", "480"), ("560", "560"), ("800", "800"), ("1200", "1200"), ("0", "Same as the video")]),
     pick("gif.fps", "GIF frames", "Frames per second of a GIF made from a video", "20", &[("10", "10"), ("15", "15"), ("20", "20"), ("25", "25"), ("33", "33"), ("50", "50")]),
 ];

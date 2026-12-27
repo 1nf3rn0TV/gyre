@@ -18,15 +18,17 @@ pub fn keep_com() {
 
 /// Whether this PC has an NVIDIA card, which is what CUDA needs.
 pub fn nvidia() -> bool {
-    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // for pictures of the pages, and for tests
+    std::env::var_os("GYRE_NVIDIA").map_or_else(|| nvidia_memory() > 0, |v| v == "1")
+}
+
+/// How much memory the largest NVIDIA card has. None is 0.
+pub fn nvidia_memory() -> u64 {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    static HAS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| {
-        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-        // for pictures of the pages, and for tests
-        if let Some(v) = std::env::var_os("GYRE_NVIDIA") {
-            return v == "1";
-        }
-        let Ok(f) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return false };
-        (0..).map_while(|i| unsafe { f.EnumAdapters1(i) }.ok()).any(|a| unsafe { a.GetDesc1() }.is_ok_and(|d| d.VendorId == 0x10DE && d.Flags & 2 == 0))
+        let Ok(f) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return 0 };
+        (0..).map_while(|i| unsafe { f.EnumAdapters1(i) }.ok()).filter_map(|a| unsafe { a.GetDesc1() }.ok()).filter(|d| d.VendorId == 0x10DE && d.Flags & 2 == 0).map(|d| (d.DedicatedVideoMemory as u64).max(1)).max().unwrap_or(0)
     })
 }
 
