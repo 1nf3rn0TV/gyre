@@ -28,7 +28,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Background | Remove, White, Black, Blur, Colour |
 | Enhance | Upscale 2x, Upscale 4x, Sharpen, Auto, Denoise, Gray, Sepia, Invert, Scan |
 | Hide | Faces, Private data, All text, By hand |
-| Read | Copy text, QR code, Text file, Word file |
+| Read | Copy text, QR code, Text file, Word file, Translate |
 | Info | Edit, Take it all out, Shift the time |
 | Print | 10 x 15, 13 x 18, 20 x 25, A4, Letter, Wallet, Passport 35 x 45, Passport 2 x 2 in, Passport sheet, Wallet sheet, Print now |
 | Together (several files) | One PDF, PDF in your order, Collage, By hand, Side by side, Stack, Contact sheet, GIF, Video |
@@ -88,7 +88,7 @@ MP4, MOV, MKV, WebM, AVI and more.
 | Speed | 0.25x, 0.5x, 0.75x, 1.25x, 1.5x, 2x, 4x, 10x, Reverse, Boomerang |
 | Smooth | 60 fps, 120 fps, 2x frames, Slow 2x, Slow 4x, Slow 8x |
 | Sound | Mute, Louder, Quieter, Even, Clear voice, Less noise, Replace, Add music, Take the sound |
-| Subtitles | Write and burn in, Write and add, Write a file, Text, Burn in a file, Add a file, Take out |
+| Subtitles | Write and burn in, Write and add, Write a file, Text, Burn in a file, Add a file, Take out, Translate |
 | Look | Steady, Upscale 2x, Colour file, S-Log3, Gray, Sharpen, Denoise, Fade in and out |
 | Edit | Text, Meme, Draw, Frame, Watermark, Signed, Logo, Title and author, Take info out |
 | Pictures | Best, First, Middle, Last, Every second, Every scene, Every frame, Sheet, Motion photo, Live Photo |
@@ -123,7 +123,7 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Channels | Mono, Stereo, Left only, Right only, Swap, Split |
 | Pitch | +1, +2, +5, +12, -1, -2, -5, -12 |
 | Effects | Slowed + reverb, Nightcore, Bass, Treble, Reverb, Echo, 8D, Phone, Robot, Reverse |
-| Text | Text file, Copy text, Subtitles |
+| Text | Text file, Copy text, Subtitles, Translate |
 | Join (several files) | One after the other, In your order, Blended, At the same time |
 
 ## MIDI
@@ -163,6 +163,7 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Look | Gray, Flatten, Clean scan, All as pictures, Trim edges, By hand, For archives, Pictures inside, Edit info, No info |
 | Read | Copy text, Searchable, QR code, Word count |
 | Edit | Draw, Text, Sign, Hide, Hide private data |
+| Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
 | Join (several files) | One after the other, In your order |
 
 ## Documents
@@ -191,6 +192,7 @@ Word, OpenDocument, RTF, Markdown, HTML, text, e-books, comics and mail.
 | Password |  |
 | Info (DOCX, EPUB, ODT) |  |
 | Pictures | PNG, JPG |
+| Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
 | QR code (Markdown, HTML, TXT) |  |
 | Mend (Markdown, TXT) |  |
 | Minify (HTML) |  |
@@ -219,6 +221,7 @@ PowerPoint and OpenDocument.
 | Read | Copy text, Word count |
 | Handout | Two per sheet, Four per sheet |
 | Password |  |
+| Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
 | Join (several files) |  |
 
 ## Spreadsheets
@@ -245,6 +248,7 @@ Excel, OpenDocument, CSV and TSV.
 | Compress (XLSX, ODS) |  |
 | Take out (XLSX, ODS) |  |
 | Info (XLSX, ODS) |  |
+| Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
 | Mend (CSV) |  |
 | Join (several files) | One after the other, In your order |
 
@@ -314,6 +318,7 @@ SRT, VTT, ASS, LRC and more.
 | Shift | +0.5 s, +1 s, +2 s, +5 s, -0.5 s, -1 s, -2 s, -5 s, Other, 25 to 24 fps, 24 to 25 fps |
 | Clean |  |
 | Mend |  |
+| Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
 | Join (several files) |  |
 
 ## Archives

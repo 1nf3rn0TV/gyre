@@ -31,6 +31,10 @@ pub enum Helper {
     Links,
     /// Links that lead to this PC.
     Tunnel,
+    /// Documents in another language.
+    Translate,
+    /// The same on NVIDIA cards.
+    CudaTranslate,
 }
 
 /// Something is missing that Gyre can fetch. The app turns this into a question.
@@ -485,6 +489,98 @@ static CUDA: Info = Info {
     models: &[],
     opts: &[],
 };
+macro_rules! llama {
+    ($f:literal) => {
+        concat!("https://github.com/ggml-org/llama.cpp/releases/download/b13368/", $f)
+    };
+}
+macro_rules! hy {
+    ($f:literal) => {
+        concat!("https://huggingface.co/tencent/", $f)
+    };
+}
+const LLAMA_FILES: &[(&str, &str)] = &[("*.dll", ""), ("llama-server.exe", "llama-server.exe")];
+static TRANSLATE: Info = Info {
+    name: "Hy-MT3",
+    does: "Puts documents, web pages, tables and subtitles into a hundred languages. Nothing leaves this PC",
+    mb: if X64 { 30 } else { 19 },
+    home: "https://huggingface.co/tencent/Hy-MT3-1.8B",
+    licence: "MIT and Apache-2.0",
+    folder: "translate",
+    main: "llama-server.exe",
+    parts: &[if X64 {
+        Part::Whole(llama!("llama-b13368-bin-win-vulkan-x64.zip"), "77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07", LLAMA_FILES)
+    } else {
+        Part::Whole(llama!("llama-b13368-bin-win-vulkan-arm64.zip"), "2ec662c8493b390b331fd7ac5162a7841f8c41555422f30767326817c0947400", LLAMA_FILES)
+    }],
+    models: &[
+        Model {
+            id: "small",
+            name: "Good",
+            says: "The right choice for most PCs",
+            mb: 1286,
+            licence: "Apache-2.0",
+            file: "Hy-MT3-1.8B-Q4_K_M.gguf",
+            parts: &[Part::File(hy!("Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf"), "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942", "Hy-MT3-1.8B-Q4_K_M.gguf")],
+        },
+        Model {
+            id: "large",
+            name: "Best",
+            says: "Finer wording, for a graphics card with 8 GB or more",
+            mb: 4908,
+            licence: "Apache-2.0",
+            file: "Hy-MT3-7B-Q4_K_M.gguf",
+            parts: &[Part::File(hy!("Hy-MT3-7B-GGUF/resolve/4447cb3fa166b0a9b7219fe942a7fa979ac46423/Hy-MT3-7B-Q4_K_M.gguf"), "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9", "Hy-MT3-7B-Q4_K_M.gguf")],
+        },
+    ],
+    opts: prefs::TRANSLATE,
+};
+static CUDA_TRANSLATE: Info = Info {
+    name: "llama.cpp with CUDA",
+    does: "Runs translation on CUDA. It uses your NVIDIA card without it as well, so take it for long books",
+    mb: 745,
+    home: "https://github.com/ggml-org/llama.cpp",
+    licence: "MIT, and NVIDIA's own for its libraries",
+    folder: "cuda-translate",
+    main: "llama-server.exe",
+    parts: &[
+        Part::Whole(llama!("llama-b13368-bin-win-cuda-12.4-x64.zip"), "3295675782a69300436556f588fc56c3bd09200c6c9a259aca1114c0bcd56654", LLAMA_FILES),
+        Part::Whole(llama!("cudart-llama-bin-win-cuda-12.4-x64.zip"), "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", &[("*.dll", "")]),
+    ],
+    models: &[],
+    opts: &[],
+};
+/// Microsoft's C++ libraries, signed by Microsoft. A fresh Windows has none, and some of these programs do not start
+/// without them. They lie beside the program that needs them, so nothing in Windows is changed.
+static RUNTIME: Part = if X64 {
+    Part::Some(wheel!("98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl"), &[
+        ("msvc_runtime-14.51.36231.data/data/msvcp140.dll", "msvcp140.dll", "7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca"),
+        ("msvc_runtime-14.51.36231.data/data/msvcp140_1.dll", "msvcp140_1.dll", "206c931bf90fdad8816de3b5e2ef80b2bcaa9406c89ecc05fe6fddffe251e982"),
+        ("msvc_runtime-14.51.36231.data/data/vcomp140.dll", "vcomp140.dll", "95d4ce4a6802d1e18b5e0e1722cc30ea72ca7e033f83828f05c0b7b993fe7cbf"),
+        ("msvc_runtime-14.51.36231.data/data/Scripts/vcruntime140.dll", "vcruntime140.dll", "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"),
+        ("msvc_runtime-14.51.36231.data/data/Scripts/vcruntime140_1.dll", "vcruntime140_1.dll", "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e"),
+    ])
+} else {
+    Part::Some(wheel!("c3/45/040bef8f1c3e0e8ec10f7a3fae802bc9f14892201e579734ae04b8f85155/msvc_runtime-14.51.36231-cp312-cp312-win_arm64.whl"), &[
+        ("msvc_runtime-14.51.36231.data/data/msvcp140.dll", "msvcp140.dll", "167ceac85c2d726c4cd9e39b8881fafdc6de1520c0e67c4f6b271235f9d2a6c5"),
+        ("msvc_runtime-14.51.36231.data/data/msvcp140_1.dll", "msvcp140_1.dll", "c7713c2061b29d24de4874923522ada0815cfca80d09265c181e81d16c7c42d6"),
+        ("msvc_runtime-14.51.36231.data/data/vcomp140.dll", "vcomp140.dll", "c52d152f08e6224d90c235d2120e82742677406037fe641b758e2c4b14940c76"),
+        ("msvc_runtime-14.51.36231.data/data/Scripts/vcruntime140.dll", "vcruntime140.dll", "3c56f4167e2b3d8e6338497731e6aae8cd7ec46bd6789f9423a8d9cf9a630310"),
+        ("msvc_runtime-14.51.36231.data/data/Scripts/vcruntime140_1.dll", "vcruntime140_1.dll", "60c70e34e2e156f8bd214b92c2125c252e17d86ac8a25799ea1a4ecabde1d97c"),
+    ])
+};
+/// The oldest of these libraries that the programs were made for.
+const RUNTIME_SINCE: (u16, u16) = (14, 50);
+
+/// Whether Windows brings them itself, and new enough.
+fn has_runtime() -> bool {
+    static HAS: OnceLock<bool> = OnceLock::new();
+    *HAS.get_or_init(|| {
+        let at = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:/Windows".into())).join("System32");
+        files(std::slice::from_ref(&RUNTIME)).iter().all(|f| crate::win::version(&at.join(f)).is_some_and(|v| v >= RUNTIME_SINCE))
+    })
+}
+
 static CUDA_SPEECH: Info = Info {
     name: "Whisper with CUDA",
     does: "Runs speech to text on your NVIDIA card instead of the processor, which is many times faster",
@@ -503,7 +599,7 @@ static CUDA_SPEECH: Info = Info {
 };
 
 impl Helper {
-    pub const ALL: [Helper; 16] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Tunnel, Helper::Cuda, Helper::CudaSpeech];
+    pub const ALL: [Helper; 18] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Translate, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Tunnel, Helper::Cuda, Helper::CudaSpeech, Helper::CudaTranslate];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -523,6 +619,8 @@ impl Helper {
             Helper::CudaSpeech => &CUDA_SPEECH,
             Helper::Links => &LINKS,
             Helper::Tunnel => &TUNNEL,
+            Helper::Translate => &TRANSLATE,
+            Helper::CudaTranslate => &CUDA_TRANSLATE,
         }
     }
     /// What it is for, in the words of the pages.
@@ -544,11 +642,17 @@ impl Helper {
             Helper::CudaSpeech => "NVIDIA for speech",
             Helper::Links => "Films from links",
             Helper::Tunnel => "Links to this PC",
+            Helper::Translate => "Translation",
+            Helper::CudaTranslate => "NVIDIA for translation",
         }
     }
     /// Those that make sense on this PC.
     pub fn offered() -> Vec<Helper> {
         Helper::ALL.into_iter().filter(|h| (!h.cuda() || X64 && crate::win::nvidia()) && !crate::policy::refuses(*h)).collect()
+    }
+    /// Whether it was made with Microsoft's C++ libraries outside of it.
+    fn wants_runtime(self) -> bool {
+        matches!(self, Helper::Whisper | Helper::Cuda | Helper::CudaSpeech | Helper::Translate | Helper::CudaTranslate)
     }
     /// Ticked at first, because many tools want it.
     pub fn usual(self) -> bool {
@@ -556,7 +660,7 @@ impl Helper {
     }
     /// Only for NVIDIA cards.
     pub fn cuda(self) -> bool {
-        matches!(self, Helper::Cuda | Helper::CudaSpeech)
+        matches!(self, Helper::Cuda | Helper::CudaSpeech | Helper::CudaTranslate)
     }
     /// A short name for command lines and settings.
     pub fn id(self) -> &'static str {
@@ -729,6 +833,7 @@ pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
         let work = dir().join(format!("{}.new", i.folder));
         std::fs::create_dir_all(&work)?;
         parts(i.parts, &work, Cx { say: &|f| (cx.say)(f * first), cancel: cx.cancel })?;
+        if h.wants_runtime() && !has_runtime() { parts(std::slice::from_ref(&RUNTIME), &work, Cx { say: &|_| {}, cancel: cx.cancel })?; }
         merge(&work, &folder(h))?;
         tools::look_again();
     }
@@ -773,6 +878,16 @@ pub fn save(h: Helper, to: &std::path::Path, cx: Cx) -> Result<()> {
         std::fs::copy(f, &dst)?;
         list.insert(name.to_string_lossy().replace('\\', "/"), net::hash_file(f)?.into());
         (cx.say)((i + 1) as f32 / files.len() as f32);
+    }
+    // the PC that takes it from here may have less in its Windows than this one
+    if h.wants_runtime() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:/Windows".into())).join("System32");
+        for f in self::files(std::slice::from_ref(&RUNTIME)).into_iter().filter(|f| !from.join(f).is_file()) {
+            let (src, dst) = (system.join(f), to.join("files").join(f));
+            if !src.is_file() { continue; }
+            std::fs::copy(&src, &dst)?;
+            list.insert(f.into(), net::hash_file(&dst)?.into());
+        }
     }
     // the list comes last, so a shelf without one is not whole
     std::fs::write(to.join(LIST), serde_json::to_string_pretty(&serde_json::json!({ "module": h.id(), "gyre": env!("CARGO_PKG_VERSION"), "files": list }))?)?;
@@ -1015,6 +1130,15 @@ mod tests {
         assert_eq!(wanted("Release/ggml.dll", p).as_deref(), Some("ggml.dll"));
         assert_eq!(wanted("ffmpeg-8/bin/ffmpeg.exe", p).as_deref(), Some("ffmpeg.exe"));
         assert_eq!(wanted("ffmpeg-8/doc/ffmpeg.exe.html", p), None);
+    }
+
+    /// `cargo test -p gyre-tools the_runtime -- --ignored`: Microsoft's libraries arrive as they should be.
+    #[test]
+    #[ignore]
+    fn the_runtime_arrives() {
+        let t = crate::Temp::new().unwrap();
+        parts(std::slice::from_ref(&RUNTIME), &t.0, crate::tests::cx()).unwrap();
+        for f in files(std::slice::from_ref(&RUNTIME)) { assert_eq!(crate::win::version(&t.0.join(f)), Some((14, 51)), "{f}"); }
     }
 
     #[test]

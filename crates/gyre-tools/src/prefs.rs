@@ -72,6 +72,18 @@ pub static SPEECH: &[Opt] = &[
     pick("speech.device", "Runs on", "Which part of this PC does the work", "auto", &[("auto", "Automatic"), ("cuda", "CUDA"), ("cpu", "Processor")]),
     slide("speech.line", "Line length", "Characters in one line of subtitles", "42", 20.0, 90.0, 1.0, ""),
 ];
+pub static TRANSLATE: &[Opt] = &[
+    pick("ai.to", "Into", "What Translate makes of a file when no language is picked", "auto", &[
+        ("auto", "Language of Windows"), ("en", "English"), ("fr", "French"), ("es", "Spanish"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"), ("pl", "Polish"), ("cs", "Czech"),
+        ("sv", "Swedish"), ("da", "Danish"), ("nb", "Norwegian"), ("fi", "Finnish"), ("el", "Greek"), ("hu", "Hungarian"), ("ro", "Romanian"), ("uk", "Ukrainian"), ("ru", "Russian"), ("tr", "Turkish"),
+        ("ar", "Arabic"), ("he", "Hebrew"), ("fa", "Persian"), ("hi", "Hindi"), ("bn", "Bengali"), ("ur", "Urdu"), ("zh", "Chinese"), ("zh-Hant", "Traditional Chinese"), ("ja", "Japanese"), ("ko", "Korean"),
+        ("vi", "Vietnamese"), ("th", "Thai"), ("id", "Indonesian"),
+    ]),
+    pick("ai.device", "Runs on", "A graphics card is many times faster", "auto", &[("auto", "Automatic"), ("cpu", "Processor")]),
+    pick("ai.by", "Done by", "Automatic takes this module when it is there, else Ollama or LM Studio", "auto", &[("auto", "Automatic"), ("module", "This module"), ("other", "Another AI")]),
+    Opt { key: "ai.server", name: "Address of the other AI", says: "Only one on this PC or in your own network", how: How::Text("found by itself"), usual: "" },
+    Opt { key: "ai.model", name: "Its model", says: "Empty takes one that fits", how: How::Text("such as qwen3:4b"), usual: "" },
+];
 pub static VIDEO: &[Opt] = &[
     pick("video.quality", "Video quality", "Better looks need larger files", "good", &[("small", "Small"), ("good", "Good"), ("best", "Best")]),
     pick("video.encoder", "Films are made by", "A graphics card is faster (NVENC, AMF or Quick Sync), the processor makes smaller files", "cpu", &[("cpu", "Processor"), ("gpu", "Graphics card")]),
@@ -130,7 +142,7 @@ pub static TABLES: &[Opt] = &[
 ];
 
 /// Every group, with its title.
-pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Tables", TABLES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED), ("", LENT)];
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Tables", TABLES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Translation", TRANSLATE), ("Films from links", LINKS), ("Downloads", LOADS), ("Devices", DEVICES), ("", LOADED), ("", LENT)];
 
 type Group = (&'static str, &'static [Opt]);
 static MORE: OnceLock<&'static [Group]> = OnceLock::new();

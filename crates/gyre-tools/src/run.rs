@@ -165,6 +165,7 @@ pub fn word(steps: &[Step]) -> String {
             ("stamp", _) => "marked".into(),
             ("print", a) => format!("print {}", a.replace(['/', '\\', ':'], "x")),
             ("motion", _) => "moving".into(),
+            ("translate", a) => crate::translate::word(a),
             ("mend", _) => "mended".into(),
             (v, _) => v.to_string(),
         };
@@ -277,6 +278,8 @@ fn picture(src: &Path, steps: &[Step], to: &To, password: &str, cx: Cx) -> Resul
             "info" if first.args.is_empty() => return says(show(&facts(src, password, cx)?)),
             "info" => return files(vec![tags::write(src, first, to, cx)?]),
             "rare" => return files(rare::preset(src, first.arg(0), to, password, cx)?),
+            // the words in a picture are read, and said in another language
+            "translate" => return says(crate::translate::say(&win::read_text(&open_picture(src, cx)?)?, first.arg(0), cx).map_err(|e| if e.to_string().starts_with("There are no words") { anyhow!("There is no text in this picture") } else { e })?),
             "extract" => {
                 let b = std::fs::read(src)?;
                 let p = to.named("film", "mp4");
@@ -441,6 +444,24 @@ fn step_in(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, again: bo
             return says(if st.verb == "count" { format!("Words: {}", all.join(" ").split_whitespace().count()) } else { all.join("\r\n\r\n") }).map_err(|_| anyhow!("There is no text in these pictures"));
         }
         "count" => return says(show(&doc::count(src, password, cx)?)),
+        // what is said becomes subtitles first
+        "translate" if matches!(kind, Kind::Audio | Kind::Video) => {
+            let t = Temp::new()?;
+            let half = |f: f32| (cx.say)(f * 0.5);
+            let p = av::to(src, kind, "srt", &to_step("srt"), &To { dir: t.0.clone(), stem: to.stem.clone(), word: String::new(), draft: true }, Cx { say: &half, cancel: cx.cancel })?;
+            return files(vec![crate::translate::file(&p, Kind::Subs, st.arg(0), to, "", Cx { say: &|f| (cx.say)(0.5 + f * 0.5), cancel: cx.cancel })?]);
+        }
+        "translate" => {
+            // old files become new ones first, so that everything stays where it is on the page
+            let new = match ext.as_str() { "doc" | "dot" | "rtf" | "wps" => "docx", "ppt" | "pps" => "pptx", "xls" | "xlsb" => "xlsx", _ => "" };
+            if !new.is_empty() && password.is_empty() {
+                let t = Temp::new()?;
+                if let [p] = &convert(src, kind, &to_step(new), &To { dir: t.0.clone(), stem: to.stem.clone(), word: String::new(), draft: true }, "", Cx { say: &|_| {}, cancel: cx.cancel })?[..] {
+                    return files(vec![crate::translate::file(p, kind_of(p), st.arg(0), to, "", cx)?]);
+                }
+            }
+            return files(vec![crate::translate::file(src, kind, st.arg(0), to, password, cx)?]);
+        }
         "parts" => return files(vec![archive::cut(src, st.num_or(0, 25e6) as u64, to, cx)?]),
         "rare" => return files(rare::preset(src, st.arg(0), to, password, cx)?),
         "info" if kind != Kind::Pdf && tags::can(src) => return files(vec![tags::write(src, st, to, cx)?]),
@@ -897,7 +918,7 @@ pub fn qr(t: &str) -> Result<String> {
 
 /// The modules a recipe needs for these files and that are not there yet.
 pub fn missing(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
-    needed(files, recipe).into_iter().filter(|h| !helper::is_ready(*h) && !policy::refuses(*h)).collect()
+    needed(files, recipe).into_iter().filter(|h| !helper::is_ready(*h) && !policy::refuses(*h) && !(*h == Helper::Translate && crate::ai::ready())).collect()
 }
 
 /// Whether the company lets nobody do this.
@@ -915,6 +936,7 @@ fn needed(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
             "smooth" | "slow" => add(Helper::Rife),
             "rare" => add(Helper::Rare),
             "upscale" => add(Helper::Upscale),
+            "translate" => { add(Helper::Translate); if kinds.iter().any(|k| matches!(k, Kind::Audio | Kind::Video)) && recipe.first() == "translate" { add(Helper::Whisper); } }
             "background" => add(Helper::Cutout),
             "to" => for (f, k) in files.iter().zip(&kinds) {
                 let (e, t) = (ext_of(f), usual(s.arg(0)));

@@ -150,6 +150,8 @@ struct Work {
 
 impl Work {
     fn new(what: &str, model: &Path, dir: &Path) -> Result<Work> {
+        // Microsoft's libraries that lie beside it count when Windows has none. Once loaded, they are found by name
+        for f in ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll"] { win::preload(&dir.join(f)); }
         // it can report to its makers how it is used; it must not
         let env = ort::init_from(dir.join("onnxruntime.dll")).map_err(|e| anyhow!("{e}"))?.with_name("gyre").with_telemetry(false).build().map_err(bad)?;
         let mut w = Work { model: model.into(), net: None, deep: false, tile: 0, env };

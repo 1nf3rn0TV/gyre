@@ -330,7 +330,7 @@ impl Drop for Turn {
 }
 
 fn heavy(job: &Job) -> bool {
-    job.files.iter().any(|f| matches!(kind_of(f), Kind::Video | Kind::Gif | Kind::Audio)) || job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "upscale" | "background" | "film"))
+    job.files.iter().any(|f| matches!(kind_of(f), Kind::Video | Kind::Gif | Kind::Audio)) || job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "upscale" | "background" | "film" | "translate"))
 }
 
 fn work(job: &Job) -> Result<Finished> {

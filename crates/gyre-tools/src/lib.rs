@@ -1,5 +1,6 @@
 //! Everything Gyre can do to a file, apart from the wheel itself.
 
+pub mod ai;
 pub mod archive;
 pub mod av;
 pub mod data;
@@ -40,6 +41,7 @@ pub mod subs;
 pub mod svg;
 pub mod tags;
 pub mod text;
+pub mod translate;
 pub mod win;
 pub mod xml;
 

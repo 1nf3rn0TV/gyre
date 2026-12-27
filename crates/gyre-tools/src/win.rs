@@ -358,6 +358,41 @@ pub fn run_model(model: &Path, side: usize, input: &[f32], processor: bool) -> R
         .map_or_else(|| go(LearningModelDeviceKind::Cpu).map_err(|e| anyhow!("The model did not run: {}", e.message())), Ok)
 }
 
+/// The first two numbers of the version of a program or library.
+pub fn version(file: &Path) -> Option<(u16, u16)> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO};
+    let name = HSTRING::from(file.as_os_str());
+    unsafe {
+        let n = GetFileVersionInfoSizeW(&name, None);
+        if n == 0 { return None; }
+        let mut b = vec![0u8; n as usize];
+        GetFileVersionInfoW(&name, None, n, b.as_mut_ptr() as _).ok()?;
+        let (mut p, mut long) = (std::ptr::null_mut(), 0);
+        if !VerQueryValueW(b.as_ptr() as _, windows::core::w!("\\"), &mut p, &mut long).as_bool() || (long as usize) < size_of::<VS_FIXEDFILEINFO>() { return None; }
+        let v = (p as *const VS_FIXEDFILEINFO).read_unaligned().dwFileVersionMS;
+        Some(((v >> 16) as u16, v as u16))
+    }
+}
+
+/// Load a library and keep it, so that others that ask for it by name get this one.
+pub fn preload(file: &Path) {
+    if file.is_file() {
+        let _ = unsafe { windows::Win32::System::LibraryLoader::LoadLibraryW(&HSTRING::from(file.as_os_str())) };
+    }
+}
+
+/// The language of Windows, such as `fr-FR`.
+pub fn language() -> String {
+    let mut b = [0u16; 85];
+    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut b) } as usize;
+    String::from_utf16_lossy(&b[..n.saturating_sub(1)])
+}
+
+/// A word nobody can guess, for a key.
+pub fn random_word(n: usize) -> Result<String> {
+    Ok(random(n)?.iter().map(|b| char::from(b"abcdefghijklmnopqrstuvwxyz234567"[*b as usize % 32])).collect())
+}
+
 /// Bytes nobody can guess.
 pub fn random(n: usize) -> Result<Vec<u8>> {
     use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};

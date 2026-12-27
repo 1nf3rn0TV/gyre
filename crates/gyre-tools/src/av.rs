@@ -880,7 +880,12 @@ fn hear(exe: &Path, model: &Path, dir: &Path, language: &str, cx: Cx) -> Result<
     if out.trim().is_empty() {
         bail!("No words were heard");
     }
-    Ok(out)
+    // a pause sometimes becomes a line with nothing but a full stop
+    let mut cues = crate::subs::read(&out, "srt");
+    let n = cues.len();
+    cues.retain(|c| c.text.chars().any(|c| c.is_alphanumeric() || c == '♪'));
+    if cues.is_empty() { bail!("No words were heard") }
+    if cues.len() < n { crate::subs::write(&cues, "srt") } else { Ok(out) }
 }
 
 // ---------- sound of a video ----------

@@ -138,6 +138,7 @@ Read = read
 > QR code = read codes
 > Text file = to txt
 > Word file = to docx
+> Translate (say it in another language) = translate
 > {*motion} Hidden film (take the film out) = extract
 Info = edit info
 > Edit (title, author, date) = edit info
@@ -385,6 +386,7 @@ Subtitles = subs burn
 > Burn in a file = subs burn "?file:srt vtt ass ssa sbv:Subtitles"
 > Add a file = subs add "?file:srt vtt ass ssa sbv:Subtitles"
 > Take out = subs take
+> Translate (write them in another language) = translate
 Look = look steady
 > Steady = look steady
 > Upscale 2x = upscale 2x
@@ -520,6 +522,7 @@ Text = to txt
 > Text file = to txt
 > Copy text = read
 > Subtitles = to srt
+> Translate (subtitles in another language) = translate
 
 [midi convert]
 MP3 = to mp3
@@ -619,6 +622,18 @@ Edit = edit draw
 > Sign = edit sign
 > Hide = edit redact
 > Hide private data (hide private data) = redact personal
+Translate (translate into another language) = translate
+> English = translate english
+> French = translate french
+> Spanish = translate spanish
+> German = translate german
+> Italian = translate italian
+> Portuguese = translate portuguese
+> Dutch = translate dutch
+> Arabic = translate arabic
+> Chinese = translate chinese
+> Japanese = translate japanese
+> Other = translate "?text:Language, such as Polish"
 
 [doc convert]
 PDF = to pdf
@@ -655,6 +670,18 @@ Password = to pdf | password set "?password:Password for the PDF"
 Pictures = to png
 > PNG = to png
 > JPG = to jpg
+{! pst ost mbox cbz cbr cb7 cbt} Translate (translate into another language) = translate
+> {! pst ost mbox cbz cbr cb7 cbt} English = translate english
+> {! pst ost mbox cbz cbr cb7 cbt} French = translate french
+> {! pst ost mbox cbz cbr cb7 cbt} Spanish = translate spanish
+> {! pst ost mbox cbz cbr cb7 cbt} German = translate german
+> {! pst ost mbox cbz cbr cb7 cbt} Italian = translate italian
+> {! pst ost mbox cbz cbr cb7 cbt} Portuguese = translate portuguese
+> {! pst ost mbox cbz cbr cb7 cbt} Dutch = translate dutch
+> {! pst ost mbox cbz cbr cb7 cbt} Arabic = translate arabic
+> {! pst ost mbox cbz cbr cb7 cbt} Chinese = translate chinese
+> {! pst ost mbox cbz cbr cb7 cbt} Japanese = translate japanese
+> {! pst ost mbox cbz cbr cb7 cbt} Other = translate "?text:Language, such as Polish"
 
 [slides convert]
 PDF = to pdf
@@ -680,6 +707,18 @@ Handout = to pdf | pages four
 > Four per sheet = to pdf | pages four
 Password = to pdf | password set "?password:Password for the PDF"
 + Join = pdf
+Translate (translate into another language) = translate
+> English = translate english
+> French = translate french
+> Spanish = translate spanish
+> German = translate german
+> Italian = translate italian
+> Portuguese = translate portuguese
+> Dutch = translate dutch
+> Arabic = translate arabic
+> Chinese = translate chinese
+> Japanese = translate japanese
+> Other = translate "?text:Language, such as Polish"
 
 [sheet convert]
 Excel = to xlsx
@@ -713,6 +752,18 @@ Split = split
 {xlsx ods} Take out = extract
 {xlsx xlsm ods} Info = edit info
 {csv tsv} Mend (mend broken letters) = mend
+Translate (translate into another language) = translate
+> English = translate english
+> French = translate french
+> Spanish = translate spanish
+> German = translate german
+> Italian = translate italian
+> Portuguese = translate portuguese
+> Dutch = translate dutch
+> Arabic = translate arabic
+> Chinese = translate chinese
+> Japanese = translate japanese
+> Other = translate "?text:Language, such as Polish"
 
 [data convert]
 JSON = to json
@@ -775,6 +826,18 @@ Shift = shift 1
 Clean = clean
 Mend = mend
 + Join = join
+Translate (translate into another language) = translate
+> English = translate english
+> French = translate french
+> Spanish = translate spanish
+> German = translate german
+> Italian = translate italian
+> Portuguese = translate portuguese
+> Dutch = translate dutch
+> Arabic = translate arabic
+> Chinese = translate chinese
+> Japanese = translate japanese
+> Other = translate "?text:Language, such as Polish"
 
 [archive convert]
 Unpack = extract
