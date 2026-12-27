@@ -1403,6 +1403,15 @@ pub mod tests {
                 self.s.frame(&self.gpu, &self.text, &mut self.settings, &mut self.worn).unwrap();
             }
         }
+        /// Draw until so many seconds have passed for what moves. A slow machine draws few pictures, and each one moves
+        /// things by a twentieth of a second at most, so a clock on the wall would be too early there.
+        fn pass(&mut self, seconds: f32) {
+            let mut t = 0.0;
+            while t < seconds {
+                self.frames(1);
+                t += self.s.ui.dt;
+            }
+        }
         fn go(&mut self, x: f32, y: f32) {
             let k = self.s.ui.scale;
             self.s.ui.hear(Heard::Move((x * k) as i32, (y * k) as i32));
@@ -1611,16 +1620,13 @@ pub mod tests {
         // it stands in the middle of the strip, with one of Gyre's own beside it
         let w = h.s.surface.size.0 as f32 / h.s.ui.scale;
         let corner = |d: f32| (SIDE + (w - SIDE) / 2.0 - 10.0 + changer::place(d) + changer::size(d) / 2.0 - 5.0, bottom - changer::STRIP - changer::size(d) / 2.0 + 5.0);
-        let since = Instant::now();
-        // the strip slides in after another page, and only then has its keys
-        while since.elapsed().as_millis() < 900 { h.frames(1); }
+        h.pass(0.9);
         let (x, y) = corner(-1.0);
         h.click(x, y);
         assert_eq!(h.s.shelf.len(), last + 1, "the ones that came with Gyre stay");
         assert_eq!(h.s.at, last - 1, "it is only shown");
         h.s.show(last);
-        let since = Instant::now();
-        while since.elapsed().as_millis() < 900 { h.frames(1); }
+        h.pass(0.9);
         let (x, y) = corner(0.0);
         h.click(x, y);
         assert!(h.s.shelf.len() == last && !dir.exists(), "it is gone: {:?}", h.s.note.as_ref().map(|n| &n.text));

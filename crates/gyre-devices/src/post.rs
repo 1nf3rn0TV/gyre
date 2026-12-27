@@ -214,18 +214,30 @@ impl Parcel {
         got.insert((item, part), (from, false));
         true
     }
+    /// So much of a part is on the disk while the rest still comes in. Many parts are open at a time, and without this
+    /// all of them would begin again after a sudden end.
+    fn far(&self, item: u32, part: u32, n: u32) {
+        let size = self.items()[item as usize].size;
+        let mut got = self.got.lock();
+        if n >= long(size, part) || got.get(&(item, part)).is_some_and(|o| o.1 || o.0 >= n) { return; }
+        got.insert((item, part), (n, false));
+        self.jot(item, part, n);
+    }
+    /// One line in the list of what arrived. A small file needs none, its length says it.
+    fn jot(&self, item: u32, part: u32, n: u32) {
+        if parts(self.items()[item as usize].size) < 2 || n == 0 { return; }
+        let mut b = part.to_le_bytes().to_vec();
+        b.extend(n.to_le_bytes());
+        let f = std::fs::OpenOptions::new().create(true).append(true).open(self.work().join(format!("{item}.map")));
+        let _ = f.and_then(|mut f| f.write_all(&b));
+    }
     /// Note how far this part is. True when it was the last one.
     fn note(&self, item: u32, part: u32, n: u32) -> bool {
         let size = self.items()[item as usize].size;
         let whole = n == long(size, part);
         let mut got = self.got.lock();
         if got.insert((item, part), (n, whole)).is_some_and(|o| o.1) { return false; }
-        if parts(size) > 1 && n > 0 {
-            let mut b = part.to_le_bytes().to_vec();
-            b.extend(n.to_le_bytes());
-            let f = std::fs::OpenOptions::new().create(true).append(true).open(self.work().join(format!("{item}.map")));
-            let _ = f.and_then(|mut f| f.write_all(&b));
-        }
+        self.jot(item, part, n);
         whole && self.left.fetch_sub(1, Relaxed) == 1
     }
 }
@@ -544,10 +556,15 @@ impl Inner {
         let (send, mut take) = mpsc::channel::<Vec<u8>>(2);
         let path = p.work().join(h.item.to_string());
         let start = h.part as u64 * PART + h.from as u64;
+        let (q, item, part, mut there) = (p.clone(), h.item, h.part, h.from);
         let write = tokio::task::spawn_blocking(move || -> Result<()> {
             let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
             f.seek(SeekFrom::Start(start))?;
-            while let Some(b) = take.blocking_recv() { f.write_all(&b)?; }
+            while let Some(b) = take.blocking_recv() {
+                f.write_all(&b)?;
+                there += b.len() as u32;
+                q.far(item, part, there);
+            }
             Ok(())
         });
         let mut got = h.from;

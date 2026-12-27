@@ -128,6 +128,30 @@ fn files_go_from_one_to_the_other() {
     clean([a, b]);
 }
 
+/// Gyre is closed, or the PC goes off, in the middle of large pieces: what is on the disk counts all the same.
+#[test]
+fn a_sudden_end_loses_almost_nothing() {
+    let (a, b) = (one("Start"), one("End"));
+    link(&a, &b, true);
+    let f = a.home.join("film.bin");
+    std::fs::write(&f, vec![7u8; 400_000_000]).unwrap();
+    let p = a.d.send(&id(&b), vec![f], None).unwrap();
+    let have = |d: &Devices| d.parcels()[0].have.load(std::sync::atomic::Ordering::Relaxed);
+    until("a beginning", || !b.d.parcels().is_empty() && have(&b.d) > 40_000_000);
+    let had = have(&b.d);
+    let home = b.home.clone();
+    drop(b.d);
+    a.d.pause(&p);
+    std::thread::sleep(Duration::from_millis(400));
+    let d = Devices::open(&home, "x", set(&home), |_| {}).unwrap();
+    let kept = have(&d);
+    println!("{} of {} MB are still there", kept / 1_000_000, had / 1_000_000);
+    assert!(kept > had / 3, "{kept} of {had}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&home);
+    clean([a]);
+}
+
 #[test]
 fn it_goes_on_where_it_stopped() {
     let (a, b) = (one("Left"), one("Right"));
@@ -154,7 +178,7 @@ fn it_goes_on_where_it_stopped() {
     until("the rest", || p.is().over());
     assert_eq!((p.is(), p.why()), (Is::Done, String::new()));
     assert!(std::fs::read(home.join("in/film.bin")).unwrap() == big);
-    println!("went on after {} of {} MB", had / 1_000_000, big.len() / 1_000_000);
+    println!("went on after {} of {} MB, {} had come", had / 1_000_000, big.len() / 1_000_000, half / 1_000_000);
     drop(d);
     let _ = std::fs::remove_dir_all(&home);
     clean([a]);
