@@ -41,15 +41,19 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
     let grow = r / skin.number("size").max(1.0);
     let (font, weight, size) = (skin.font(), skin.number("font_weight"), skin.number("font_size") * grow);
     let n = w.count.max(1) as f32;
+    // full wheels have narrow slices, so all of their labels are a little smaller
+    let small = |n: usize| (9.0 / n as f32).sqrt().min(1.0);
+    // how wide a word can be in a slice: the slice's own width at the top, its depth at the side
+    // (a curved slice leaves a straight word less of both)
+    let bent = 1.0 / (1.0 + 0.16 * skin.shape.twist.abs());
+    let room = |x: f32, y: f32, chord: f32, deep: f32| bent / ((y / chord).powi(2) + (x / deep).powi(2)).sqrt() * x.hypot(y).max(0.01);
     let mut frame = Frame::new(skin, w, k.at, c.size, r, k.time, k.behind);
     let mut lines = Vec::new();
     for (i, l) in k.labels.iter().take(w.count).enumerate() {
-        let line = text.line(l, font, size, weight, r * 2.0, false)?;
+        let line = text.line(l, font, size * small(w.count), weight, r * 2.0, false)?;
         let (x, y, show, heat) = w.label(i, skin.shape.label_radius, skin.shape.open_turn);
-        let side = (x / x.hypot(y).max(0.01)).abs();
         let chord = if n > 2.0 { 2.0 * (std::f32::consts::PI / n).sin() * skin.shape.label_radius } else { 0.8 };
-        let room = (chord * (1.0 - side) + 0.60 * side).clamp(0.2, 0.8) * r * 0.94;
-        let fit = (room / line.w).min(1.0);
+        let fit = (room(x, y, chord * 0.84, 0.56).clamp(0.2, 0.8) * r / line.w).min(1.0);
         frame.slice[i][1] = line.w * fit * 0.5 / r;
         lines.push((line, x, y, show, heat, fit));
     }
@@ -57,11 +61,9 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         // the ring is about twice as far out, so its slices have a little more room than their angle says
         let chord = 2.0 * (std::f32::consts::PI / w.fan.sides() as f32 / 2.0).sin() * 1.38;
         for (i, l) in k.ring.iter().take(w.fan.count).enumerate() {
-            let line = text.line(l, font, size, weight, r * 2.0, false)?;
+            let line = text.line(l, font, size * small(w.fan.sides()), weight, r * 2.0, false)?;
             let (x, y, show, heat) = w.fan_label(i, skin.shape.label_radius, skin.shape.open_turn);
-            let side = (x / x.hypot(y).max(0.01)).abs();
-            let room = (chord * (1.0 - side) + 0.52 * side).clamp(0.3, 0.6) * r * 0.92;
-            let fit = (room / line.w).min(1.0);
+            let fit = (room(x, y, chord * 0.84, 0.46).clamp(0.2, 0.6) * r / line.w).min(1.0);
             frame.slice[i][3] = line.w * fit * 0.5 / r;
             lines.push((line, x, y, show, heat, fit));
         }

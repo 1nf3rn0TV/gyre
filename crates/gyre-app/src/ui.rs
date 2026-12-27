@@ -48,6 +48,7 @@ pub fn area(x: f32, y: f32, w: f32, h: f32) -> Area {
 
 // ---------- what the window hears ----------
 
+#[derive(Debug, Clone, Copy)]
 pub enum Heard {
     Move(i32, i32),
     Down,
@@ -149,6 +150,19 @@ impl Pen<'_> {
     /// Everything drawn until `lift` stays inside this area.
     pub fn veil_across(&self, a: Area) {
         self.veil(a, 0.0, 0.0);
+    }
+    /// Everything drawn until `lift` is this strong.
+    pub fn dim(&self, a: Area, o: f32) {
+        let p = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: self.rect(a),
+            geometricMask: ManuallyDrop::new(None),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity: o,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        unsafe { self.d.PushLayer(&p, None) };
     }
     pub fn lift(&self) {
         unsafe { self.d.PopLayer() };

@@ -23,6 +23,7 @@ mod overlay;
 mod pages;
 mod phone;
 mod pictures;
+mod rooms;
 mod shelf;
 mod shell;
 mod shot;
@@ -33,6 +34,7 @@ mod surface;
 mod text;
 mod timeline;
 mod ui;
+mod watch;
 mod words;
 
 fn main() {

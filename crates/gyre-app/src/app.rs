@@ -8,7 +8,7 @@ use crate::jobs::{self, Job, Why};
 use crate::look::Dressed;
 use crate::overlay::{Later, On, Overlay};
 use crate::store::{self, Settings};
-use crate::studio::Studio;
+use crate::studio::{Room, Studio};
 use crate::text::Text;
 use crate::ui::{Heard, Panel};
 use crate::collage::Collage;
@@ -86,6 +86,14 @@ pub enum Event {
     Float(PathBuf),
     /// Settings were changed.
     Changed,
+    /// Settings came from a file: read everything again.
+    Reload,
+    /// Open the big window at this page.
+    Room(Room),
+    /// Ask now whether there is a newer version.
+    LookForUpdate,
+    /// Show what is new in this version.
+    News,
     /// Install the new version.
     Restart,
     Paused,
@@ -275,6 +283,7 @@ impl App {
         hook::install(main.0 as usize);
         shell::tray(main, settings.paused);
         shell::follow_exe();
+        crate::watch::start();
         std::thread::spawn(|| {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
@@ -393,6 +402,23 @@ impl App {
                 self.settings.save()?;
                 self.apply();
             }
+            Event::Reload => {
+                self.settings = Settings::load();
+                self.dress = wear(&self.gpu, &mut self.settings)?;
+                self.apply();
+                shell::tray(self.main, self.settings.paused);
+                // the window starts anew, on the page it was on
+                if let Some(h) = self.studio.take().map(|s| s.hwnd) {
+                    unsafe { DestroyWindow(h)? };
+                    self.studio()?;
+                    if let Some(s) = &mut self.studio { s.go(Room::Settings("Backup")); }
+                }
+            }
+            Event::Room(r) => {
+                self.studio()?;
+                if let Some(s) = &mut self.studio { s.go(r); }
+            }
+            Event::LookForUpdate | Event::News => {}
             Event::Restart => {}
             Event::Paused => shell::tray(self.main, self.settings.paused),
             Event::CardClick(h) => {

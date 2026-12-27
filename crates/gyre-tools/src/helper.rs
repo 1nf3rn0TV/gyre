@@ -407,6 +407,35 @@ impl Helper {
             Helper::SevenZip => &SEVENZIP,
         }
     }
+    /// What it is for, in the words of the pages.
+    pub fn title(self) -> &'static str {
+        match self {
+            Helper::Ffmpeg => "Video and sound",
+            Helper::Rife => "Smooth motion",
+            Helper::Upscale => "Upscale",
+            Helper::Cutout => "Background remover",
+            Helper::Whisper => "Speech to text",
+            Helper::Rare => "Rare formats",
+            Helper::Pandoc => "More documents",
+            Helper::Office => "Old office files",
+            Helper::Calibre => "E-books",
+            Helper::Ghostscript => "PostScript",
+            Helper::Tesseract => "Picture subtitles",
+            Helper::SevenZip => "Rare archives",
+        }
+    }
+    /// Those that make sense on this PC.
+    pub fn offered() -> Vec<Helper> {
+        Helper::ALL.into_iter().filter(|h| !h.cuda() || crate::win::nvidia()).collect()
+    }
+    /// Ticked at first, because many tools want it.
+    pub fn usual(self) -> bool {
+        matches!(self, Helper::Ffmpeg)
+    }
+    /// Only for NVIDIA cards.
+    pub fn cuda(self) -> bool {
+        false
+    }
     /// A short name for command lines and settings.
     pub fn id(self) -> &'static str {
         self.info().folder.rsplit('/').next().unwrap_or_default()
@@ -433,6 +462,14 @@ impl Helper {
         let program = if ready(self) { 0 } else { self.info().mb + self.through().map_or(0, Helper::left) };
         program + self.model().filter(|m| !has_model(self, m)).map_or(0, |m| m.mb)
     }
+}
+
+/// What it takes to fetch all of these, where shared parts count once.
+pub fn together(list: &[Helper]) -> u32 {
+    let mut all: Vec<Helper> = list.iter().copied().chain(list.iter().filter_map(|h| h.through())).filter(|h| !is_ready(*h)).collect();
+    all.sort_by_key(|h| h.id());
+    all.dedup();
+    all.iter().map(|h| h.left() - h.through().map_or(0, Helper::left)).sum()
 }
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();

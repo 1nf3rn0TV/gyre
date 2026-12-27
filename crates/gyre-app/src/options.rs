@@ -48,3 +48,14 @@ pub fn apply() {
     };
     crate::hook::keys([k("key.convert"), k("key.tools"), k("key.actions"), k("key.mine")], prefs::on("wheel.shake"));
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_setting_has_a_key_of_its_own() {
+        let mut seen = std::collections::HashSet::new();
+        for o in super::ALL.iter().chain(gyre_tools::prefs::ALL).flat_map(|g| g.1) {
+            assert!(seen.insert(o.key), "{}", o.key);
+        }
+    }
+}

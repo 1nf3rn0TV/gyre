@@ -68,6 +68,8 @@ pub struct Job {
     pub then: Option<Arc<Job>>,
     /// Steps of the app that wait for the result, such as copying it.
     pub after: Recipe,
+    /// Where results go, when that is not what the settings say.
+    pub to: Option<PathBuf>,
 }
 
 impl Job {
@@ -83,13 +85,20 @@ impl Job {
 }
 
 pub fn start_then(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str, after: Recipe) -> Arc<Job> {
-    let job = Job { after, title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None };
+    let job = Job { after, title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, to: None };
+    begin(job, work)
+}
+
+/// The same, with the results in this folder.
+pub fn start_in(recipe: Recipe, says: &str, files: Vec<PathBuf>, to: &Path) -> Arc<Job> {
+    let _ = std::fs::create_dir_all(to);
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to.into()) };
     begin(job, work)
 }
 
 /// Other work that takes a moment, such as copying.
 pub fn quick(title: &str, says: &str, files: Vec<PathBuf>, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
-    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default() }, f)
+    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None }, f)
 }
 
 fn begin(job: Job, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
@@ -137,7 +146,7 @@ fn fetching(id: &str, name: &str, then: Option<Arc<Job>>, f: impl FnOnce(Cx) -> 
         return j;
     }
     let before = coming(id);
-    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then, after: Recipe::default() };
+    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then, after: Recipe::default(), to: None };
     let job = begin(job, move |j| {
         match before {
             // someone else is fetching it already: follow along
@@ -298,7 +307,7 @@ fn work(job: &Job) -> Result<Finished> {
     }
     let first = job.files.first().context("There are no files")?;
     // words that are read need no folder
-    let place = if job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "read" | "count" | "check")) && job.recipe.0.len() == 1 { Place { dir: std::env::temp_dir(), real: None } } else { Place::chosen(first)? };
+    let place = if job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "read" | "count" | "check")) && job.recipe.0.len() == 1 { Place { dir: std::env::temp_dir(), real: None } } else if let Some(d) = &job.to { Place::new(d.clone())? } else { Place::chosen(first)? };
     let _turn = if heavy(job) { Some(Turn::wait(job)?) } else { None };
     let say = |f: f32| job.change(|s| s.fraction = f.clamp(0.0, 1.0));
     let done = run::run(&job.files, &job.recipe, &place.dir, &job.password, Cx { say: &say, cancel: &job.cancel });
@@ -323,14 +332,14 @@ fn work(job: &Job) -> Result<Finished> {
     let bytes: u64 = done.files.iter().map(|f| weight(f)).sum();
     let mut made = place.deliver(done.files)?;
     let mut binned = vec![];
-    if prefs::get("save.where") == "replace" && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
+    if prefs::get("save.where") == "replace" && job.to.is_none() && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
         (made, binned) = replace(&job.files, made)?;
     }
     next(job, made.clone());
-    if prefs::on("save.copy") {
+    if prefs::on("save.copy") && job.to.is_none() {
         let _ = shell::copy_files(&made);
     }
-    if prefs::on("save.show") {
+    if prefs::on("save.show") && job.to.is_none() {
         if let Some(f) = made.first() {
             shell::reveal(f);
         }

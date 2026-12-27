@@ -6,13 +6,17 @@
 use crate::gpu::{Behind, Frame, Gpu};
 use crate::look::{draw, Dressed, Look};
 use crate::overlay::{no_motion, screen_at};
+use crate::rooms::{arrange, modules, settings as tune, welcome, workshop, Sheet};
 use crate::store::{self, Settings};
 use crate::surface::Surface;
 use crate::text::{Text, FALLBACK};
 use crate::ui::{self, *};
+use crate::words::tr;
 use crate::{app, compile, shell};
 use anyhow::Result;
 use gyre_skin::{Kind, Skin, SkinError, Value};
+use gyre_tools::helper::Helper;
+use gyre_tools::menu::Slice;
 use gyre_wheel::{Phase, Spring, Wheel};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -28,7 +32,20 @@ const COL: f32 = 372.0;
 const SIDE: f32 = X + COL + 40.0;
 const THUMB: f32 = 84.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
-const KINDS: [&str; 3] = ["Convert", "Tools", "Actions"];
+const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
+pub const TABS: [&str; 5] = ["Skins", "Wheel", "Workshop", "Modules", "Settings"];
+const SKINS: usize = 0;
+const WHEEL: usize = 1;
+const WORKSHOP: usize = 2;
+const MODULES: usize = 3;
+
+/// A page other windows can point to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Room {
+    Workshop,
+    Module(Helper),
+    Settings(&'static str),
+}
 
 fn wide(text: &Text, t: &str, s: f32) -> f32 {
     text.line(t, FALLBACK, 13.5 * s, 600.0, 4000.0, false).map_or(0.0, |l| l.w / s)
@@ -100,10 +117,10 @@ enum Todo {
     Expand(Option<String>),
     Wheel(usize),
     Desktop(bool),
-    Menu(bool),
-    Start(bool),
     Pause(bool),
-    GetFfmpeg,
+    Welcome(bool),
+    /// Keep this skin from the workshop.
+    Take(Box<Skin>),
 }
 
 struct Note {
@@ -133,7 +150,9 @@ pub struct Studio {
 
     kind: usize,
     wheel: Wheel,
-    labels: Vec<Vec<String>>,
+    /// What the wheel offers, and when that was looked up.
+    slices: Vec<Slice>,
+    asked: Option<(usize, usize, bool, Instant)>,
     demo: f32,
     alone: f32,
     minis: Vec<Wheel>,
@@ -155,20 +174,18 @@ pub struct Studio {
 
     desktop: bool,
     picture: Option<ID3D11ShaderResourceView>,
-    in_menu: bool,
-    at_start: bool,
-    ffmpeg: bool,
+    welcome: Option<welcome::Welcome>,
+    arrange: arrange::Arrange,
+    modules: modules::Modules,
+    page: tune::Page,
+    workshop: workshop::Workshop,
     colour_of_frame: Option<Rgb>,
 }
 
 /// Things on the example wheels: what a photo gets.
-fn examples() -> Vec<Vec<String>> {
-    let l = |s: &str| s.split(',').map(String::from).collect();
-    vec![l("JPG,PNG,WebP,AVIF,PDF,GIF,ICO,TIFF"), l("Compress,Half size,Rotate,Mirror,Square,Strip info,Read text"), l("Copy path,Copy,Copy to,Move to,Zip,Terminal")]
-}
-
-fn says(kind: usize, label: &str) -> String {
-    if kind == 0 { format!("to {label}") } else { label.to_string() }
+fn examples(kind: usize) -> Vec<Slice> {
+    let l = ["JPG,PNG,WebP,AVIF,PDF,GIF,ICO,TIFF", "Compress,Resize,Rotate,Mirror,Crop,Frame,Read text", "Copy path,Copy,Copy to,Move to,Zip,Terminal"][kind.min(2)];
+    l.split(',').map(|s| Slice { label: s.into(), says: if kind == 0 { format!("to {s}") } else { s.into() }, ..Default::default() }).collect()
 }
 
 /// The person's own wallpaper, only used inside this window.
@@ -183,7 +200,7 @@ fn wallpaper(gpu: &Gpu, w: u32, h: u32) -> Option<ID3D11ShaderResourceView> {
 }
 
 impl Studio {
-    /// `hello` shows the settings page first, with the keys, for someone who opens Gyre for the first time.
+    /// `hello` is for someone who opens Gyre for the first time.
     pub fn new(gpu: &Gpu, text: &Text, settings: &Settings, worn: &Dressed, hello: bool, size: Option<(f32, f32)>) -> Result<Studio> {
         let (screen, scale) = screen_at(crate::overlay::cursor());
         let (sw, sh) = ((screen.right - screen.left) as f32, (screen.bottom - screen.top) as f32);
@@ -205,8 +222,8 @@ impl Studio {
             let _ = ask.send((i.skin.id.clone(), i.skin.clone(), false));
         }
         let still = no_motion();
-        let labels = examples();
-        let mut wheel = Wheel::new(labels[0].len(), worn.skin.shape.twist);
+        let slices = examples(0);
+        let mut wheel = Wheel::new(slices.len(), worn.skin.shape.twist);
         wheel.still = still;
         let mut r = RECT::default();
         unsafe { GetClientRect(hwnd, &mut r)? };
@@ -217,7 +234,7 @@ impl Studio {
             ui: Ui::new(scale),
             time: 0.0,
             todo: vec![],
-            tab: hello as usize,
+            tab: SKINS,
             minis: shelf.iter().map(|i| mini(&i.skin)).collect(),
             shelf,
             at,
@@ -230,7 +247,8 @@ impl Studio {
             note: None,
             kind: 0,
             wheel,
-            labels,
+            slices,
+            asked: None,
             demo: 0.0,
             alone: 0.0,
             open: None,
@@ -247,9 +265,11 @@ impl Studio {
             row_to: 0.0,
             desktop: false,
             picture: None,
-            in_menu: shell::in_menu(),
-            at_start: shell::at_start(),
-            ffmpeg: gyre_engines::tools::find(gyre_engines::tools::Tool::Ffmpeg).is_some(),
+            welcome: hello.then(welcome::Welcome::new),
+            arrange: arrange::Arrange::new(),
+            modules: modules::Modules::new(),
+            page: tune::Page::new(),
+            workshop: workshop::Workshop::new(),
             colour_of_frame: None,
         })
     }
@@ -258,6 +278,22 @@ impl Studio {
         unsafe {
             let _ = ShowWindow(self.hwnd, if IsIconic(self.hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
             let _ = SetForegroundWindow(self.hwnd);
+        }
+    }
+
+    /// Show a page other than the one for skins.
+    pub fn go(&mut self, to: Room) {
+        self.welcome = None;
+        match to {
+            Room::Workshop => self.tab = WORKSHOP,
+            Room::Module(h) => {
+                self.tab = MODULES;
+                self.modules.show(h);
+            }
+            Room::Settings(n) => {
+                self.tab = TABS.len() - 1;
+                self.page.show(n);
+            }
         }
     }
 
@@ -536,8 +572,7 @@ impl Studio {
     fn paint(&mut self, gpu: &Gpu, text: &Text, settings: &Settings, worn: &Dressed) -> Result<()> {
         let s = self.ui.scale;
         let (w, h) = (self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s);
-        self.ui.hand = false;
-        self.ui.clip = None;
+        self.ui.start();
 
         // ----- which skin is on the page -----
         self.chase();
@@ -559,21 +594,33 @@ impl Studio {
         ui::bar(self.hwnd, &mut self.colour_of_frame, paper, ink);
 
         // ----- the wheel -----
-        let mid = (SIDE + (w - SIDE) / 2.0 - 10.0, 76.0 + (h - 76.0 - 156.0) / 2.0);
-        let room = ((h - 76.0 - 156.0) / 2.0).min((w - SIDE) / 2.0 - 20.0) / 1.06;
-        let radius = now.skin.number("size") * (room / 300.0).min(1.0);
+        let step = self.welcome.as_ref().map(|w| w.step);
+        // a page as wide as the window has no room for it
+        let wide_page = step.is_none() && self.tab >= WORKSHOP;
+        let shelf = step.map_or(self.tab == SKINS, |s| s == 1);
+        // the page for skins has a simple wheel, the others the real one with its outer ring
+        let live = !shelf;
+        let out = self.ui.flow(24, wide_page as i32 as f32, 90.0, 19.0);
+        let low = self.ui.flow(25, 1.0 - shelf as i32 as f32, 120.0, 22.0);
+        let under = 156.0 - 120.0 * low;
+        let room = ((h - 76.0 - under) / 2.0).min((w - SIDE) / 2.0 - 20.0);
+        let full = now.skin.number("size") * (room / 1.06 / 300.0).min(1.0);
+        let radius = self.ui.flow(26, if live && !wide_page { full.min(room / 1.66) } else { full }, 120.0, 22.0).max(20.0);
+        let mid = (SIDE + (w - SIDE) / 2.0 - 10.0 + out * ((w - SIDE) / 2.0 + radius * 1.3), 76.0 + (h - 76.0 - under) / 2.0);
+        self.offer(live, now.skin.shape.twist);
         let over = (self.ui.input.at.0 - mid.0, mid.1 - self.ui.input.at.1);
-        let near = over.0.hypot(over.1) < radius * 1.35 && self.ui.held.is_none_or(|h| h == 1);
+        let near = !wide_page && over.0.hypot(over.1) < radius * if live { 1.72 } else { 1.35 } && self.ui.held.is_none_or(|h| h == 1) && self.ui.input.at.0 > SIDE - 20.0;
         // left alone, the wheel shows itself off: a slow pointer walks around it
-        self.alone = if near || self.ui.still { 0.0 } else { self.alone + self.ui.dt };
-        let walk = self.alone * 0.55;
+        self.alone = if near || self.ui.still || wide_page { 0.0 } else { self.alone + self.ui.dt };
+        let walk = self.alone * if live { 0.36 } else { 0.55 };
         let (mx, my) = match near {
             true => (over.0 / radius, over.1 / radius),
             false if self.alone > 1.2 => (walk.sin() * 0.72, walk.cos() * 0.72),
             false => (0.0, 0.0),
         };
-        if near && over.0.hypot(over.1) < radius * 1.05 {
-            let (_, _, click) = self.ui.touch(1, area(mid.0 - radius, mid.1 - radius, radius * 2.0, radius * 2.0));
+        let reach = if self.wheel.fan.of.is_some() { 1.66 } else { 1.05 };
+        if near && over.0.hypot(over.1) < radius * reach {
+            let (_, _, click) = self.ui.touch(1, area(mid.0 - radius * reach, mid.1 - radius * reach, radius * reach * 2.0, radius * reach * 2.0));
             if click && self.wheel.phase == Phase::Open && self.wheel.picked.is_some() {
                 self.wheel.begin(Phase::Working);
                 self.demo = 0.0;
@@ -590,17 +637,21 @@ impl Studio {
             }
             Phase::Done if self.wheel.age() > 1.0 => {
                 let (open, still) = (self.wheel.open, self.wheel.still);
-                self.wheel = Wheel::new(self.labels[self.kind].len(), now.skin.shape.twist);
+                self.wheel = Wheel::new(self.slices.len().max(1), now.skin.shape.twist);
                 (self.wheel.open, self.wheel.still) = (open, still);
+                self.wheel.offer(self.slices.iter().map(|s| s.subs.len()));
             }
             _ => {}
         }
         self.wheel.step(self.ui.dt, mx, my);
-        let pick = self.wheel.picked.and_then(|i| self.labels[self.kind].get(i)).map(|l| says(self.kind, l));
+        let ring_of = self.wheel.fan.of.and_then(|i| self.slices.get(i));
+        let pick = self.wheel.picked.and_then(|i| self.slices.get(i)).map(|s| match self.wheel.fan.picked.and_then(|n| s.subs.get(n)) { Some(n) => &n.says, None => &s.says }).map(|t| tr(t).into_owned()).filter(|t| !t.is_empty());
+        let ring: Vec<String> = ring_of.map(|s| s.subs.iter().map(|s| tr(&s.label).into_owned()).collect()).unwrap_or_default();
+        let name = if live { tr(&self.arrange.file()).into_owned() } else { "IMG_2041".to_string() };
         let centre = match self.wheel.phase {
-            Phase::Working => ("IMG_2041".to_string(), format!("{:.0}%", self.wheel.progress.x.clamp(0.0, 1.0) * 100.0)),
-            Phase::Done => ("Done".to_string(), "example".to_string()),
-            _ => ("IMG_2041".to_string(), pick.unwrap_or_else(|| KINDS[self.kind].to_string())),
+            Phase::Working => (name, format!("{:.0}%", self.wheel.progress.x.clamp(0.0, 1.0) * 100.0)),
+            Phase::Done => (tr("Done").into_owned(), tr("example").into_owned()),
+            _ => (name, pick.unwrap_or_else(|| tr(KINDS[self.kind]).into_owned())),
         };
         if self.desktop && self.picture.is_none() {
             self.picture = wallpaper(gpu, self.surface.size.0, self.surface.size.1);
@@ -611,14 +662,15 @@ impl Studio {
         let split = (SIDE * s).round() as i32;
         let whole = RECT { left: 0, top: 0, right: self.surface.size.0 as i32, bottom: self.surface.size.1 as i32 };
         let at = (mid.0 * s, mid.1 * s);
-        let far = (w.hypot(h) / radius) * 1.05 + 0.5;
+        let far = (mid.0.max(w).hypot(h) / radius) * 1.05 + 0.5;
         let picture = self.picture.clone();
-        let labels = self.labels[self.kind].clone();
+        let labels: Vec<String> = self.slices.iter().map(|s| tr(&s.label).into_owned()).collect();
         // the row of skins
         let count = self.shelf.len() as f32;
         let gap = 20.0;
         let row_w = count * THUMB + (count - 1.0) * gap;
-        let row = area(SIDE - 10.0, h - 150.0, w - SIDE, 140.0);
+        let down = low * 190.0;
+        let row = area(SIDE - 10.0, h - 150.0 + down, w - SIDE, 140.0);
         let most = (row_w - row.w + 40.0).max(0.0);
         if row.has(self.ui.input.at) && self.ui.input.turn != 0.0 {
             self.row_to -= self.ui.input.turn * 160.0;
@@ -626,8 +678,8 @@ impl Studio {
         }
         self.row_to = self.row_to.clamp(0.0, most);
         glide(&mut self.row_scroll, self.row_to, self.ui.dt, self.ui.still);
-        let row_x = if most > 0.0 { row.x + 20.0 - self.row_scroll.x } else { mid.0 - row_w / 2.0 };
-        let thumb = |i: usize| area(row_x + i as f32 * (THUMB + gap), h - 136.0, THUMB, THUMB);
+        let row_x = if most > 0.0 { row.x + 20.0 - self.row_scroll.x } else { SIDE + (w - SIDE) / 2.0 - 10.0 - row_w / 2.0 };
+        let thumb = |i: usize| area(row_x + i as f32 * (THUMB + gap), h - 136.0 + down, THUMB, THUMB);
         let mut minis = std::mem::take(&mut self.minis);
         for (i, m) in minis.iter_mut().enumerate() {
             let a = thumb(i);
@@ -648,7 +700,7 @@ impl Studio {
                 dress: d,
                 wheel: &self.wheel,
                 labels: &labels,
-                ring: &[],
+                ring: &ring,
                 page: None,
                 centre: (&centre.0, &centre.1),
                 at,
@@ -660,7 +712,7 @@ impl Studio {
             })
         };
         for (d, reveal) in old.iter().map(|o| (o, far * 2.0)).chain([(&now, 0.02 + grown * far)]) {
-            if self.desktop {
+            if self.desktop && shelf {
                 let f = Frame::new(&d.skin, &self.wheel, at, c.size, radius * s, self.time + 14.0, Behind::Ground { reveal });
                 gpu.draw(c, &d.ps, &f, None, Some(RECT { right: split, ..whole }));
                 look(d, Behind::Picture { reveal }, Some(RECT { left: split, ..whole }))?;
@@ -668,9 +720,11 @@ impl Studio {
                 look(d, Behind::Ground { reveal }, None)?;
             }
         }
-        let kinds_w: f32 = 6.0 + KINDS.iter().map(|k| wide(text, k, s) + 28.0).sum::<f32>();
-        let views_w = 62.0 + wide(text, "Page", s) + wide(text, "Desktop", s);
-        if self.desktop {
+        // the page for skins knows no slices of your own
+        let kinds = &KINDS[..if self.tab == WHEEL && step.is_none() { 4 } else { 3 }];
+        let kinds_w: f32 = 6.0 + kinds.iter().map(|k| wide(text, &tr(k), s) + 28.0).sum::<f32>();
+        let views_w = 62.0 + wide(text, &tr("Page"), s) + wide(text, &tr("Desktop"), s);
+        if self.desktop && shelf {
             // controls on top of the wallpaper get a plate, so they can be read on any picture
             let target = c.bitmap.clone();
             unsafe {
@@ -686,7 +740,7 @@ impl Studio {
                 end?;
             }
         }
-        for (i, (item, m)) in self.shelf.iter().zip(&minis).enumerate() {
+        for (i, (item, m)) in self.shelf.iter().zip(&minis).enumerate().filter(|_| low < 0.98) {
             let a = thumb(i);
             if let Some(d) = item.ready.as_ref().map(|d| if i == self.at { &now } else { d }) {
                 let half = THUMB / 2.0 * s;
@@ -717,20 +771,55 @@ impl Studio {
             let l = text.line(&name, FALLBACK, 12.5 * s, 500.0, (THUMB + gap - 4.0) * s, false)?;
             l.middle(&gpu.d2d, (a.x + THUMB / 2.0) * s, (a.y + THUMB + 20.0) * s, 1.0, ink, if i == self.at { 1.0 } else { 0.84 });
         }
-        if let (_, Some(i)) = self.ui.segments(&p, 40, SIDE + 10.0, 32.0, 36.0, &KINDS, self.kind, ink, paper, None) {
-            self.todo.push(Todo::Wheel(i));
+        if out < 0.98 {
+            let up = 32.0 - 70.0 * out;
+            if let (_, Some(i)) = self.ui.segments(&p, 40, SIDE + 10.0, up, 36.0, kinds, self.kind.min(kinds.len() - 1), ink, paper, None) {
+                self.todo.push(Todo::Wheel(i));
+            }
+            let up = 32.0 - 70.0 * out.max(low);
+            if let (_, Some(i)) = self.ui.segments(&p, 60, w - 32.0 - views_w, up, 36.0, &["Page", "Desktop"], self.desktop as usize, ink, paper, None) {
+                self.todo.push(Todo::Desktop(i == 1));
+            }
         }
-        if let (_, Some(i)) = self.ui.segments(&p, 60, w - 32.0 - views_w, 32.0, 36.0, &["Page", "Desktop"], self.desktop as usize, ink, paper, None) {
-            self.todo.push(Todo::Desktop(i == 1));
+        if step.is_none() {
+            if let (_, Some(i)) = self.ui.segments(&p, 80, X, 32.0, 36.0, &TABS, self.tab, ink, paper, None) {
+                self.todo.push(Todo::Tab(i));
+            }
         }
-        if let (_, Some(i)) = self.ui.segments(&p, 80, X, 32.0, 36.0, &["Skins", "Settings"], self.tab, ink, paper, None) {
-            self.todo.push(Todo::Tab(i));
+        // a page comes in softly from the side it stands on
+        let place = step.map_or(self.tab as f32, |s| 10.0 + s as f32);
+        let from = self.ui.flow(28, place, 200.0, 27.0) - place;
+        let shown = (1.0 - from.abs() * 1.8).clamp(0.0, 1.0);
+        let slide = (from * -46.0).clamp(-46.0, 46.0);
+        p.dim(area(0.0, if step.is_some() { 0.0 } else { 72.0 }, w, h), shown);
+        let sheet = |ui| Sheet { p: &p, ui, font: &now.skin.page.font, ink, paper };
+        let side = area(X + slide, 92.0, COL, h - 92.0 - 32.0);
+        let full = area(X + slide, 92.0, w - X * 2.0, h - 92.0 - 18.0);
+        match (&mut self.welcome, self.tab) {
+            (Some(hi), _) => {
+                if let welcome::Act::Done = hi.paint(&mut sheet(&mut self.ui), area(X + slide, 44.0, COL, h - 44.0 - 32.0)) {
+                    self.todo.push(Todo::Welcome(false));
+                }
+            }
+            (_, WHEEL) => {
+                if let Some(arrange::Act::Page(i)) = self.arrange.paint(&mut sheet(&mut self.ui), side, self.kind) {
+                    self.todo.push(Todo::Wheel(i));
+                }
+            }
+            (_, WORKSHOP) => {
+                if let Some(s) = self.workshop.paint(&mut sheet(&mut self.ui), full) {
+                    self.todo.push(Todo::Take(Box::new(s)));
+                }
+            }
+            (_, MODULES) => self.modules.paint(&mut sheet(&mut self.ui), full),
+            (_, SKINS) => self.skin_page(&p, h, settings, worn, &now, ink, paper),
+            _ => {
+                for a in self.page.paint(&mut sheet(&mut self.ui), full, settings.paused) {
+                    self.todo.push(match a { tune::Act::Pause(on) => Todo::Pause(on), tune::Act::Welcome => Todo::Welcome(true) });
+                }
+            }
         }
-        if self.tab == 0 {
-            self.skin_page(&p, h, settings, worn, &now, ink, paper);
-        } else {
-            self.settings_page(&p, h, settings, &now, ink, paper);
-        }
+        p.lift();
         unsafe {
             let end = gpu.d2d.EndDraw(None, None);
             gpu.d2d.SetTarget(None);
@@ -844,39 +933,29 @@ impl Studio {
         false
     }
 
-    fn settings_page(&mut self, p: &Pen, h: f32, settings: &Settings, now: &Dressed, ink: Rgb, paper: Rgb) {
-        let mut y = 92.0;
-        y += p.say("Settings", &now.skin.page.font, 36.0, 600.0, X - 2.0, y, COL, true, ink, 1.0).1 + 16.0;
-        let rows = [
-            ("Right click menu", "Adds Open in Gyre when you right click a file.", self.in_menu),
-            ("Start with Windows", "Gyre waits in the tray until you need it.", self.at_start),
-            ("Pause", "No wheel until you turn this off.", settings.paused),
-        ];
-        for (i, (name, about, on)) in rows.into_iter().enumerate() {
-            p.say(name, FALLBACK, 15.5, 600.0, X, y + 4.0, COL - 70.0, false, ink, 1.0);
-            p.say(about, FALLBACK, 13.5, 400.0, X, y + 26.0, COL - 64.0, false, ink, 0.86);
-            if self.ui.switch(p, 300 + i as u32 * 10, area(X, y, COL, 50.0), on, ink, paper) {
-                self.todo.push([Todo::Menu(!on), Todo::Start(!on), Todo::Pause(!on)].into_iter().nth(i).expect("three rows"));
-            }
-            y += 62.0;
+    /// Find out what the wheel offers now.
+    fn offer(&mut self, live: bool, twist: f32) {
+        let key = (self.kind, self.arrange.kind(), live);
+        if self.asked.is_some_and(|a| (a.0, a.1, a.2) == key && (!live || a.3.elapsed().as_millis() < 250)) {
+            return;
         }
-        y += 18.0;
-        y += p.say("Open the wheel", &now.skin.page.font, 21.0, 600.0, X, y, COL, true, ink, 1.0).1 + 6.0;
-        y += self.ui.body(p, "Drag a file, keep holding the mouse button, then press a key. Drop the file on what you want.", X, y, COL, ink) + 14.0;
-        for (key, what) in [("Shift", "Convert to another format"), ("Ctrl", "Tools for this kind of file"), ("Alt", "Copy, move, zip and more"), ("Scroll", "Go to the next wheel"), ("Esc", "Close it")] {
-            let kw = 68.0;
-            p.fill(area(X, y, kw, 30.0), 10.0, ink, 0.14);
-            p.mid(key, 13.5, 600.0, X + kw / 2.0, y + 15.0, ink, 1.0);
-            p.say(what, FALLBACK, 14.5, 400.0, X + kw + 14.0, y + 5.0, COL - kw - 14.0, false, ink, 0.92);
-            y += 36.0;
+        let new = self.asked.is_some_and(|a| (a.0, a.1, a.2) != key);
+        self.asked = Some((key.0, key.1, key.2, Instant::now()));
+        let now = if live { self.arrange.slices(self.kind) } else { examples(self.kind) };
+        if (now == self.slices || now.is_empty() && self.slices.iter().all(|s| s.label.is_empty())) && !new {
+            return;
         }
-        if !self.ffmpeg && y + 90.0 < h {
-            y += 14.0;
-            y += self.ui.body(p, "Video and sound tools need FFmpeg, a free program that is not on this PC yet.", X, y, COL, ink) + 10.0;
-            if self.ui.button(p, 340, area(X, y, 130.0, 38.0), "Get FFmpeg", 0.0, ink, paper) {
-                self.todo.push(Todo::GetFfmpeg);
-            }
+        // an empty wheel still looks like one
+        self.slices = if now.is_empty() { vec![Slice::default(); 6] } else { now };
+        let n = self.slices.len().max(1);
+        if self.wheel.phase != Phase::Open {
+            let still = self.wheel.still;
+            self.wheel = Wheel::new(n, twist);
+            self.wheel.still = still;
+        } else if new || n != self.wheel.count {
+            self.wheel.switch(n);
         }
+        self.wheel.offer(self.slices.iter().map(|s| s.subs.len()));
     }
 
     fn show(&mut self, i: usize) {
@@ -899,11 +978,12 @@ impl Studio {
     fn act(&mut self, _gpu: &Gpu, settings: &mut Settings, worn: &mut Dressed) {
         for k in std::mem::take(&mut self.ui.input.keys) {
             match VIRTUAL_KEY(k) {
-                VK_LEFT if self.at > 0 => self.todo.push(Todo::Show(self.at - 1)),
-                VK_RIGHT => self.todo.push(Todo::Show(self.at + 1)),
+                _ if self.ui.focus.is_some() => {}
+                VK_LEFT if self.at > 0 && self.tab == SKINS => self.todo.push(Todo::Show(self.at - 1)),
+                VK_RIGHT if self.tab == SKINS => self.todo.push(Todo::Show(self.at + 1)),
                 VK_ESCAPE if self.open.is_some() => self.open = None,
                 VK_ESCAPE => app::send(app::Event::Closed(self.hwnd.0 as isize)),
-                VK_RETURN if self.tab == 0 => self.todo.push(Todo::Wear),
+                VK_RETURN if self.tab == SKINS && self.welcome.is_none() => self.todo.push(Todo::Wear),
                 _ => {}
             }
         }
@@ -916,7 +996,20 @@ impl Studio {
                 }
             };
             match t {
-                Todo::Tab(i) => self.tab = i,
+                Todo::Tab(i) => {
+                    self.tab = i;
+                    self.kind = self.kind.min(2);
+                    self.ui.focus = None;
+                }
+                Todo::Welcome(on) => {
+                    self.welcome = on.then(welcome::Welcome::new);
+                    self.tab = SKINS;
+                }
+                Todo::Take(s) => {
+                    self.tab = SKINS;
+                    self.tell(format!("Checking {}.", s.name), None);
+                    let _ = self.ask.send((String::new(), *s, true));
+                }
                 Todo::Show(i) => self.show(i),
                 Todo::Wear => {
                     if let Some(d) = &self.shelf[self.at].ready {
@@ -976,32 +1069,13 @@ impl Studio {
                     self.follow = 0.6;
                     self.open = o;
                 }
-                Todo::Wheel(k) => {
-                    self.kind = k;
-                    let n = self.labels[k].len();
-                    if self.wheel.phase == Phase::Open {
-                        self.wheel.switch(n);
-                    } else {
-                        let still = self.wheel.still;
-                        self.wheel = Wheel::new(n, self.wheel.twist);
-                        self.wheel.still = still;
-                    }
-                }
+                Todo::Wheel(k) => self.kind = k,
                 Todo::Desktop(on) => self.desktop = on,
-                Todo::Menu(on) => {
-                    fail(shell::set_menu(on), self);
-                    self.in_menu = shell::in_menu();
-                }
-                Todo::Start(on) => {
-                    fail(shell::set_at_start(on), self);
-                    self.at_start = shell::at_start();
-                }
                 Todo::Pause(on) => {
                     settings.paused = on;
                     save = true;
                     app::send(app::Event::Paused);
                 }
-                Todo::GetFfmpeg => shell::open("https://ffmpeg.org/download.html"),
             }
         }
         if save {
@@ -1027,6 +1101,13 @@ impl Studio {
     pub fn pose(&mut self, gpu: &Gpu, text: &Text, settings: &mut Settings, worn: &mut Dressed, pose: &Pose) -> Result<Vec<u8>> {
         self.wait(gpu, settings);
         self.tab = pose.tab;
+        self.kind = pose.kind;
+        self.welcome = pose.welcome.map(|s| { let mut w = welcome::Welcome::new(); w.step = s; w });
+        if let Some(h) = pose.group.as_deref().and_then(Helper::by_id) {
+            self.modules.show(h);
+        } else if let Some(g) = &pose.group {
+            self.page.show(g);
+        }
         self.desktop = pose.desktop;
         if let Some(i) = self.shelf.iter().position(|i| i.skin.id == pose.skin) {
             self.show(i);
@@ -1045,12 +1126,16 @@ impl Studio {
         self.ui.input.at = pose.pointer;
         self.time = 6.0;
         for i in 0..pose.frames.max(3) {
+            for h in pose.hands.iter().filter(|h| h.0 == i) {
+                self.ui.hear(h.1);
+            }
             self.ui.dt = 1.0 / 60.0;
             self.paint(gpu, text, settings, worn)?;
             if i == 0 && !pose.press {
                 self.todo.clear();
             }
             self.act(gpu, settings, worn);
+            self.ui.heard();
         }
         let tex = self.surface.texture()?;
         Ok(gpu.read(&tex)?.0)
@@ -1060,6 +1145,10 @@ impl Studio {
 pub struct Pose {
     pub skin: String,
     pub tab: usize,
+    pub kind: usize,
+    pub welcome: Option<usize>,
+    /// A module, or a group of settings.
+    pub group: Option<String>,
     pub desktop: bool,
     pub open: Option<String>,
     pub note: Option<String>,
@@ -1069,6 +1158,8 @@ pub struct Pose {
     pub moving: bool,
     pub press: bool,
     pub frames: usize,
+    /// What the hand does, and at which frame.
+    pub hands: Vec<(usize, Heard)>,
 }
 
 fn mini(skin: &Skin) -> Wheel {
@@ -1272,9 +1363,27 @@ mod tests {
         assert_eq!(h.worn.skin.id, skins[1].id);
         assert_eq!(Settings::load().skin, skins[1].id);
 
-        // the settings tab and the pause switch
+        // hide a slice of the first wheel, and the live wheel follows
         h.click(X + 100.0, 50.0);
-        assert_eq!(h.s.tab, 1);
+        assert_eq!(h.s.tab, WHEEL);
+        h.frames(2);
+        let before = h.s.slices.clone();
+        // (the list also names the kind the file already is, which the wheel leaves out)
+        let gone = (240..640).step_by(4).find_map(|y| {
+            h.click(X + COL - 20.0, y as f32);
+            gyre_tools::menu::changes().hidden.iter().filter_map(|h| h.rsplit('/').next()).find(|l| before.iter().any(|s| s.label == **l)).map(String::from)
+        }).expect("a switch was found");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        h.frames(2);
+        assert!(!h.s.slices.iter().any(|s| s.label == gone) && h.s.slices.len() < before.len(), "{gone} is hidden");
+        gyre_tools::menu::change(Default::default());
+
+        // every other page draws, and can be left again
+        for (x, tab) in [(210.0, WORKSHOP), (296.0, MODULES), (374.0, 4), (74.0, SKINS)] {
+            h.click(x, 50.0);
+            assert_eq!(h.s.tab, tab);
+            h.frames(4);
+        }
         std::fs::remove_dir_all(home()).unwrap();
     }
 

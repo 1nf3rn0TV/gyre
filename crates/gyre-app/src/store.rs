@@ -70,6 +70,10 @@ impl Settings {
                 Some(menu::Own { label: get("label"), recipe: get("recipe"), kinds: get("kinds") }).filter(|o| menu::check(&o.recipe).is_ok())
             }).collect(),
         });
+        crate::watch::set(t.get("watch").and_then(Value::as_array).into_iter().flatten().filter_map(|o| {
+            let get = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            Some(crate::watch::Rule { folder: PathBuf::from(get("folder")), name: get("name"), recipe: get("recipe"), kinds: get("kinds"), on: o.get("on").and_then(Value::as_bool).unwrap_or(true) }).filter(|r| r.folder.is_absolute() && menu::check(&r.recipe).is_ok())
+        }).collect());
         Settings {
             skin: t.get("skin").and_then(Value::as_str).unwrap_or("spiral-glass").to_string(),
             paused: t.get("paused").and_then(Value::as_bool).unwrap_or(false),
@@ -100,6 +104,11 @@ impl Settings {
             Value::Table([("label", o.label), ("recipe", o.recipe), ("kinds", o.kinds)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect())
         }).collect()));
         t.insert("wheel".into(), Value::Table(w));
+        t.insert("watch".into(), Value::Array(crate::watch::rules().into_iter().map(|r| {
+            let mut o: Table = [("folder", r.folder.display().to_string()), ("name", r.name), ("recipe", r.recipe), ("kinds", r.kinds)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect();
+            o.insert("on".into(), Value::Boolean(r.on));
+            Value::Table(o)
+        }).collect()));
         t.to_string()
     }
 
@@ -118,6 +127,59 @@ impl Settings {
             skin.apply(c);
         }
     }
+}
+
+/// Everything a person set up, with the skins they added, in one file.
+pub fn export(to: &Path) -> Result<()> {
+    let text = std::fs::read_to_string(home().join("settings.toml"))?;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(to)?);
+    let how = zip::write::SimpleFileOptions::default();
+    let mut put = |name: String, text: &str| -> Result<()> {
+        z.start_file(name, how)?;
+        Ok(std::io::Write::write_all(&mut z, text.as_bytes())?)
+    };
+    put("settings.toml".into(), &text)?;
+    for e in all_skins().iter().filter(|e| !e.built_in) {
+        put(format!("skins/{}/skin.toml", e.skin.id), &e.skin.settings)?;
+        put(format!("skins/{}/wheel.glsl", e.skin.id), &e.skin.glsl)?;
+    }
+    z.finish()?;
+    Ok(())
+}
+
+/// Take over what `export` wrote. Programs such a file wants to run by itself are left out: it may come from anyone.
+/// Gives how many skins came with it.
+pub fn import(from: &Path) -> Result<usize> {
+    let mut z = zip::ZipArchive::new(std::fs::File::open(from)?)?;
+    let mut read = |name: &str| -> Result<String> {
+        let mut t = String::new();
+        std::io::Read::read_to_string(&mut std::io::Read::take(z.by_name(name)?, 4 << 20), &mut t)?;
+        Ok(t)
+    };
+    let mut t: Table = read("settings.toml").context("there are no settings in it")?.parse()?;
+    let runs = |v: &Value| v.get("recipe").and_then(Value::as_str).is_some_and(|r| gyre_tools::recipe::Recipe::parse(r).map_or(true, |r| r.0.iter().any(|s| s.verb == "run")));
+    if let Some(own) = t.get_mut("wheel").and_then(|w| w.get_mut("own")).and_then(Value::as_array_mut) {
+        own.retain(|v| !runs(v));
+    }
+    if let Some(w) = t.get_mut("watch").and_then(Value::as_array_mut) {
+        w.retain(|v| !runs(v));
+    }
+    let names: Vec<String> = z.file_names().map(String::from).collect();
+    let mut n = 0;
+    for id in names.iter().filter_map(|n| n.strip_prefix("skins/")?.strip_suffix("/skin.toml")).filter(|i| gyre_skin::slug(i) == **i) {
+        let mut read = |f: &str| -> Result<String> {
+            let mut t = String::new();
+            std::io::Read::read_to_string(&mut std::io::Read::take(z.by_name(&format!("skins/{id}/{f}"))?, 1 << 20), &mut t)?;
+            Ok(t)
+        };
+        let Ok(s) = Skin::parse(id, &read("skin.toml")?, &read("wheel.glsl")?) else { continue };
+        let dir = skins_dir().join(id);
+        write(&dir.join("skin.toml"), &s.settings)?;
+        write(&dir.join("wheel.glsl"), &s.glsl)?;
+        n += 1;
+    }
+    write(&home().join("settings.toml"), &t.to_string())?;
+    Ok(n)
 }
 
 /// Write to a second file first, so a crash half way never leaves a broken one.
