@@ -64,6 +64,9 @@ fn wide(text: &Text, t: &str, s: f32) -> f32 {
 
 // ---------- skins on the shelf ----------
 
+/// The numbers of the keys on the corners of the skins.
+const KEYS: u32 = 5_000_000;
+
 struct Item {
     skin: Skin,
     built_in: bool,
@@ -134,14 +137,25 @@ enum Todo {
     Take(Box<workshop::Got>),
     /// Show the skin with this name.
     Find(String),
-    /// Put the skin that is shown in the Recycle Bin.
-    Remove,
+    /// Put a skin of the row in the Recycle Bin.
+    Remove(usize),
+    /// Take the one that went there last out again.
+    Back,
 }
 
 struct Note {
     text: String,
     fix: Option<String>,
+    /// It speaks of a skin that can come back.
+    back: bool,
     born: Instant,
+}
+
+/// A skin in the Recycle Bin, with what this person had changed in it.
+struct Gone {
+    id: String,
+    changes: Option<toml::Value>,
+    worn: bool,
 }
 
 pub struct Studio {
@@ -162,6 +176,9 @@ pub struct Studio {
     reveal: f32,
     looked: Instant,
     note: Option<Note>,
+    gone: Option<Gone>,
+    /// The skin the wheel wears as soon as it can be drawn.
+    wear_next: Option<String>,
 
     kind: usize,
     wheel: Wheel,
@@ -264,6 +281,8 @@ impl Studio {
             reveal: 1.0,
             looked: Instant::now(),
             note: None,
+            gone: None,
+            wear_next: None,
             kind: 0,
             wheel,
             slices,
@@ -648,7 +667,7 @@ impl Studio {
     }
 
     fn tell(&mut self, text: String, fix: Option<String>) {
-        self.note = Some(Note { text, fix, born: Instant::now() });
+        self.note = Some(Note { text, fix, back: false, born: Instant::now() });
     }
 
     fn paint(&mut self, gpu: &Gpu, text: &Text, settings: &Settings, worn: &Dressed) -> Result<()> {
@@ -764,11 +783,26 @@ impl Studio {
         let row_x = if most > 0.0 { row.x + 20.0 - self.row_scroll.x } else { SIDE + (w - SIDE) / 2.0 - 10.0 - row_w / 2.0 };
         let thumb = |i: usize| area(row_x + i as f32 * (THUMB + gap), h - 136.0 + down, THUMB, THUMB);
         let mut minis = std::mem::take(&mut self.minis);
+        // the key that takes a skin away stands on its corner while the pointer is there
+        let corner = |i: usize| { let a = thumb(i); area(a.x + a.w - 19.0, a.y - 9.0, 28.0, 28.0) };
+        let mut keys: Vec<(usize, f32, f32)> = Vec::new();
         for (i, m) in minis.iter_mut().enumerate() {
             let a = thumb(i);
-            let (hover, _, click) = self.ui.touch(200 + i as u32, area(a.x - gap / 2.0, a.y - 6.0, a.w + gap, a.h + 34.0));
+            let own = !self.shelf[i].built_in && low < 0.02;
+            let on = own && corner(i).has(self.ui.input.at);
+            // the key comes first, since it lies on top of the picture
+            let (over, held, gone) = if on || own && self.ui.held == Some(KEYS + i as u32) { self.ui.touch(KEYS + i as u32, corner(i)) } else { (false, false, false) };
+            if gone {
+                self.todo.push(Todo::Remove(i));
+            }
+            let (hover, _, click) = if on || held { (true, false, false) } else { self.ui.touch(200 + i as u32, area(a.x - gap / 2.0, a.y - 6.0, a.w + gap, a.h + 34.0)) };
             if click {
                 self.todo.push(Todo::Show(i));
+            }
+            if own {
+                let seen = self.ui.flow(KEYS + 1000 + i as u32, hover as i32 as f32, 420.0, 34.0).clamp(0.0, 1.0);
+                let lit = self.ui.flow(KEYS + 2000 + i as u32, over as i32 as f32, 420.0, 34.0).clamp(0.0, 1.0);
+                if seen > 0.01 { keys.push((i, seen, lit)); }
             }
             m.still = self.ui.still;
             let r = THUMB * 0.39;
@@ -859,6 +893,13 @@ impl Studio {
             let name = self.shelf[i].skin.name.clone();
             let l = text.line(&name, FALLBACK, 12.5 * s, 500.0, (THUMB + gap - 4.0) * s, false)?;
             l.middle(&gpu.d2d, (a.x + THUMB / 2.0) * s, (a.y + THUMB + 20.0) * s, 1.0, ink, if i == self.at { 1.0 } else { 0.84 });
+        }
+        for (i, seen, lit) in keys {
+            let ((x, y), t) = (corner(i).mid(), self.ui.tone);
+            let r = 12.0 * (0.7 + 0.3 * seen) + lit;
+            p.dot(x, y + 2.0, r, mix(paper, t.side, lit), seen);
+            p.dot(x, y, r, mix(mix(paper, ink, 0.18), t.lit, lit), seen);
+            p.cross(x, y, 3.6, mix(ink, t.text, lit), seen);
         }
         if out < 0.98 {
             let up = kinds_y - (kinds_y + 38.0) * out;
@@ -955,16 +996,16 @@ impl Studio {
             bx += widths[i] + pad + 8.0;
         }
         let mut floor = h - 146.0;
-        if self.note.as_ref().is_some_and(|n| n.fix.is_none() && n.born.elapsed().as_secs() > 12) {
+        if self.note.as_ref().is_some_and(|n| n.fix.is_none() && n.born.elapsed().as_secs() > if n.back { 25 } else { 12 }) {
             self.note = None;
         }
-        let shown = self.note.as_ref().map(|n| (n.text.clone(), n.fix.clone()));
-        let tall = shown.as_ref().map_or(0.0, |(t, fix)| {
+        let shown = self.note.as_ref().map(|n| (n.text.clone(), n.fix.clone(), n.back));
+        let tall = shown.as_ref().map_or(0.0, |(t, fix, back)| {
             let l = p.text.line(t, FALLBACK, 13.5 * p.s, 400.0, (COL - 32.0) * p.s, true).map_or(0.0, |l| l.h / p.s);
-            l.min(150.0) + 28.0 + if fix.is_some() { 46.0 } else { 0.0 }
+            l.min(150.0) + 28.0 + if fix.is_some() || *back { 46.0 } else { 0.0 }
         });
         let grown = self.ui.flow(31, tall, 240.0, 28.0).max(0.0);
-        if let Some((t, fix)) = shown.filter(|_| grown > 20.0) {
+        if let Some((t, fix, back)) = shown.filter(|_| grown > 20.0) {
             let a = area(X, floor - grown, COL, grown);
             p.fill(a, 16.0, ink, 0.12);
             p.veil(area(X, a.y, COL, a.h), 0.0, 0.0);
@@ -974,6 +1015,12 @@ impl Studio {
                 let b = area(X + 12.0, a.y + grown - 48.0, 146.0, 36.0);
                 if self.ui.button(p, 110, b, "Copy fix prompt", 1.0, ink, paper) {
                     self.todo.push(Todo::Fix(f));
+                }
+            }
+            if back && grown > tall - 6.0 {
+                let b = area(X + 12.0, a.y + grown - 48.0, p.wide("Put it back", 13.5, 600.0) + 34.0, 36.0);
+                if self.ui.button(p, 111, b, "Put it back", 1.0, ink, paper) {
+                    self.todo.push(Todo::Back);
                 }
             }
         }
@@ -1010,7 +1057,7 @@ impl Studio {
         if !item_built_in {
             let a = area(X, cy + 8.0, p.wide("Remove this skin", 13.5, 600.0) + 32.0, 36.0);
             if self.ui.button(p, 124, a, "Remove this skin", 0.0, ink, paper) {
-                self.todo.push(Todo::Remove);
+                self.todo.push(Todo::Remove(self.at));
             }
             cy += 50.0;
         }
@@ -1087,10 +1134,17 @@ impl Studio {
                 VK_ESCAPE if self.open.is_some() => self.open = None,
                 VK_ESCAPE => app::send(app::Event::Closed(self.hwnd.0 as isize)),
                 VK_RETURN if self.tab == SKINS && self.welcome.is_none() => self.todo.push(Todo::Wear),
+                VK_DELETE if self.tab == SKINS && self.welcome.is_none() && !self.shelf[self.at].built_in => self.todo.push(Todo::Remove(self.at)),
                 _ => {}
             }
         }
         let mut save = false;
+        if let Some(d) = self.wear_next.as_ref().and_then(|id| self.shelf.iter().find(|i| i.skin.id == *id)).and_then(|i| i.ready.clone()) {
+            settings.skin = d.skin.id.clone();
+            *worn = d;
+            self.wear_next = None;
+            save = true;
+        }
         for t in std::mem::take(&mut self.todo) {
             let fail = |r: Result<()>, s: &mut Studio| {
                 if let Err(e) = r {
@@ -1118,16 +1172,16 @@ impl Studio {
                     self.tab = SKINS;
                     if let Some(i) = self.shelf.iter().position(|i| i.skin.id == id) { self.show(i); }
                 }
-                Todo::Remove => {
-                    let i = self.at;
+                Todo::Remove(i) => {
+                    if self.shelf.get(i).is_none_or(|s| s.built_in) { continue; }
                     let (id, name) = (self.shelf[i].skin.id.clone(), self.shelf[i].skin.name.clone());
                     match crate::desk::recycle(&[store::skins_dir().join(&id)]) {
                         Ok(()) => {
-                            self.show(if i > 0 { i - 1 } else { 1 });
+                            if i == self.at { self.show(i - 1); }
                             self.shelf.remove(i);
                             self.minis.remove(i);
                             if self.at > i { self.at -= 1; }
-                            settings.changes.remove(&id);
+                            self.gone = Some(Gone { changes: settings.changes.remove(&id), worn: worn.skin.id == id, id: id.clone() });
                             // the wheel wears what is shown now, not something that is gone
                             if worn.skin.id == id {
                                 if let Some(d) = self.shelf[self.at].ready.clone().or_else(|| self.shelf[0].ready.clone()) {
@@ -1137,9 +1191,29 @@ impl Studio {
                             }
                             self.workshop.stale();
                             self.tell(format!("{name} is in the Recycle Bin."), None);
+                            if let Some(n) = &mut self.note { n.back = true; }
                             save = true;
                         }
                         Err(e) => self.tell(format!("Could not remove {name}: {e}"), None),
+                    }
+                }
+                Todo::Back => {
+                    let Some(g) = self.gone.take() else { continue };
+                    let dir = store::skins_dir().join(&g.id);
+                    match crate::desk::restore(&dir).and_then(|()| store::read_skin(&dir)) {
+                        Ok(mut skin) => {
+                            if let Some(c) = g.changes { settings.changes.insert(g.id.clone(), c); }
+                            settings.dress(&mut skin);
+                            self.minis.push(mini(&skin));
+                            let _ = self.ask.send((g.id.clone(), skin.clone(), false));
+                            self.shelf.push(Item { files: changed_at(&g.id), skin, built_in: false, ready: None, broken: None });
+                            self.show(self.shelf.len() - 1);
+                            self.wear_next = g.worn.then_some(g.id);
+                            self.workshop.stale();
+                            self.note = None;
+                            save = true;
+                        }
+                        Err(e) => self.tell(format!("It could not come back: {e}"), None),
                     }
                 }
                 Todo::Show(i) => self.show(i),
@@ -1524,6 +1598,42 @@ pub mod tests {
             assert_eq!(h.s.tab, tab, "at {x}, held {:?}, scale {}", h.s.ui.held, h.s.ui.scale);
             h.frames(4);
         }
+
+        // a skin someone added is worn, goes with the key on its corner, and comes back as it was
+        let mut own = skins[1].clone();
+        own.name = format!("Oops {}", std::process::id());
+        let dir = store::add_skin(&mut own).unwrap();
+        let ready = Dressed { skin: own.clone(), ps: h.gpu.program(&gpu_code()).unwrap() };
+        h.s.minis.push(mini(&own));
+        h.s.shelf.push(Item { files: None, skin: own.clone(), built_in: false, ready: Some(ready.clone()), broken: None });
+        let last = h.s.shelf.len() - 1;
+        h.s.show(last);
+        h.s.todo.push(Todo::Wear);
+        h.settings.changes.insert(own.id.clone(), toml::Table::from_iter([("glow".to_string(), toml::Value::Float(0.5))]).into());
+        h.frames(2);
+        assert_eq!(h.worn.skin.id, own.id);
+        // where the row stands, as the window lays it out
+        let (w, n) = (h.s.surface.size.0 as f32 / h.s.ui.scale, h.s.shelf.len() as f32);
+        let end = SIDE + (w - SIDE) / 2.0 - 10.0 + (n * THUMB + (n - 1.0) * 20.0) / 2.0;
+        let key = (end - 5.0, bottom - 136.0 + 5.0);
+        h.go(key.0 - (THUMB + 20.0), key.1);
+        h.frames(2);
+        assert_ne!(h.s.ui.held, Some(KEYS + last as u32 - 1));
+        h.click(key.0 - (THUMB + 20.0), key.1);
+        assert_eq!(h.s.shelf.len(), last + 1, "the ones that came with Gyre stay");
+        h.s.show(last);
+        // the row slides in after another page, and only then has its keys
+        let since = Instant::now();
+        while h.s.shelf.len() > last && since.elapsed().as_secs() < 5 { h.click(key.0, key.1); }
+        assert!(h.s.shelf.len() == last && !dir.exists(), "it is gone: {:?}", h.s.note.as_ref().map(|n| &n.text));
+        assert!(h.worn.skin.id != own.id && h.settings.skin == h.worn.skin.id && !h.settings.changes.contains_key(&own.id));
+        h.s.todo.push(Todo::Back);
+        h.frames(2);
+        assert!(dir.join("skin.toml").is_file() && h.s.shelf[last].skin.id == own.id && h.s.at == last, "{:?}", h.s.note.as_ref().map(|n| &n.text));
+        assert_eq!(h.settings.changes[&own.id]["glow"].as_float(), Some(0.5));
+        h.s.shelf[last].ready = Some(ready);
+        h.frames(2);
+        assert_eq!(h.worn.skin.id, own.id, "and it is worn again");
         std::fs::remove_dir_all(home()).unwrap();
     }
 

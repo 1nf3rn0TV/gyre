@@ -754,6 +754,12 @@ mod tests {
     }
 
     fn drag(file: PathBuf, end: Duration, drop: bool) -> (u32, std::thread::JoinHandle<(HRESULT, DROPEFFECT)>) {
+        // Windows allows one drag at a time. A program that hangs in the middle of one stops all others, also these tests.
+        let flag = unsafe { windows::Win32::System::Threading::OpenEventW(windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!("Local\\OLEDragSynchronizationMutex")) };
+        if let Ok(h) = flag {
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(h) };
+            panic!("another program on this PC is in the middle of a drag, so this cannot be tried now");
+        }
         let (tell, told) = std::sync::mpsc::channel();
         let t = std::thread::spawn(move || unsafe {
             OleInitialize(None).unwrap();
@@ -802,7 +808,7 @@ mod tests {
         keep_going(thread, &t, Duration::from_secs(3));
         let (r, _) = t.join().unwrap();
         std::fs::remove_file(f).unwrap();
-        assert!(seen, "the drag was not seen");
+        assert!(seen, "the drag was not seen, it ended with {r:?}");
         assert_eq!(r, DRAGDROP_S_CANCEL);
     }
 

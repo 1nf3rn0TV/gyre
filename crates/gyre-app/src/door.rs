@@ -224,8 +224,10 @@ impl Door {
             }
             ("POST", ["in", id, i, at]) => {
                 let load = lock(&self.loads).get(&id.parse()?).cloned();
-                let (code, a) = match load.filter(|l| !l.over.load(Relaxed)) {
-                    Some(l) => self.piece(&l, i.parse()?, at.parse()?, &mut r, length.context("no length")?)?,
+                let i: usize = i.parse()?;
+                // the last answer may get lost on its way, so a file that is here stays "done" when it is asked for again
+                let (code, a) = match load.filter(|l| !l.over.load(Relaxed) || l.files.get(i).is_some_and(|f| lock(f).done.is_some())) {
+                    Some(l) => self.piece(&l, i, at.parse()?, &mut r, length.context("no length")?)?,
                     None => ("410 Gone", json!({"why": tr("Your PC stopped it")})),
                 };
                 say(&mut c, code, "application/json", &a.to_string())
@@ -554,7 +556,7 @@ pub mod tests {
         let when = d.join("in/IMG 1.jpg").metadata().unwrap().modified().unwrap();
         assert_eq!(when.duration_since(UNIX_EPOCH).unwrap().as_secs(), 1_700_000_000);
         std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(post(at(0, 0), b"x").0, 410, "it is over");
+        assert_eq!(post(at(2, 0), b"abc"), (200, json!({"at": 3, "done": true})), "also when it is over");
         assert_eq!(post(format!("{k}/plan"), json!([["a", u64::MAX / 2, 0]]).to_string().as_bytes()).0, 507);
         door.takes.store(false, Relaxed);
         assert_eq!(post(format!("{k}/plan"), plan.as_bytes()).0, 403);

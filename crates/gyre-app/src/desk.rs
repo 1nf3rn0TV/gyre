@@ -127,6 +127,7 @@ impl IFileOperationProgressSink_Impl for OnlyToTheBin_Impl {
 
 /// A folder by its whole name. Some programs hand out short ones, such as C:\Users\MYNAME~1.
 fn long(p: &Path) -> PathBuf {
+    let p = &std::path::absolute(p).unwrap_or_else(|_| p.into());
     let mut b = vec![0u16; 4096];
     let n = unsafe { GetLongPathNameW(Wide::new(p).ptr(), Some(&mut b)) } as usize;
     if n == 0 || n > b.len() { p.to_path_buf() } else { PathBuf::from(String::from_utf16_lossy(&b[..n])) }
@@ -134,7 +135,8 @@ fn long(p: &Path) -> PathBuf {
 
 /// Files go to the bin, never away for good.
 pub fn recycle(files: &[PathBuf]) -> Result<()> {
-    let files = files.to_vec();
+    // Windows only takes whole names with its own kind of slash here
+    let files: Vec<PathBuf> = files.iter().map(|f| std::path::absolute(f).unwrap_or_else(|_| f.clone())).collect();
     // shell work wants a thread of its own kind, which the caller may not be
     std::thread::spawn(move || -> Result<()> {
         let _com = crate::shell::Com::new();

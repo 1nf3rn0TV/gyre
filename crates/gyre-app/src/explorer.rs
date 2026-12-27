@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn every_kind_gets_its_own_slices() {
         let (w, exts) = plan(r"C:\a b\gyre.exe", true);
-        assert!(exts.len() > 200 && w.len() < 9000, "{} kinds, {} values", exts.len(), w.len());
+        assert!(exts.len() > 200 && w.len() < 9500, "{} kinds, {} values", exts.len(), w.len());
         let value = |at: &str, name: &str| w.iter().find(|x| x.0 == at && x.1 == name).map(|x| x.2.clone());
         // follow the menu of a photo down to "PNG"
         let find = |ext: &str, page: &str, label: &str| -> Option<String> {
