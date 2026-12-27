@@ -45,6 +45,9 @@ for p in inside:
     if not found:
         # what we keep ourselves, or the text that came with another version of it
         name = "encoding-index" if p["name"].startswith(("encoding-index", "encoding_index")) else p["name"]
+        # These crates share LICENSE-MIT in the root of the AccessKit repository.
+        if name in ("accesskit_consumer", "accesskit_windows") and p["repository"] == "https://github.com/AccessKit/accesskit" and "MIT" in p["license"]:
+            name = "accesskit"
         ours = os.path.join(OURS, f"{name}.txt")
         others = [licences(os.path.dirname(o["manifest_path"])) for o in inside if o["name"] == p["name"]]
         found = [ours] if os.path.exists(ours) else next((o for o in others if o), [])
