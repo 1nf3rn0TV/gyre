@@ -12,7 +12,7 @@ use crate::surface::Surface;
 use crate::text::{Text, FALLBACK};
 use crate::ui::{self, *};
 use crate::words::tr;
-use crate::{app, compile, shell};
+use crate::{app, compile, shell, speak};
 use anyhow::Result;
 use gyre_skin::{Kind, Skin, SkinError, Value};
 use gyre_tools::helper::Helper;
@@ -381,6 +381,7 @@ impl Studio {
 
     fn setting(&mut self, p: &Pen, n: u32, v: &gyre_skin::Var, y: f32, ink: Rgb, paper: Rgb) -> f32 {
         let id = 2000 + n * 40;
+        let name = &v.name;
         let label = |h: f32| p.say(&v.label, FALLBACK, 14.5, 500.0, X, y + (h - 20.0) / 2.0, COL * 0.62, false, ink, 0.96);
         match (&v.kind, &v.value) {
             (Kind::Number { min, max, step }, Value::Number(now)) => {
@@ -389,6 +390,8 @@ impl Studio {
                 let shown = format!("{now:.digits$}");
                 p.say(&shown, FALLBACK, 14.5, 500.0, X + COL - p.wide(&shown, 14.5, 500.0) - 1.0, y + 3.0, 90.0, false, ink, 0.96);
                 let (over, held, _) = self.ui.touch(id, area(X - 8.0, y + 24.0, COL + 16.0, 24.0));
+                self.ui.is(speak::Kind::Slide { now: *now, min: *min, max: *max, step: *step });
+                if let Some(v) = self.ui.moved(id, *now, *min, *max, *step) { self.todo.push(Todo::Set(name.clone(), Value::Number(v), true)); }
                 let g = self.ui.flow(id + 1, (over || held) as i32 as f32, 320.0, 24.0);
                 let end = (now - min) / (max - min).max(1e-6);
                 let t = self.ui.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
@@ -426,6 +429,8 @@ impl Studio {
                 label(40.0);
                 let open = self.open.as_deref() == Some(&v.name);
                 let (over, _, click) = self.ui.touch(id, area(X, y, COL, 40.0));
+                self.ui.is(speak::Kind::Fold(open));
+                self.ui.called(&v.label);
                 let g = self.ui.flow(id + 1, over as i32 as f32, 320.0, 24.0);
                 let seen = self.passing().filter(|(name, _)| *name == v.name).map_or(*c, |(_, c)| c);
                 let hex = gyre_skin::hex(seen);
@@ -451,6 +456,8 @@ impl Studio {
                 let open = self.open.as_deref() == Some(&v.name);
                 let name = p.text.family(list).0.to_string();
                 let (over, _, click) = self.ui.touch(id, area(X, y, COL, 40.0));
+                self.ui.is(speak::Kind::Fold(open));
+                self.ui.called(&v.label);
                 let l = p.text.line(&name, &name, 15.0 * p.s, 500.0, 200.0 * p.s, false).map_or(0.0, |l| l.w / p.s);
                 let g = self.ui.flow(id + 1, over as i32 as f32, 320.0, 24.0);
                 p.fill(area(X + COL - l - 28.0, y + 4.0, l + 28.0, 32.0), 16.0, ink, 0.10 + 0.08 * g);
@@ -506,6 +513,11 @@ impl Studio {
             self.font_to -= self.ui.input.turn * ROW * 3.0;
             self.ui.input.turn = 0.0;
         }
+        // with the arrow keys the list follows the font in use
+        if self.ui.ring.is_some_and(|r| (100_000..110_000).contains(&r)) {
+            let y = self.fonts.iter().position(|f| f == now).unwrap_or(0) as f32 * ROW;
+            self.font_to = self.font_to.min(y - ROW).max(y + ROW * 2.0 + 12.0 - a.h);
+        }
         self.font_to = self.font_to.clamp(0.0, most);
         glide(&mut self.font_scroll, self.font_to, self.ui.dt, self.ui.still);
         let at = self.font_scroll.x;
@@ -518,6 +530,7 @@ impl Studio {
             let r = area(a.x + 6.0, a.y + 6.0 + i as f32 * ROW - at, a.w - 12.0, ROW);
             let (over, _, click) = self.ui.touch(100_000 + i as u32, r);
             let mine = name == now;
+            self.ui.one_of(100_000, mine, false);
             if mine || over {
                 p.fill(r, 10.0, ink, if mine { 0.20 } else { 0.10 });
             }
@@ -684,7 +697,7 @@ impl Studio {
     fn paint(&mut self, gpu: &Gpu, text: &Text, settings: &Settings, worn: &Dressed) -> Result<()> {
         let s = self.ui.scale;
         let (w, h) = (self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s);
-        self.ui.start();
+        self.ui.start(self.hwnd);
 
         // ----- which skin is on the page -----
         self.chase();
@@ -705,8 +718,10 @@ impl Studio {
         let (ink, paper) = (mix(from.ink, now.skin.page.ink, shade), mix(from.paper, now.skin.page.paper, shade));
         ui::bar(self.hwnd, &mut self.colour_of_frame, paper, ink);
         self.ui.tone = ui::Tone::of(&now.skin);
+        self.ui.inks = (ink, paper);
 
         // ----- the wheel -----
+        speak::part(3);
         let step = self.welcome.as_ref().map(|w| w.step);
         // a page as wide as the window has no room for it
         let wide_page = step.is_none() && self.tab >= WORKSHOP;
@@ -736,6 +751,8 @@ impl Studio {
         let reach = if self.wheel.fan.of.is_some() { 1.66 } else { 1.05 };
         if near && over.0.hypot(over.1) < radius * reach {
             let (_, _, click) = self.ui.touch(1, area(mid.0 - radius * reach, mid.1 - radius * reach, radius * reach * 2.0, radius * reach * 2.0));
+            // it only shows how the wheel looks, so the keyboard passes it by
+            self.ui.told.pop();
             if click && self.wheel.phase == Phase::Open && self.wheel.picked.is_some() {
                 self.wheel.begin(Phase::Working);
                 self.demo = 0.0;
@@ -844,6 +861,7 @@ impl Studio {
         }
         let p = Pen { d: &gpu.d2d, text, s };
         self.write_small(&p, &seen, w, h, ink, paper);
+        speak::part(2);
         if out < 0.98 {
             let up = kinds_y - (kinds_y + 38.0) * out;
             if let (_, Some(i)) = self.ui.segments(&p, 40, kinds_x, up, 36.0, kinds, self.kind.min(kinds.len() - 1), ink, paper, None) {
@@ -854,6 +872,7 @@ impl Studio {
                 self.todo.push(Todo::Desktop(i == 1));
             }
         }
+        speak::part(0);
         if step.is_none() {
             self.ui.quiet = true;
             let tabs = tabs();
@@ -862,6 +881,7 @@ impl Studio {
                 self.todo.push(Todo::Tab(tabs[i]));
             }
         }
+        speak::part(1);
         // a page comes in softly from the side it stands on
         let place = step.map_or(self.tab as f32, |s| 10.0 + s as f32);
         let from = self.ui.flow(28, place, 200.0, 27.0) - place;
@@ -900,6 +920,7 @@ impl Studio {
             }
         }
         p.lift();
+        self.ui.finish(self.hwnd, &gpu.d2d);
         unsafe {
             let end = gpu.d2d.EndDraw(None, None);
             gpu.d2d.SetTarget(None);
@@ -975,6 +996,7 @@ impl Studio {
             self.scroll_to -= self.ui.input.turn * 90.0;
             self.ui.input.turn = 0.0;
         }
+        self.scroll_to += self.ui.sought(view, self.scroll_to - self.scroll.x);
         self.scroll_to = self.scroll_to.clamp(0.0, (self.tall - view.h).max(0.0));
         glide(&mut self.scroll, self.scroll_to, self.ui.dt, self.ui.still);
         let off = self.scroll.x;

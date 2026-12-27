@@ -29,6 +29,7 @@ const PREVIEW: u32 = 1500;
 const WHOLE: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
 const SHAPES: [(&str, f32); 12] = [("Free", 0.0), ("As it was", -1.0), ("1:1", 1.0), ("4:5", 0.8), ("5:4", 1.25), ("9:16", 9.0 / 16.0), ("16:9", 16.0 / 9.0), ("3:2", 1.5), ("2:3", 2.0 / 3.0), ("4:3", 4.0 / 3.0), ("3:4", 0.75), ("21:9", 21.0 / 9.0)];
 const SWATCHES: [Rgb; 8] = [[1.0, 1.0, 1.0], [0.05, 0.05, 0.06], [0.94, 0.16, 0.22], [1.0, 0.56, 0.08], [1.0, 0.86, 0.12], [0.16, 0.76, 0.36], [0.12, 0.52, 1.0], [0.62, 0.34, 0.94]];
+const COLOURS: [&str; 8] = ["White", "Black", "Red", "Orange", "Yellow", "Green", "Blue", "Purple"];
 const BACKS: [(&str, &str); 8] = [("Auto", "auto"), ("Dark", "dark"), ("Glow", "glow"), ("Blurred", "blur"), ("White", "white"), ("Clear", "clear"), ("Colour", "#"), ("Two colours", "#-")];
 const KINDS: [(&str, &str); 4] = [("Plain", "plain"), ("Window", "window"), ("Polaroid", "polaroid"), ("Border", "border")];
 const FRAMES: [(&str, f32); 6] = [("Free", 0.0), ("1:1", 1.0), ("4:5", 0.8), ("16:9", 16.0 / 9.0), ("9:16", 9.0 / 16.0), ("3:2", 1.5)];
@@ -851,6 +852,8 @@ impl Editor {
         for (i, c) in SWATCHES.iter().enumerate() {
             let (cx, cy) = (x + step * (i as f32 + 0.5), y + 38.0);
             let (over, _, click) = ui.touch(160 + i as u32, area(cx - step / 2.0, cy - 16.0, step, 32.0));
+            ui.one_of(160, at == Some(i), false);
+            ui.called(COLOURS[i]);
             let g = ui.flow(170 + i as u32, over as i32 as f32, 320.0, 28.0);
             p.dot(cx, cy, 10.8 + g, ink, 0.26);
             p.dot(cx, cy, 10.0 + g, *c, 1.0);
@@ -1052,6 +1055,8 @@ impl Editor {
                 p.fill(a, 14.0, [1.0; 3], 1.0);
                 p.line((a.x + 18.0, a.y + a.h * 0.76), (a.x + a.w - 18.0, a.y + a.h * 0.76), 1.0, [0.5; 3], 0.5);
                 let (over, held, _) = ui!().touch(290, a);
+                // nobody can sign with the keyboard
+                ui!().told.pop();
                 if over { ui!().cursor = Some(IDC_CROSS); }
                 let m = (((ui!().input.at.0 - a.x) / a.w).clamp(0.0, 1.0), ((ui!().input.at.1 - a.y) / a.h).clamp(0.0, 1.0));
                 if held {
@@ -1305,6 +1310,7 @@ impl Panel for Editor {
             for (i, d) in [(-1i32, -90.0f32), (1, 90.0)].into_iter().enumerate() {
                 let a = area(cx + d.1 - 19.0, cy - 19.0, 38.0, 38.0);
                 if self.win.ui.button(&p, 70 + i as u32, a, "", 0.0, ink, paper) { go = d.0; }
+                self.win.ui.called(["The page before", "The next page"][i]);
                 let (x, s) = (a.x + 19.0, d.0 as f32);
                 p.line((x - 3.0 * s, cy - 6.0), (x + 3.0 * s, cy), 1.8, ink, 1.0);
                 p.line((x + 3.0 * s, cy), (x - 3.0 * s, cy + 6.0), 1.8, ink, 1.0);

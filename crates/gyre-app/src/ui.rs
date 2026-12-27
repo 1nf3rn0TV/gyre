@@ -4,6 +4,7 @@ use crate::app;
 use crate::gpu::Gpu;
 use crate::look::Dressed;
 use crate::overlay::{cursor, screen_at};
+use crate::speak::{self, Ask, Kind, Told};
 use crate::surface::Surface;
 use crate::text::{rgba, Text, FALLBACK};
 use crate::words::tr;
@@ -146,6 +147,11 @@ impl Default for Tone {
 // ---------- drawing ----------
 
 /// Draws in the window's own units; `s` turns them into pixels.
+fn shape(a: Area, r: f32, s: f32) -> D2D1_ROUNDED_RECT {
+    let r = r.min(a.h / 2.0).min(a.w / 2.0) * s;
+    D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: a.x * s, top: a.y * s, right: (a.x + a.w) * s, bottom: (a.y + a.h) * s }, radiusX: r, radiusY: r }
+}
+
 pub struct Pen<'a> {
     pub d: &'a ID2D1DeviceContext,
     pub text: &'a Text,
@@ -158,8 +164,7 @@ impl Pen<'_> {
         D2D_RECT_F { left: a.x * s, top: a.y * s, right: (a.x + a.w) * s, bottom: (a.y + a.h) * s }
     }
     pub fn shape(&self, a: Area, r: f32) -> D2D1_ROUNDED_RECT {
-        let r = r.min(a.h / 2.0).min(a.w / 2.0) * self.s;
-        D2D1_ROUNDED_RECT { rect: self.rect(a), radiusX: r, radiusY: r }
+        shape(a, r, self.s)
     }
     pub fn fill(&self, a: Area, r: f32, c: Rgb, o: f32) {
         unsafe {
@@ -223,6 +228,7 @@ impl Pen<'_> {
     }
     /// Everything drawn until `lift` fades out at the top and bottom of this area.
     pub fn veil(&self, a: Area, top: f32, bottom: f32) {
+        speak::layer(Some(a), 1.0);
         let k = [0.0; 3];
         let stops = [(0.0, k, if top > 0.0 { 0.0 } else { 1.0 }), ((top.max(0.001) / a.h).min(0.5), k, 1.0), (1.0 - (bottom.max(0.001) / a.h).min(0.5), k, 1.0), (1.0, k, if bottom > 0.0 { 0.0 } else { 1.0 })];
         let brush = self.blend(a, false, &stops).and_then(|b| b.cast::<ID2D1Brush>().ok());
@@ -246,6 +252,7 @@ impl Pen<'_> {
     }
     /// Everything drawn until `lift` is this strong.
     pub fn dim(&self, a: Area, o: f32) {
+        speak::layer(None, o);
         let p = D2D1_LAYER_PARAMETERS1 {
             contentBounds: self.rect(a),
             geometricMask: ManuallyDrop::new(None),
@@ -258,6 +265,7 @@ impl Pen<'_> {
         unsafe { self.d.PushLayer(&p, None) };
     }
     pub fn lift(&self) {
+        speak::lift();
         unsafe { self.d.PopLayer() };
     }
     /// A picture with round corners.
@@ -346,7 +354,8 @@ impl Pen<'_> {
         self.text.line(&tr(t), FALLBACK, size * self.s, weight, 4000.0, false).map_or(0.0, |l| l.w / self.s)
     }
     pub fn mid(&self, t: &str, size: f32, weight: f32, x: f32, y: f32, c: Rgb, o: f32) {
-        if let Ok(l) = self.text.line(&tr(t), FALLBACK, size * self.s, weight, 4000.0, false) {
+        let t = tr(t);
+        if let Ok(l) = self.text.line(&t, FALLBACK, size * self.s, weight, 4000.0, false) {
             l.middle(self.d, x * self.s, y * self.s, 1.0, c, o);
         }
     }
@@ -402,6 +411,7 @@ pub fn window(title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, at: Area, l
         SetClassLongPtrW(h, GCLP_HCURSOR, 0);
         windows::Win32::UI::Shell::DragAcceptFiles(h, true);
         SetWindowLongPtrW(h, GWLP_USERDATA, (least.0 as isize) | ((least.1 as isize) << 16));
+        speak::join(h);
         Ok(h)
     }
 }
@@ -510,8 +520,9 @@ impl Win {
             self.surface.resize(gpu, r.right as u32, r.bottom as u32)?;
         }
         bar(self.hwnd, &mut self.colour, paper, ink);
-        self.ui.start();
+        self.ui.start(self.hwnd);
         self.ui.tone = Tone::of(&dress.skin);
+        self.ui.inks = (ink, paper);
         let s = self.ui.scale;
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
@@ -548,6 +559,7 @@ impl Win {
         Ok((p, w, h))
     }
     pub fn end(&mut self, gpu: &Gpu) -> Result<()> {
+        self.ui.finish(self.hwnd, &gpu.d2d);
         unsafe {
             let end = gpu.d2d.EndDraw(None, None);
             gpu.d2d.SetTarget(None);
@@ -682,8 +694,15 @@ impl Picker {
         if !open {
             return None;
         }
-        let (_, in_sq, _) = ui.touch(id, sq);
-        let (_, in_hue, _) = ui.touch(id + 1, hue);
+        // the square goes to the sides for how strong and up for how light, so for the keyboard it is two things
+        let (_, in_sq, _) = ui.sign(id, sq, "Strength of the colour");
+        ui.is(Kind::Slide { now: (self.hsv[1] * 100.0).round(), min: 0.0, max: 100.0, step: 1.0 });
+        let strong = ui.moved(id, self.hsv[1] * 100.0, 0.0, 100.0, 1.0);
+        ui.also(id + 2, sq, "Lightness of the colour", Kind::Slide { now: (self.hsv[2] * 100.0).round(), min: 0.0, max: 100.0, step: 1.0 });
+        let bright = ui.moved(id + 2, self.hsv[2] * 100.0, 0.0, 100.0, 1.0);
+        let (_, in_hue, _) = ui.sign(id + 1, hue, "Hue");
+        ui.is(Kind::Slide { now: (self.hsv[0] * 360.0).round(), min: 0.0, max: 359.0, step: 1.0 });
+        let round = ui.moved(id + 1, self.hsv[0] * 360.0, 0.0, 359.0, 1.0);
         let (mx, my) = ui.input.at;
         if in_sq {
             self.hsv[1] = ((mx - sq.x) / sq.w).clamp(0.0, 1.0);
@@ -694,6 +713,9 @@ impl Picker {
         }
         self.grip = if in_sq || in_hue { (self.grip + ui.dt / 0.22).min(1.0) } else { 0.0 };
         let mut done = None;
+        for (i, new) in [round.map(|v| v / 360.0), strong.map(|v| v / 100.0), bright.map(|v| v / 100.0)].into_iter().enumerate() {
+            if let Some(v) = new { self.hsv[i] = v; done = Some(from_hsv(self.hsv)); }
+        }
         if in_sq || in_hue {
             self.typed.clear();
             done = Some(from_hsv(self.hsv));
@@ -795,6 +817,9 @@ impl Field {
     fn masked(&self, t: &str) -> String {
         if self.hide { "\u{2022}".repeat(t.chars().count()) } else { t.into() }
     }
+    fn masked_all(&self) -> String {
+        self.text.split('\n').map(|l| self.masked(l)).collect::<Vec<_>>().join("\n")
+    }
     /// Answer keys and letters. True when the text changed.
     fn hear(&mut self, i: &mut Input) -> bool {
         let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
@@ -880,9 +905,8 @@ pub struct Ui {
     pub dt: f32,
     pub last: Instant,
     pub still: bool,
-    /// The field that hears the keyboard, and all fields of this frame in their order.
+    /// The field that hears the keyboard.
     pub focus: Option<u32>,
-    fields: Vec<u32>,
     beam: bool,
     /// Another pointer than arrow and hand.
     pub cursor: Option<PCWSTR>,
@@ -892,6 +916,32 @@ pub struct Ui {
     /// The next row of choices is not in the colour of the accent.
     pub quiet: bool,
     old_clip: Option<Area>,
+    /// The controls of this frame and of the last one, in their order: for the keyboard and for screen readers.
+    pub told: Vec<Told>,
+    was: Vec<Told>,
+    /// What those are called that show no words.
+    pub names: Vec<(u32, String)>,
+    /// The control that the keyboard is on, when it is no field.
+    pub ring: Option<u32>,
+    /// Which one the person was on last, counted in the order of the frame.
+    near: Option<usize>,
+    /// Pressed without the pointer.
+    press: Option<u32>,
+    nudge: Option<(u32, Nudge)>,
+    /// What a screen reader wrote in a field.
+    put: Option<(u32, String)>,
+    /// Scroll to the control that the keyboard went to.
+    seek: Option<u32>,
+    /// The two colours of the window.
+    pub inks: (Rgb, Rgb),
+    /// The next keys are meant for the page and not for walking around.
+    pub raw: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Nudge {
+    By(f32),
+    To(f32),
 }
 
 /// How far a word from `x`, `w` wide, is under a marker: 0 is not at all.
@@ -907,7 +957,7 @@ pub fn pen<'a>(gpu: &'a Gpu, text: &'a Text, s: f32) -> Pen<'a> {
 
 impl Ui {
     pub fn new(scale: f32) -> Ui {
-        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, cursor: None, open: None, tone: Tone::default(), quiet: false, old_clip: None }
+        Ui { scale, raw: false, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, beam: false, cursor: None, open: None, tone: Tone::default(), quiet: false, old_clip: None, told: vec![], was: vec![], names: vec![], ring: None, near: None, press: None, nudge: None, put: None, seek: None, inks: (WHITE, BLACK) }
     }
 
     pub fn hear(&mut self, h: Heard) {
@@ -937,6 +987,7 @@ impl Ui {
         (i.hit, i.up, i.other, i.turn) = (false, false, false, 0.0);
         i.keys.clear();
         i.chars.clear();
+        (self.press, self.nudge, self.put) = (None, None, None);
     }
 
     pub fn flow(&mut self, id: u32, to: f32, k: f32, d: f32) -> f32 {
@@ -952,24 +1003,207 @@ impl Ui {
         s.x
     }
 
-    /// Forget the last frame.
-    pub fn start(&mut self) {
+    /// A new frame of this window.
+    pub fn start(&mut self, h: HWND) {
         self.hand = false;
         self.beam = false;
         self.cursor = None;
         self.clip = None;
-        // Tab goes to the next field
-        if let Some(i) = self.input.keys.iter().position(|k| *k == VK_TAB.0) {
-            if !self.fields.is_empty() {
-                let back = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
-                let n = self.fields.len();
-                let at = self.focus.and_then(|f| self.fields.iter().position(|g| *g == f));
-                self.focus = Some(self.fields[at.map_or(0, |a| if back { (a + n - 1) % n } else { (a + 1) % n })]);
-                self.input.keys.remove(i);
+        std::mem::swap(&mut self.was, &mut self.told);
+        self.told.clear();
+        self.names.clear();
+        if self.input.hit { self.ring = None; }
+        let before = (self.focus, self.ring);
+        for (id, ask) in speak::asked(h) {
+            match ask {
+                Ask::Click if self.was.iter().any(|t| t.id == id && matches!(t.kind, Kind::Type { .. })) => self.go(id),
+                Ask::Click => self.press = Some(id),
+                Ask::Focus => self.go(id),
+                Ask::Number(v) => self.nudge = Some((id, Nudge::To(v))),
+                Ask::More => self.nudge = Some((id, Nudge::By(1.0))),
+                Ask::Less => self.nudge = Some((id, Nudge::By(-1.0))),
+                Ask::Text(t) => { self.go(id); self.put = Some((id, t)); }
             }
         }
-        self.fields.clear();
+        if !std::mem::take(&mut self.raw) { self.keyboard(); }
+        speak::start(h, self.scale, before != (self.focus, self.ring));
     }
+
+    /// The keyboard goes to this control.
+    pub fn go(&mut self, id: u32) {
+        let Some(i) = self.was.iter().position(|t| t.id == id) else { return };
+        let types = matches!(self.was[i].kind, Kind::Type { .. });
+        (self.focus, self.ring) = if types { (Some(id), None) } else { (None, Some(id)) };
+        (self.near, self.seek) = (Some(i), Some(id));
+    }
+
+    /// Tab walks through all controls, Space and Enter press the one it stands on, and the arrow keys move a slider or
+    /// pick the next of several.
+    fn keyboard(&mut self) {
+        let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        if self.input.keys.contains(&VK_TAB.0) && !down(VK_CONTROL) && !self.was.is_empty() {
+            self.input.keys.retain(|k| *k != VK_TAB.0);
+            let (n, back) = (self.was.len() as i32, down(VK_SHIFT));
+            let by = if back { -1 } else { 1 };
+            let on = self.focus.or(self.ring).and_then(|id| self.was.iter().position(|t| t.id == id));
+            let from = match on.or(self.near.map(|i| i.min(self.was.len() - 1))) { Some(i) => i as i32, None => if back { n } else { -1 } };
+            // of several that belong together one is a stop, and that is the picked one if there is one
+            let group = on.map_or(0, |i| self.was[i].group);
+            let stop = |t: &Told| t.group == 0 || t.group != group && (t.kind != Kind::Pick(false) || !self.was.iter().any(|o| o.group == t.group && o.kind == Kind::Pick(true)));
+            if let Some(id) = (1..=n).map(|k| &self.was[(from + by * k).rem_euclid(n) as usize]).find(|t| stop(t)).map(|t| t.id) { self.go(id); }
+        }
+        let Some(i) = self.ring.and_then(|id| self.was.iter().position(|t| t.id == id)) else { return };
+        let (on, was) = (self.was[i].clone(), &self.was);
+        let slides = matches!(on.kind, Kind::Slide { .. });
+        let picks = matches!(on.kind, Kind::Pick(_));
+        let mut next = None;
+        let (press, nudge, chars) = (&mut self.press, &mut self.nudge, &mut self.input.chars);
+        self.input.keys.retain(|k| {
+            let k = VIRTUAL_KEY(*k);
+            let arrow = match k { VK_LEFT | VK_UP => -1, VK_RIGHT | VK_DOWN => 1, _ => 0 };
+            match k {
+                VK_RETURN | VK_SPACE if !slides => {
+                    *press = Some(on.id);
+                    chars.retain(|c| c != ' ');
+                }
+                // up is more
+                VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT if slides => {
+                    let by = match k { VK_LEFT | VK_DOWN => -1.0, VK_RIGHT | VK_UP => 1.0, VK_PRIOR => 10.0, _ => -10.0 };
+                    let had = match nudge { Some((id, Nudge::By(n))) if *id == on.id => *n, _ => 0.0 };
+                    *nudge = Some((on.id, Nudge::By(had + by)));
+                }
+                VK_HOME | VK_END if slides => *nudge = Some((on.id, Nudge::To(if k == VK_HOME { f32::MIN } else { f32::MAX }))),
+                // with Shift a tile is carried
+                _ if arrow != 0 && on.group != 0 && !on.own && (picks || !down(VK_SHIFT)) => {
+                    let of: Vec<&Told> = was.iter().filter(|t| t.group == on.group).collect();
+                    let at = of.iter().position(|t| t.id == on.id).unwrap_or(0) as i32 + arrow;
+                    if let Some(t) = of.get(at.max(0) as usize).filter(|_| at >= 0) { next = Some(t.id); }
+                }
+                _ => return true,
+            }
+            false
+        });
+        if let Some(id) = next {
+            if picks { self.press = Some(id); }
+            if on.kind != Kind::Pick(true) { self.go(id); }
+        }
+    }
+
+    /// The last thing in a frame: the frame around the control that the keyboard is on, and what a screen reader hears.
+    pub fn finish(&mut self, h: HWND, d: &ID2D1DeviceContext) {
+        // picked with the arrow keys: the keyboard goes along with what is picked
+        if let Some(r) = self.ring {
+            let of = |list: &[Told]| list.iter().find(|t| t.id == r).map(|t| (t.group, t.kind.clone()));
+            if let (Some((g, Kind::Pick(false))), Some((_, Kind::Pick(true)))) = (of(&self.told), of(&self.was)) {
+                if let Some(t) = self.told.iter().find(|t| g != 0 && t.group == g && t.kind == Kind::Pick(true)) { (self.ring, self.seek) = (Some(t.id), Some(t.id)); }
+            }
+        }
+        // the order in which one reads it
+        self.told.sort_by_key(|t| t.place);
+        const K: u32 = u32::MAX - 20;
+        let on = self.ring.and_then(|r| self.told.iter().enumerate().find(|(_, t)| t.id == r)).map(|(i, t)| (i, t.area, t.clip.is_none_or(|c| c.has(t.area.mid()))));
+        if let Some((i, ..)) = on { self.near = Some(i); }
+        let shown = on.filter(|o| o.2);
+        let old = self.springs.get(&K).map_or(0.0, |s| s.x);
+        let o = self.flow(K, shown.is_some() as i32 as f32, 380.0, 34.0).clamp(0.0, 1.0);
+        if let Some((_, a, _)) = shown {
+            let to = [a.x, a.y, a.w, a.h];
+            for (k, v) in (1..).zip(to) {
+                // it comes out of the control itself, and from then on it glides
+                if old < 0.02 { self.springs.insert(K + k, Spring::at(v)); } else { self.flow(K + k, v, 480.0, 38.0); }
+            }
+        }
+        if o > 0.01 {
+            let at = |k: u32| self.springs.get(&(K + k)).map_or(0.0, |s| s.x);
+            let a = area(at(1), at(2), at(3), at(4)).grow(4.0 + 5.0 * (1.0 - o));
+            let r = (a.h / 2.0).min(16.0);
+            for (c, w, k) in [(self.inks.1, 5.5, 0.85), (self.inks.0, 2.4, 1.0)] {
+                unsafe {
+                    if let Ok(b) = d.CreateSolidColorBrush(&rgba(c, o * k), None) { d.DrawRoundedRectangle(&shape(a, r, self.scale), &b, w * self.scale, None); }
+                }
+            }
+        }
+        speak::tell(h, self);
+    }
+
+    /// What the last control is. Without this it is something to press.
+    pub fn is(&mut self, k: Kind) {
+        if let Some(t) = self.told.last_mut() { t.kind = k; }
+    }
+    /// The last control is one of several that belong together. `own` when the page moves between them itself.
+    pub fn one_of(&mut self, group: u32, on: bool, own: bool) {
+        if let Some(t) = self.told.last_mut() { (t.kind, t.group, t.own) = (Kind::Pick(on), group, own); }
+    }
+    /// How the last control is called, when that is not written on it.
+    pub fn called(&mut self, name: &str) {
+        self.named(&tr(name));
+    }
+    /// The same with a name that is not Gyre's.
+    pub fn named(&mut self, name: &str) {
+        if let Some(t) = self.told.last() { self.names.push((t.id, name.into())); }
+    }
+    /// A control that shows no words, with its name.
+    pub fn sign(&mut self, id: u32, a: Area, name: &str) -> (bool, bool, bool) {
+        let out = self.touch(id, a);
+        self.called(name);
+        out
+    }
+    /// Something that the pointer does in another way.
+    pub fn also(&mut self, id: u32, a: Area, name: &str, kind: Kind) -> bool {
+        self.told.push(Told::new(id, kind, a, self.clip));
+        self.called(name);
+        self.pressed(id)
+    }
+    fn pressed(&mut self, id: u32) -> bool {
+        self.press.take_if(|p| *p == id).is_some()
+    }
+    /// What a screen reader wrote in this field, in place of all that was there.
+    pub fn written(&mut self, id: u32) -> Option<String> {
+        self.put.take_if(|p| p.0 == id).map(|p| p.1)
+    }
+    /// Where the keyboard or a screen reader put a slider.
+    pub fn moved(&mut self, id: u32, now: f32, min: f32, max: f32, step: f32) -> Option<f32> {
+        let (_, n) = self.nudge.take_if(|n| n.0 == id)?;
+        let v = match n { Nudge::By(k) => now + k * speak::stride(min, max, step), Nudge::To(v) => v.clamp(min, max) };
+        Some(if step > 0.0 { min + ((v - min) / step).round() * step } else { v }.clamp(min, max))
+    }
+    /// The key that takes something away, a cross or a bin, and what it takes away.
+    pub fn off(&mut self, id: u32, a: Area, word: &str, what: &str) -> bool {
+        let out = self.touch(id, a).2;
+        self.about(word, what);
+        out
+    }
+    /// A name of a word of Gyre's and a thing that has a name of its own.
+    pub fn about(&mut self, word: &str, what: &str) {
+        self.named(&format!("{}, {what}", tr(word)));
+    }
+    /// The last control is a tile among others: the arrow keys walk over them, and with Shift they carry this one along.
+    pub fn tile(&mut self, group: u32) {
+        if let Some(t) = self.told.last_mut() { t.group = group; }
+    }
+    /// Where the keyboard wants to carry a tile: so many places on.
+    pub fn carried(&mut self, id: u32, across: i32) -> i32 {
+        if self.ring != Some(id) { return 0; }
+        let n = [(VK_LEFT, -1), (VK_RIGHT, 1), (VK_UP, -across), (VK_DOWN, across)].into_iter().filter(|k| self.key(k.0)).map(|k| k.1).sum();
+        if n != 0 { self.seek = Some(id); }
+        n
+    }
+    /// How much further a list has to scroll to show the control that the keyboard went to. `ahead` is how much it
+    /// already will.
+    pub fn sought(&mut self, view: Area, ahead: f32) -> f32 {
+        let same = |c: Area| (c.x - view.x).abs() + (c.y - view.y).abs() + (c.w - view.w).abs() + (c.h - view.h).abs() < 3.0;
+        let Some(t) = self.seek.and_then(|id| self.was.iter().find(|t| t.id == id && t.clip.is_some_and(same))) else { return 0.0 };
+        self.seek = None;
+        const ROOM: f32 = 34.0;
+        let (top, end) = (t.area.y - ahead - view.y - ROOM, t.area.y + t.area.h - ahead - view.y - view.h + ROOM);
+        if top < 0.0 { top } else if end > 0.0 { end.min(top) } else { 0.0 }
+    }
+    /// Is this row of a list worth drawing? With the keyboard or a screen reader also those that come next.
+    pub fn sees(&self, view: Area, r: Area) -> bool {
+        let more = if self.ring.is_some() || speak::on() { view.h.max(400.0) } else { 0.0 };
+        r.y <= view.y + view.h + more && r.y + r.h >= view.y - more
+    }
+
     pub fn point(&self) {
         unsafe { SetCursor(LoadCursorW(None, if let Some(c) = self.cursor { c } else if self.beam { IDC_IBEAM } else if self.hand { IDC_HAND } else { IDC_ARROW }).ok()) };
     }
@@ -988,15 +1222,19 @@ impl Ui {
     pub fn touch(&mut self, id: u32, a: Area) -> (bool, bool, bool) {
         let p = self.input.at;
         let inside = a.has(p) && self.clip.is_none_or(|c| c.has(p));
+        self.told.push(Told::new(id, Kind::Press, a, self.clip));
         if inside && self.input.hit && self.held.is_none() {
-            self.held = Some(id);
+            (self.held, self.near) = (Some(id), Some(self.told.len() - 1));
         }
         let mine = self.held == Some(id);
         let over = inside && (self.held.is_none() || mine);
         if over || mine {
             self.hand = true;
         }
-        (over, mine, mine && inside && self.input.up)
+        let key = self.pressed(id);
+        // a key that is pressed from the keyboard goes down as well
+        if key { self.springs.entry(id).and_modify(|s| s.v += 9.0); }
+        (over || self.ring == Some(id), mine, key || mine && inside && self.input.up)
     }
 
     /// A key: lit from above, with a side under it, and it goes down when it is pressed. `solid` is how much of the
@@ -1081,6 +1319,7 @@ impl Ui {
         let (mut cx, mut picked) = (x + 3.0, None);
         for (i, n) in names.iter().enumerate() {
             let (over, _, click) = self.touch(id + 10 + i as u32, area(cx, y, widths[i], h));
+            self.one_of(id.max(1), i == at, false);
             // text turns to the other colour as the marker passes under it
             p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, on, under(cx - x - 3.0, widths[i], mx, mw)), if over || i == at { 1.0 } else { 0.84 });
             if click && i != at {
@@ -1093,6 +1332,7 @@ impl Ui {
 
     pub fn switch(&mut self, p: &Pen, id: u32, row: Area, on: bool, ink: Rgb, paper: Rgb) -> bool {
         let (over, held, click) = self.touch(id, row);
+        self.is(Kind::Switch(on));
         let t = self.flow(id, on as i32 as f32, 420.0, 30.0);
         let g = self.flow(id + 1, over as i32 as f32, 260.0, 30.0);
         let squash = self.flow(id + 2, held as i32 as f32, 500.0, 30.0) * 4.0;
@@ -1112,10 +1352,12 @@ impl Ui {
     /// A line of text to type in. True when it changed.
     #[allow(clippy::too_many_arguments)]
     pub fn field(&mut self, p: &Pen, id: u32, a: Area, f: &mut Field, hint: &str, size: f32, ink: Rgb, paper: Rgb) -> bool {
-        self.fields.push(id);
+        if let Some(t) = self.written(id) { f.all(); self.input.chars = t; }
+        self.told.push(Told::new(id, Kind::Type { text: String::new(), at: 0, mark: 0, hide: f.hide, lines: f.lines, hint: tr(hint).into_owned() }, a, self.clip));
+        let me = self.told.len() - 1;
         let inside = a.has(self.input.at) && self.clip.is_none_or(|c| c.has(self.input.at));
         if self.input.hit && self.held.is_none() {
-            if inside { (self.held, self.focus) = (Some(id), Some(id)); } else if self.focus == Some(id) { self.focus = None; }
+            if inside { (self.held, self.focus, self.near) = (Some(id), Some(id), Some(me)); } else if self.focus == Some(id) { self.focus = None; }
         }
         if inside || self.held == Some(id) { self.beam = true; }
         let mine = self.focus == Some(id);
@@ -1126,6 +1368,9 @@ impl Ui {
         p.fill(a, r, ink, 0.05 + 0.03 * h);
         p.ring(area(a.x + 0.75, a.y + 0.75, a.w - 1.5, a.h - 1.5), r, 1.5, mix(ink, self.tone.mark, g), 0.14 + 0.10 * h + 0.76 * g);
         let changed = mine && f.hear(&mut self.input);
+        if speak::on() {
+            if let Kind::Type { text, at, mark, .. } = &mut self.told[me].kind { (*text, *at, *mark) = (f.masked_all(), f.at, f.mark); }
+        }
         let row = p.text.line("Ag", FALLBACK, size * p.s, 500.0, 1000.0, false).map_or(size * 1.35, |l| l.h / p.s);
         let width = |t: &str| p.text.line(&format!("{t}\u{200b}."), FALLBACK, size * p.s, 500.0, 20_000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", FALLBACK, size * p.s, 500.0, 100.0, false).map_or(0.0, |l| l.w / p.s);
         let top = if f.lines { a.y + 11.0 } else { a.y + (a.h - row) / 2.0 };
@@ -1186,6 +1431,8 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, p: &Pen, id: u32, a: Area, now: f32, min: f32, max: f32, step: f32, ink: Rgb) -> Option<(f32, bool)> {
         let (over, held, _) = self.touch(id, area(a.x - 8.0, a.y, a.w + 16.0, a.h));
+        self.is(Kind::Slide { now, min, max, step });
+        let key = self.moved(id, now, min, max, step);
         let g = self.flow(id + 1, (over || held) as i32 as f32, 320.0, 24.0);
         let end = (now - min) / (max - min).max(1e-6);
         let t = self.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
@@ -1194,6 +1441,7 @@ impl Ui {
         self.filled(p, area(a.x, ty - 2.5, x - a.x, 5.0));
         p.dot(x, ty + 1.0, 8.0 + 2.0 * g, BLACK, 0.30);
         p.dot(x, ty, 8.0 + 2.0 * g, ink, 1.0);
+        if let Some(v) = key { return (v != now).then_some((v, true)); }
         if !held { return None; }
         let want = min + ((self.input.at.0 - a.x - 8.0) / (a.w - 16.0)).clamp(0.0, 1.0) * (max - min);
         let want = if step > 0.0 { min + ((want - min) / step).round() * step } else { want };
@@ -1212,6 +1460,7 @@ impl Ui {
         let open = self.open == Some(id);
         let t = self.flow(id + 3, open as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
         let (over, _, click) = self.touch(id, area(x, y, w, 36.0));
+        self.is(Kind::Fold(open));
         let g = self.flow(id + 1, over as i32 as f32, 320.0, 24.0);
         p.glass(area(x, y, w, 36.0), 18.0, ink, paper, 1.0);
         p.fill(area(x, y, w, 36.0), 18.0, ink, 0.03 + 0.05 * g);
@@ -1228,10 +1477,14 @@ impl Ui {
             if cx + cw > x + w && cx > x { (cx, cy) = (x, cy + 38.0); }
             let r = area(cx, y + (cy - y) * (0.6 + 0.4 * t), cw, 32.0);
             let (over, _, click) = if open { self.touch(id + 10 + i as u32, r) } else { (false, false, false) };
+            if open { self.is(Kind::Pick(i == at)); }
             p.fill(r, 16.0, paper, 0.45 * t);
             p.fill(r, 16.0, ink, t * if over { 0.20 } else { 0.09 });
             rows.push((r, *n));
-            if click { picked = Some(i); self.open = None; }
+            if click {
+                (picked, self.open) = (Some(i), None);
+                if self.ring.is_some() { self.ring = Some(id); }
+            }
             cx += cw + 6.0;
         }
         if let Some((r, _)) = rows.get(at) {
@@ -1251,6 +1504,7 @@ impl Ui {
             s.to -= self.input.turn * 90.0;
             self.input.turn = 0.0;
         }
+        s.to += self.sought(view, s.to - s.at.x);
         s.to = s.to.clamp(0.0, (s.tall - view.h).max(0.0));
         glide(&mut s.at, s.to, self.dt, self.still);
         self.old_clip = self.clip;
@@ -1274,6 +1528,7 @@ impl Ui {
         for (i, n) in names.iter().enumerate() {
             let r = area(x, y + i as f32 * row, w, row - 4.0);
             let (over, _, click) = self.touch(id + 10 + i as u32, r);
+            self.one_of(id.max(1), i == at, false);
             let g = self.flow(id + 200 + i as u32, (over || i == at) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
             p.say(n, FALLBACK, 14.5, 600.0, x + 14.0, r.y + 8.5, w - 20.0, false, ink, 0.80 + 0.20 * g);
             if click && i != at { picked = Some(i); }
@@ -1313,6 +1568,7 @@ pub fn glide(s: &mut Spring, to: f32, dt: f32, still: bool) {
 unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let hear = |e| app::send(app::Event::Heard(h.0 as isize, e));
     let xy = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
+    if let Some(r) = speak::hear(h, m, wp, lp) { return r; }
     match m {
         WM_MOUSEMOVE => {
             let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };

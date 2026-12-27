@@ -287,9 +287,15 @@ impl Card {
             self.keys.dt = dt;
             self.keys.input.at = if hover { ((b.left + b.right) / 2.0 / s, b.top / s) } else { (-1.0, -1.0) };
             let a = crate::ui::area((b.left + shift) / s, b.top / s, (b.right - b.left) / s, (b.bottom - b.top) / s);
+            self.keys.told.clear();
             self.keys.button(&p, 1, a, face.button, face.ended as i32 as f32, ink, paper);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
+            if crate::speak::on() {
+                // read out when it comes and when it is done, and not at every percent
+                let title = if own { face.title.clone() } else { tr(&face.title).to_string() };
+                crate::speak::card(self.hwnd, &format!("{title}, {}", tr(&face.note)), face.ended, &tr(face.button), a, s);
+            }
         }
         self.surface.present()
     }

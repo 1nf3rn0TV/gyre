@@ -78,11 +78,14 @@ fn write(p: &Pen, ui: &mut Ui, gpu: &Gpu, pictures: &mut Pictures, font: &str, o
                     m => { p.say(m, FALLBACK, 15.0, 600.0, x + dx - 22.0, y, 22.0, false, ink, 0.8); }
                 }
                 l.draw(p.d, ((x + dx) * p.s).round(), (y * p.s).round(), ink, if *level > 0 { 1.0 } else { 0.92 });
-                for (to, rects) in links {
-                    for r in rects {
+                for ((to, rects), name) in links.into_iter().zip(spans.iter().filter(|s| s.link.is_some())) {
+                    for (row, r) in rects.into_iter().enumerate() {
                         *id += 1;
                         let a = area(x + dx + r[0] / p.s, y + r[1] / p.s, r[2] / p.s, r[3] / p.s);
                         let (over, _, click) = ui.touch(*id, a);
+                        ui.named(&name.text);
+                        // the rest of a link that goes on in the next row
+                        if row > 0 { ui.told.pop(); }
                         let g = ui.flow(*id, over as i32 as f32, 300.0, 30.0);
                         p.fill(a.grow(3.0), 6.0, ink, 0.12 * g);
                         if click { shell::open(&to); }
@@ -179,6 +182,7 @@ impl Panel for News {
                 let key = 6000 + i as u32 * 5;
                 let (over, _, click) = ui.touch(key, a);
                 let is = self.open.contains(&n.id);
+                ui.is(crate::speak::Kind::Fold(is));
                 let g = ui.flow(key, over as i32 as f32, 300.0, 30.0);
                 let t = ui.flow(key + 1, is as i32 as f32, 240.0, 28.0).clamp(0.0, 1.0);
                 p.fill(a, 12.0, ink, 0.05 + 0.05 * g);

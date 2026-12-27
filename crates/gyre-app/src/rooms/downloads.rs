@@ -121,6 +121,7 @@ fn chips(s: &mut Sheet, id: u32, (x, y, w): (f32, f32, f32), items: &[(String, S
     for (i, (a, b)) in items.iter().enumerate() {
         let r = area(x + 3.0 + i as f32 * cw, y, cw, h);
         let (over, _, click) = s.ui.touch(id + 10 + i as u32, r);
+        s.ui.one_of(id + 10, i == at, false);
         let c = mix(s.ink, s.ui.tone.text, under(i as f32 * cw, cw, mx, cw));
         let o = if over || i == at { 1.0 } else { 0.84 };
         if b.is_empty() || !two {
@@ -134,10 +135,11 @@ fn chips(s: &mut Sheet, id: u32, (x, y, w): (f32, f32, f32), items: &[(String, S
     (h, picked)
 }
 
-/// A round button with a small drawing.
-pub fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), draw: impl FnOnce(&Pen, Rgb)) -> bool {
+/// A round button with a small drawing. It is called by what it does, and to what.
+pub fn round(s: &mut Sheet, id: u32, (x, y): (f32, f32), (word, what): (&str, &str), draw: impl FnOnce(&Pen, Rgb)) -> bool {
     let r = area(x - 17.0, y - 17.0, 34.0, 34.0);
     let (over, held, click) = s.ui.touch(id, r);
+    s.ui.about(word, what);
     let g = s.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
     let k = s.ui.flow(id + 2, held as i32 as f32, 700.0, 30.0);
     s.p.dot(x, y, 17.0 - k * 1.5, s.ink, 0.08 + 0.10 * g);
@@ -395,9 +397,10 @@ impl Downloads {
                         if s.button(320_050, area(bx, by, s.wide("None"), 36.0), word, 0.0) { self.ticks.iter_mut().for_each(|t| *t = !all); }
                         for (i, e) in l.list.iter().enumerate() {
                             let r = area(x + 10.0, y + 142.0 + 8.0 + i as f32 * 34.0, w - 20.0, 34.0);
-                            if r.y > view.y + view.h || r.y + r.h < view.y { continue; }
+                            if !s.ui.sees(view, r) { continue; }
                             let on = self.ticks.get(i).copied().unwrap_or(true);
                             let (over, _, click) = s.ui.touch(322_000 + i as u32 * 3, r);
+                            s.ui.is(crate::speak::Kind::Switch(on));
                             let g = s.ui.flow(322_001 + i as u32 * 3, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
                             let t = s.ui.flow(322_002 + i as u32 * 3, on as i32 as f32, 420.0, 30.0).clamp(0.0, 1.0);
                             s.p.fill(r, 10.0, ink, 0.07 * g);
@@ -569,7 +572,7 @@ impl Downloads {
                 let id = 340_000 + (l.id % 4000) as u32 * 20;
                 let ry = s.ui.flow(id, i as f32 * ROW, 260.0, 30.0);
                 let r = area(x, y + ry, w, ROW - 8.0);
-                if r.y > view.y + view.h || r.y + r.h < view.y { continue; }
+                if !s.ui.sees(view, r) { continue; }
                 self.row(s, gpu, id, r, l, clock);
             }
             y += all.len() as f32 * ROW;
@@ -607,15 +610,15 @@ impl Downloads {
         let my = r.y + r.h / 2.0;
         // ----- the buttons, from the right -----
         let mut bx = r.x + r.w - 32.0;
-        if round(s, id + 4, (bx, my), |p, c| p.cross(bx, my, 4.5, c, 1.0)) { loads::remove(l); }
+        if round(s, id + 4, (bx, my), ("Remove", &l.title()), |p, c| p.cross(bx, my, 4.5, c, 1.0)) { loads::remove(l); }
         bx -= 42.0;
         match st.is {
             Is::Runs | Is::Waits => {
-                if round(s, id + 7, (bx, my), |p, c| { p.fill(area(bx - 5.0, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); p.fill(area(bx + 1.6, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); }) { loads::pause(l); }
+                if round(s, id + 7, (bx, my), ("Pause", &l.title()), |p, c| { p.fill(area(bx - 5.0, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); p.fill(area(bx + 1.6, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); }) { loads::pause(l); }
                 bx -= 27.0;
             }
             Is::Paused => {
-                if round(s, id + 7, (bx, my), |p, c| p.shape_of(&[(bx - 3.6, my - 5.8), (bx + 6.0, my), (bx - 3.6, my + 5.8)], c, 1.0)) { loads::again(l); }
+                if round(s, id + 7, (bx, my), ("Go on", &l.title()), |p, c| p.shape_of(&[(bx - 3.6, my - 5.8), (bx + 6.0, my), (bx - 3.6, my + 5.8)], c, 1.0)) { loads::again(l); }
                 bx -= 27.0;
             }
             Is::Failed => {

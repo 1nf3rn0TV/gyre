@@ -350,10 +350,12 @@ impl Workshop {
         }
         for (i, o) in seen.iter().enumerate() {
             let (x, cy) = place(i, off);
-            if cy > view.y + view.h || cy + ch < view.y { continue; }
+            if !s.ui.sees(view, area(view.x, cy, view.w, ch)) { continue; }
             let id = 301_000 + list.iter().position(|l| l.id == o.id).unwrap_or(0) as u32 * 10;
             let pic = area(x, cy, cw, ph);
             let (hover, _, click) = s.ui.touch(id, pic);
+            // the button under it does the same
+            s.ui.told.pop();
             let z = s.ui.flow(id + 1, hover as i32 as f32, 90.0, 19.0).clamp(0.0, 1.0);
             s.p.fill(pic, 20.0, ink, 0.07);
             let of = (*o).clone();
@@ -378,6 +380,7 @@ impl Workshop {
             s.p.say(&format!("Made by {}", o.author), FALLBACK, 13.0, 400.0, x + 4.0, ty + 22.0, cw - bw - 18.0, false, ink, 0.84);
             let solid = s.ui.flow(id + 3, (word != "Open" && word != "Coming") as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
             let pressed = s.button(id + 4, area(x + cw - bw, ty, bw, 36.0), word, solid);
+            s.ui.about(word, &o.name);
             let says = self.failed.get(&o.id).unwrap_or(&o.about);
             s.p.say(says, FALLBACK, 13.5, 400.0, x + 4.0, ty + 46.0, cw - 8.0, true, ink, 0.9);
             if pressed || click {

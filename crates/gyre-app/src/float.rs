@@ -7,7 +7,7 @@ use crate::pictures::later;
 use crate::remote::Remote;
 use crate::text::{Text, FALLBACK};
 use crate::ui::*;
-use crate::{app, jobs, shell, store};
+use crate::{app, jobs, shell, speak, store};
 use anyhow::{Context, Result};
 use gyre_tools::helper::{Helper, Missing};
 use gyre_tools::kind::{ext_of, kind_of, Kind};
@@ -685,7 +685,7 @@ impl Panel for Float {
         let mut act = self.shared.borrow_mut().act.take();
         if ui.key(VK_ESCAPE) { if self.before.is_some() { act = None; self.click = Some((Instant::now(), (i32::MIN, 0))); } else { act = Some(Act::Close); } }
         let menu = ui.input.other && !typing;
-        let here = whole.has(ui.input.at) || self.grab.is_some();
+        let here = whole.has(ui.input.at) || self.grab.is_some() || ui.ring.is_some();
         let over = ui.flow(1, here as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
         let mut busy = false;
         let mut set = self.was.clone();
@@ -797,7 +797,7 @@ impl Panel for Float {
                     if glass { p.wash(area(0.0, h - 76.0, w, 76.0), 0.0, false, &[(0.0, [0.0; 3], 0.0), (1.0, [0.0; 3], 0.70 * bars)]); }
                     let y = h - 32.0;
                     let on = f.playing();
-                    if ui.touch(10, area(8.0, y - 14.0, 36.0, 36.0)).2 { toggle = true; }
+                    if ui.sign(10, area(8.0, y - 14.0, 36.0, 36.0), if on { "Pause" } else { "Play" }).2 { toggle = true; }
                     if on {
                         p.fill(area(19.0, y - 3.0, 4.0, 14.0), 1.5, c, bars);
                         p.fill(area(27.0, y - 3.0, 4.0, 14.0), 1.5, c, bars);
@@ -807,7 +807,8 @@ impl Panel for Float {
                     // the speaker: a click turns it off, the wheel makes it louder
                     let spk = area(w - 44.0, y - 14.0, 36.0, 36.0);
                     let mute = f.muted() || set.loud <= 0.0;
-                    if ui.touch(11, spk).2 { f.mute(!f.muted()); if set.loud <= 0.0 { set.loud = 0.6; } }
+                    if ui.sign(11, spk, "Sound").2 { f.mute(!f.muted()); if set.loud <= 0.0 { set.loud = 0.6; } }
+                    ui.is(speak::Kind::Switch(!mute));
                     if spk.has(ui.input.at) && ui.input.turn != 0.0 {
                         set.loud = ((set.loud + ui.input.turn * 0.05) * 20.0).round().clamp(0.0, 20.0) / 20.0;
                         ui.input.turn = 0.0;
@@ -824,7 +825,9 @@ impl Panel for Float {
                     if room { p.say(&times, FALLBACK, 12.0, 600.0, w - 50.0 - tw + 6.0, y - 4.0, tw + 8.0, false, c, bars); }
                     let bar = area(54.0, y - 8.0, (w - 54.0 - 56.0 - tw).max(20.0), 24.0);
                     if long > 0.0 {
-                        let (_, held, _) = ui.touch(12, bar);
+                        let (_, held, _) = ui.sign(12, bar, "Position in seconds");
+                        ui.is(speak::Kind::Slide { now: f.time() as f32, min: 0.0, max: long as f32, step: 1.0 });
+                        if let Some(t) = ui.moved(12, f.time() as f32, 0.0, long as f32, 1.0) { f.seek(t as f64); }
                         if held { let t = ((ui.input.at.0 - bar.x) / bar.w).clamp(0.0, 1.0) as f64 * long; if (t - f.time()).abs() > 0.05 { f.seek(t); } }
                         let t = (f.time() / long).clamp(0.0, 1.0) as f32;
                         p.fill(area(bar.x, y + 2.0, bar.w, 4.0), 2.0, c, 0.3 * bars);
@@ -885,7 +888,7 @@ impl Panel for Float {
         if glass { p.dot(x.x + 16.0, x.y + 16.0, 15.0, [0.0; 3], 0.55 * over); }
         let _ = round;
         p.cross(x.x + 16.0, x.y + 16.0, 5.0, if glass { [1.0; 3] } else { ink }, over);
-        if ui.touch(2, x).2 { act = Some(Act::Close); }
+        if ui.sign(2, x, "Close").2 { act = Some(Act::Close); }
         // play or pause, large for a moment
         self.sign += ui.dt;
         if sign && glass { self.sign = 0.0; }

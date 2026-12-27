@@ -298,7 +298,7 @@ impl Devices {
                 let id = 440_000 + number(&p.id) * 24;
                 let ry = s.ui.flow(id, i as f32 * ROW, 260.0, 30.0);
                 let r = area(x, y + ry, w, ROW - 8.0);
-                if r.y > view.y + view.h || r.y + r.h < view.y { continue; }
+                if !s.ui.sees(view, r) { continue; }
                 self.row(s, gpu, &e, id, r, p, clock);
             }
             y += parcels.len() as f32 * ROW;
@@ -515,7 +515,7 @@ impl Devices {
         s.p.say(mates::way(d.way), FALLBACK, 13.5, 400.0, tx, r.y + 41.0, tw, false, ink, 0.88);
         let (cx, cy) = (r.x + r.w - 29.0, r.y + 31.0);
         let asks = self.leave.as_deref() == Some(&d.id);
-        if round(s, id + 4, (cx, cy), |p, c| p.cross(cx, cy, 4.5, c, 1.0)) { self.leave = if asks { None } else { Some(d.id.clone()) }; self.write = None; }
+        if round(s, id + 4, (cx, cy), ("Unlink", &d.name), |p, c| p.cross(cx, cy, 4.5, c, 1.0)) { self.leave = if asks { None } else { Some(d.id.clone()) }; self.write = None; }
         let by = r.y + TALL - 50.0;
         // three faces of the lower half slide over each other
         let writes = self.write.as_ref().is_some_and(|w| w.0 == d.id);
@@ -586,7 +586,7 @@ impl Devices {
         }
         let (tx, my) = (pic.x + pic.w + 16.0, r.y + r.h / 2.0);
         let mut bx = r.x + r.w - 30.0;
-        if round(s, id + 2, (bx, my), |p, c| p.cross(bx, my, 4.5, c, 1.0)) { e.remove(p); }
+        if round(s, id + 2, (bx, my), ("Remove", &mates::title(p)), |p, c| p.cross(bx, my, 4.5, c, 1.0)) { e.remove(p); }
         bx -= 42.0;
         let word = |s: &mut Sheet, bx: &mut f32, k: u32, t: &str, solid: f32| -> bool {
             let bw = s.wide(t);
@@ -597,11 +597,11 @@ impl Devices {
         };
         match is {
             Is::Runs | Is::Waits | Is::Asks if p.out => {
-                if round(s, id + 5, (bx, my), |p, c| { p.fill(area(bx - 5.0, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); p.fill(area(bx + 1.6, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); }) { e.pause(p); }
+                if round(s, id + 5, (bx, my), ("Pause", &mates::title(p)), |p, c| { p.fill(area(bx - 5.0, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); p.fill(area(bx + 1.6, my - 5.5, 3.4, 11.0), 1.2, c, 1.0); }) { e.pause(p); }
                 bx -= 27.0;
             }
             Is::Paused => {
-                if round(s, id + 5, (bx, my), |p, c| p.shape_of(&[(bx - 3.6, my - 5.8), (bx + 6.0, my), (bx - 3.6, my + 5.8)], c, 1.0)) { e.again(p); }
+                if round(s, id + 5, (bx, my), ("Go on", &mates::title(p)), |p, c| p.shape_of(&[(bx - 3.6, my - 5.8), (bx + 6.0, my), (bx - 3.6, my + 5.8)], c, 1.0)) { e.again(p); }
                 bx -= 27.0;
             }
             Is::Asks => {

@@ -56,6 +56,8 @@ pub struct Line {
     layout: IDWriteTextLayout,
     pub w: f32,
     pub h: f32,
+    /// The words themselves, kept only while a screen reader listens.
+    said: Option<std::rc::Rc<str>>,
 }
 
 pub fn rgba(c: [f32; 3], a: f32) -> D2D1_COLOR_F {
@@ -143,7 +145,7 @@ impl Text {
             }
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
-            Ok(Line { layout, w: m.width.min(width), h: m.height })
+            Ok(Line { layout, w: m.width.min(width), h: m.height, said: crate::speak::takes().then(|| text.into()) })
         }
     }
 }
@@ -276,6 +278,7 @@ impl Line {
         if a < 0.004 {
             return;
         }
+        if let Some(t) = &self.said { crate::speak::word(t, (x, y, self.w * zoom, self.h * zoom), a); }
         unsafe {
             let Ok(brush) = d.CreateSolidColorBrush(&rgba(c, a.min(1.0)), None) else { return };
             d.SetTransform(&Matrix3x2 { M11: zoom, M12: 0.0, M21: 0.0, M22: zoom, M31: x, M32: y });

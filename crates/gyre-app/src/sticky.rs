@@ -5,7 +5,7 @@ use crate::look::Dressed;
 use crate::page::{self, Kind, Page, Pos};
 use crate::text::{Line, Text, FALLBACK};
 use crate::ui::*;
-use crate::{app, desk, shell, store};
+use crate::{app, desk, shell, speak, store};
 use anyhow::Result;
 use gyre_tools::prefs;
 use gyre_wheel::Spring;
@@ -20,6 +20,7 @@ const PAPERS: [(&str, Rgb); 9] = [
     ("yellow", [1.0, 0.898, 0.525]), ("peach", [1.0, 0.788, 0.647]), ("rose", [1.0, 0.718, 0.765]), ("lilac", [0.851, 0.784, 1.0]), ("sky", [0.718, 0.867, 1.0]),
     ("mint", [0.725, 0.918, 0.780]), ("paper", [0.957, 0.953, 0.937]), ("night", [0.086, 0.09, 0.106]), ("skin", [0.0; 3]),
 ];
+const NAMES: [&str; 9] = ["Yellow", "Peach", "Rose", "Lilac", "Sky", "Mint", "Paper", "Night", "Like the skin"];
 const LEAST: (f32, f32) = (210.0, 130.0);
 const BAR: f32 = 38.0;
 
@@ -297,7 +298,7 @@ impl Panel for Sticky {
         let front = unsafe { GetForegroundWindow() } == self.win.hwnd || !self.win.visible();
         let ui = &mut self.win.ui;
         let here = whole.has(ui.input.at) || self.grab.is_some();
-        let tools = ui.flow(900, (here || front || self.colours) as i32 as f32, 240.0, 30.0).clamp(0.0, 1.0);
+        let tools = ui.flow(900, (here || front || self.colours || ui.ring.is_some()) as i32 as f32, 240.0, 30.0).clamp(0.0, 1.0);
 
         // the edges make it larger, the bar at the top moves it
         let (mx, my) = ui.input.at;
@@ -313,20 +314,21 @@ impl Panel for Sticky {
         let mut again = false;
         let mut edited = false;
         let mut spots: Vec<Area> = vec![];
-        let icon = |ui: &mut Ui, spots: &mut Vec<Area>, id: u32, x: f32, y: f32| -> (bool, f32) {
+        let icon = |ui: &mut Ui, spots: &mut Vec<Area>, id: u32, name: &str, x: f32, y: f32| -> (bool, f32) {
             let a = area(x, y, 28.0, 28.0);
             spots.push(a);
-            let (over, held, click) = ui.touch(id, a);
+            let (over, held, click) = ui.sign(id, a, name);
             let g = ui.flow(id + 1, over as i32 as f32, 300.0, 30.0);
             p.fill(a, 8.0, ink, (0.10 * g + 0.06 * held as i32 as f32) * tools);
             (click, tools * (0.72 + 0.28 * g))
         };
-        let (new, o) = icon(ui, &mut spots, 910, 6.0, 5.0);
+        let (new, o) = icon(ui, &mut spots, 910, "New note", 6.0, 5.0);
         p.line((14.5, 19.0), (25.5, 19.0), 1.7, ink, o);
         p.line((20.0, 13.5), (20.0, 24.5), 1.7, ink, o);
-        let (away, o) = icon(ui, &mut spots, 914, w - 34.0, 5.0);
+        let (away, o) = icon(ui, &mut spots, 914, "Close", w - 34.0, 5.0);
         p.cross(w - 20.0, 19.0, 4.6, ink, o);
-        let (pin, o) = icon(ui, &mut spots, 918, w - 64.0, 5.0);
+        let (pin, o) = icon(ui, &mut spots, 918, "Keep on top", w - 64.0, 5.0);
+        ui.is(speak::Kind::Switch(self.top));
         // a pin: solid while the note stays on top
         let px = w - 50.0;
         if self.top { p.fill(area(px - 4.0, 12.5, 8.0, 7.5), 2.0, ink, o); } else { p.ring(area(px - 3.4, 13.0, 6.8, 7.0), 1.6, 1.4, ink, o); }
@@ -342,6 +344,14 @@ impl Panel for Sticky {
         let off = ui.scroll(&p, view, &mut self.scroll);
         let mut y = BAR + 2.0 - off;
         let top = y;
+        ui.told.push(speak::Told::new(1, speak::Kind::Type { text: String::new(), at: 0, mark: 0, hide: false, lines: true, hint: String::new() }, view, None));
+        ui.called("The note");
+        if speak::on() {
+            if let Some(t) = ui.written(1) { self.page.all(); self.page.type_in(&t); edited = true; }
+            let of = |q: (usize, usize)| self.page.all[..q.0].iter().map(|a| a.text.len() + 1).sum::<usize>() + q.1;
+            let all = self.page.all.iter().map(|a| a.text.iter().collect::<String>()).collect::<Vec<_>>().join("\n");
+            ui.is(speak::Kind::Type { text: all, at: of(self.page.at), mark: of(self.page.mark), hide: false, lines: true, hint: String::new() });
+        }
         let mut rows: Vec<Row> = vec![];
         let mut ticked = None;
         for (i, a) in self.page.all.iter().enumerate() {
@@ -381,6 +391,8 @@ impl Panel for Sticky {
                     let b = area(mx, my - size * 0.56, size * 1.12, size * 1.12);
                     spots.push(b);
                     let (over, _, click) = ui.touch(2000 + i as u32 * 4, b.grow(3.0));
+                    ui.is(speak::Kind::Switch(a.kind == Kind::Done));
+                    ui.named(&a.text.iter().collect::<String>());
                     let t = ui.flow(2001 + i as u32 * 4, (a.kind == Kind::Done) as i32 as f32, 320.0, 24.0).clamp(0.0, 1.1);
                     p.ring(b, 5.0, 1.6, ink, 0.55 + 0.3 * over as i32 as f32);
                     p.fill(b.grow(-(1.0 - t.min(1.0)) * b.w / 2.0), 5.0, ink, t.min(1.0));
@@ -419,12 +431,13 @@ impl Panel for Sticky {
             let t = ui.flow(930, self.colours as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
             let dot = area(w - 66.0, by, 28.0, 28.0);
             spots.push(dot);
-            let (over, _, click) = ui.touch(931, dot);
+            let (over, _, click) = ui.sign(931, dot, "Colour of the note");
+            ui.is(speak::Kind::Fold(self.colours));
             let r = 8.0 + ui.flow(932, over as i32 as f32, 320.0, 24.0);
             p.dot(dot.x + 14.0, by + 14.0, r + 1.4, ink, 0.55 * tools);
             p.dot(dot.x + 14.0, by + 14.0, r, paper, tools);
             if click { self.colours = !self.colours; }
-            let (gone, o) = icon(ui, &mut spots, 934, w - 34.0, by);
+            let (gone, o) = icon(ui, &mut spots, 934, "Delete this note", w - 34.0, by);
             // a bin
             let (bx, o) = (w - 20.0, o * (1.0 - t));
             p.line((bx - 6.0, by + 9.5), (bx + 6.0, by + 9.5), 1.5, ink, o);
@@ -438,6 +451,8 @@ impl Panel for Sticky {
                     let a = area(10.0 + i as f32 * step, by, step, 28.0);
                     spots.push(a);
                     let (over, _, click) = ui.touch(940 + i as u32 * 2, a);
+                    ui.one_of(940, i == self.paper, false);
+                    ui.called(NAMES[i]);
                     let r = (step * 0.36).min(9.0) * (0.4 + 0.6 * t) + ui.flow(941 + i as u32 * 2, over as i32 as f32, 320.0, 24.0) * 1.2;
                     p.dot(a.x + step / 2.0, by + 14.0, r + 1.3, ink, if i == self.paper { 0.9 } else { 0.28 } * t);
                     p.dot(a.x + step / 2.0, by + 14.0, r, c, t);
@@ -452,6 +467,8 @@ impl Panel for Sticky {
                     spots.push(a);
                     let id = 970 + i as u32 * 4;
                     let (over, _, click) = ui.touch(id, a);
+                    ui.is(speak::Kind::Switch(on));
+                    ui.called(["Bold", "Italic", "Underlined", "Struck through", "Marked", "Title", "List", "To do list"][i]);
                     let g = ui.flow(id + 1, if on { 1.0 } else { over as i32 as f32 * 0.55 }, 300.0, 30.0);
                     p.fill(a, 8.0, ink, 0.16 * g * tools);
                     let (cx, cy, o) = (a.x + a.w / 2.0, by + 14.0, tools * (0.75 + 0.25 * g.min(1.0)));

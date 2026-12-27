@@ -61,7 +61,7 @@ impl<T: Tile> Table<T> {
         let off = ui.scroll(p, view, &mut s);
         self.scroll = s;
         let place = |i: usize| (left + (i % cols) as f32 * (tw + GAP), view.y + 12.0 + (i / cols) as f32 * (th + GAP));
-        let mut clicked = None;
+        let (mut clicked, mut carry) = (None, None);
         let carried = self.drag.filter(|d| d.2).map(|_| self.picked.clone()).unwrap_or_default();
         let n = self.tiles.len();
         let mut order: Vec<usize> = (0..n).collect();
@@ -81,9 +81,13 @@ impl<T: Tile> Table<T> {
                 let m = ui.input.at;
                 a = area(a.x + (m.0 - tw / 2.0 + k - a.x) * lift, a.y + (m.1 - th / 2.0 + k - a.y) * lift, tw, th);
             }
-            if a.y > view.y + view.h || a.y + a.h < view.y { continue; }
+            if !ui.sees(view, a) { continue; }
             let (over, mine, click) = ui.touch(100_003 + id * 8, a);
             let on = self.picked.contains(&id);
+            ui.is(crate::speak::Kind::Switch(on));
+            ui.tile(100_000);
+            let by = ui.carried(100_003 + id * 8, cols as i32);
+            if by != 0 { carry = Some((i, (i as i32 + by).clamp(0, n as i32 - 1) as usize)); }
             let t = ui.flow(100_004 + id * 8, on as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
             let g = ui.flow(100_005 + id * 8, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
             p.fill(a, 14.0, if held { mix(paper, ink, 0.16) } else { ink }, if held { 1.0 } else { 0.05 + 0.05 * g + 0.12 * t });
@@ -115,6 +119,11 @@ impl<T: Tile> Table<T> {
         if !ui.input.down { self.drag = None; }
         ui.end_scroll(p);
 
+        if let Some((i, to)) = carry.filter(|c| c.0 != c.1) {
+            self.remember();
+            let l = self.tiles.remove(i);
+            self.tiles.insert(to, l);
+        }
         if let Some(i) = clicked {
             let id = self.tiles[i].id();
             match self.last.filter(|_| shift) {

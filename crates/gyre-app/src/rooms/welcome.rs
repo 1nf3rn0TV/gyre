@@ -6,7 +6,7 @@ use crate::text::FALLBACK;
 use crate::ui::*;
 use crate::words::tr;
 use crate::setup::Plan;
-use crate::{jobs, options, shell};
+use crate::{jobs, options, shell, speak};
 use gyre_tools::helper::{self, Helper};
 use std::collections::HashSet;
 
@@ -86,7 +86,12 @@ impl Welcome {
                     // the arrow lies on top of the row, so it is asked first
                     let fold = area(r.x + r.w - 46.0, r.y + r.h - 40.0, 34.0, 34.0);
                     let (fo, _, fc) = if more { s.ui.touch(id + 5, fold) } else { (false, false, false) };
+                    if more {
+                        s.ui.is(speak::Kind::Fold(self.open == Some(i)));
+                        s.ui.about("Settings", &tr(h.title()));
+                    }
                     let (over, _, click) = s.ui.touch(id, r);
+                    s.ui.is(speak::Kind::Switch(on));
                     let click = click && !fo;
                     let t2 = s.ui.flow(id + 3, (self.open == Some(i)) as i32 as f32, 220.0, 27.0).clamp(0.0, 1.0);
                     let g = s.ui.flow(id + 1, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);

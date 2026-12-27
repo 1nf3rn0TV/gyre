@@ -268,6 +268,7 @@ impl Panel for Timeline {
         let mut toggle = false;
         if !still {
             toggle = self.win.ui.button(&p, 1, play, "", 1.0, ink, paper);
+            self.win.ui.called(if self.playing { "Pause" } else { "Play" });
             let on = self.win.ui.tone.text;
             if self.playing {
                 p.fill(area(play.x + 13.5, play.y + 11.0, 4.5, 14.0), 1.5, on, 1.0);

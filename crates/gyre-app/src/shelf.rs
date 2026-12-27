@@ -146,16 +146,17 @@ impl Panel for Shelf {
                 let id = 100_000 + i as u32 * 10;
                 let a = area(x - 8.0, y, w - x * 2.0 + 16.0, ROW);
                 let cross = area(a.x + a.w - 40.0, y + 13.0, 32.0, 32.0);
-                let out = ui.touch(id + 1, cross).2;
+                let name = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
+                let out = ui.off(id + 1, cross, "Remove", &name);
                 let (over, _, click) = ui.touch(id, a);
                 let on = self.picked.contains(f);
-                let g = ui.flow(id, (over || ui.held == Some(id + 1) || cross.has(ui.input.at)) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
+                ui.is(crate::speak::Kind::Switch(on));
+                let g = ui.flow(id, (over || [ui.held, ui.ring].contains(&Some(id + 1)) || cross.has(ui.input.at)) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                 let t = ui.flow(id + 2, on as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                 p.fill(a, 14.0, ink, 0.07 * g + 0.13 * t);
                 if let Some((b, size)) = self.pictures.file(gpu, f, 96) {
                     p.image(&b, fit(area(x, y + 8.0, 42.0, 42.0), size), 6.0, 1.0);
                 }
-                let name = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
                 let tx = x + 54.0;
                 p.name(&name, FALLBACK, 14.0, 600.0, tx, y + 10.0, w - tx - 58.0, false, ink, 1.0);
                 let about = if f.is_dir() { "Folder".into() } else { gyre_tools::size(f.metadata().map_or(0, |m| m.len())) };

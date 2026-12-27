@@ -51,7 +51,7 @@ fn progress(s: &mut Sheet, id: u32, a: Area, job: &Job) {
     let c = area(a.x + a.w - a.h - 2.0, a.y, a.h, a.h);
     let g = s.ui.flow(id + 1, c.has(s.ui.input.at) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
     s.p.cross(c.x + c.w / 2.0, c.y + c.h / 2.0, 4.5, s.ink, 0.8 + 0.2 * g);
-    if s.ui.touch(id + 2, c).2 {
+    if s.ui.sign(id + 2, c, "Stop").2 {
         job.cancel.cancel();
     }
 }
@@ -88,6 +88,7 @@ impl Modules {
         for (i, (h, state)) in self.here.iter().enumerate() {
             let r = area(a.x - 4.0, top + i as f32 * ROW, LIST, ROW - 6.0);
             if s.ui.touch(200_010 + i as u32, r).2 && i != self.at { go = Some(i); }
+            s.ui.one_of(200_010, i == self.at, false);
             s.p.say(h.title(), FALLBACK, 14.5, 600.0, r.x + 16.0, r.y + 7.0, LIST - 60.0, false, ink, 1.0);
             let job = coming(*h, None);
             let word = match &job {
@@ -183,6 +184,7 @@ impl Modules {
                         prefs::set(&h.key(), m.id);
                         hit = true;
                     }
+                    s.ui.one_of(base + 105, n == used, false);
                 } else if let Some(o) = self.own.get(n - i.models.len()) {
                     s.p.say(o, FALLBACK, 14.5, 600.0, r.x + 16.0, r.y + 7.0, r.w - 40.0, false, ink, 1.0);
                     s.p.say("From your own folder", FALLBACK, 13.5, 400.0, r.x + 16.0, r.y + 28.0, r.w - 40.0, false, ink, 0.84);
@@ -190,6 +192,7 @@ impl Modules {
                         prefs::set(&h.key(), &format!("own:{o}"));
                         hit = true;
                     }
+                    s.ui.one_of(base + 105, n == used, false);
                 }
                 if hit { send(Event::Changed); }
             }

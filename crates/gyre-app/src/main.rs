@@ -43,6 +43,7 @@ mod shelf;
 mod shell;
 mod shot;
 mod sound;
+mod speak;
 mod sticky;
 mod store;
 mod studio;
@@ -89,6 +90,8 @@ fn main() {
         Some("--remove") => shell::remove(),
         Some("--film") => film::wheel(&args[1..]),
         Some("--film-studio") => film::studio(&args[1..]),
+        #[cfg(debug_assertions)]
+        Some("--shot-studio" | "--shot-panel") if { speak::listen_for_notes(); false } => Ok(()),
         Some("--shot") => shot::shot(&args[1..]),
         Some("--shot-studio") => shot::studio(&args[1..]),
         Some("--shot-panel") => shot::panel(&args[1..]),

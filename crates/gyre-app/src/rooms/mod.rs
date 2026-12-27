@@ -122,7 +122,7 @@ impl Sheet<'_, '_> {
                 if has {
                     let c = area(cx + cw - bw - 42.0, cy, 34.0, 36.0);
                     self.p.cross(c.x + 17.0, c.y + 18.0, 4.5, self.ink, 0.9);
-                    if self.ui.touch(id + 1, c).2 { keep("", true); }
+                    if self.ui.off(id + 1, c, "Remove", &now) { keep("", true); }
                 }
                 if self.button(id + 4, area(cx + cw - bw, cy, bw, 36.0), "Choose", 0.0) {
                     if let Ok(Some(d)) = shell::pick_folder("Choose") { keep(&d.display().to_string(), true); }
@@ -147,11 +147,14 @@ impl Sheet<'_, '_> {
                 let has = now != "none" && !mine;
                 let a = area(cx, cy, cw - if has { 42.0 } else { 0.0 }, 38.0);
                 let (over, held, click) = self.ui.touch(id, a);
+                // every key is meant for the setting while it waits for one
+                self.ui.raw |= mine || click;
                 let g = self.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0);
                 let on = self.ui.flow(id + 2, mine as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                 let k = self.ui.flow(id + 3, held as i32 as f32, 700.0, 30.0) * 1.5;
                 self.p.fill(area(a.x + k, a.y + k / 2.0, a.w - k * 2.0, a.h - k), 19.0, self.ink, 0.10 + 0.06 * g + 0.84 * on);
                 let words = if mine { if *anywhere { "Press the keys" } else { "Press a key" }.to_string() } else { keys::show(keys::read(&now)) };
+                self.ui.named(&format!("{}, {}", tr(o.name), tr(&words)));
                 self.p.mid(&words, 14.0, 600.0, a.x + a.w / 2.0, a.y + a.h / 2.0, mix(self.ink, self.paper, on), if has || mine { 1.0 } else { 0.84 });
                 if mine {
                     let pressed = self.ui.all_keys();
@@ -169,6 +172,7 @@ impl Sheet<'_, '_> {
                 if has {
                     let c = area(a.x + a.w + 6.0, cy, 36.0, 38.0);
                     let over = self.ui.touch(id + 4, c);
+                    self.ui.about("Remove", &keys::show(keys::read(&now)));
                     self.p.cross(c.x + 18.0, c.y + 19.0, 4.5, self.ink, if over.0 { 1.0 } else { 0.8 });
                     if over.2 { keep("none", true); }
                 }

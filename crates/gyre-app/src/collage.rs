@@ -153,8 +153,13 @@ impl Panel for Collage {
             let x = held.map_or(list.x - off + gx, |d| ui.input.at.0 - d.1);
             let a = area(x, list.y + 6.0 - lift * 4.0, CELL, CELL);
             let cross = area(a.x + CELL - 24.0, a.y + 2.0, 22.0, 22.0);
-            let out = ui.touch(10_002 + o.id * 4, cross).2;
+            let called = o.file.file_name().unwrap_or_default().to_string_lossy();
+            let out = ui.off(10_002 + o.id * 4, cross, "Remove", &called);
             let (over, mine, _) = ui.touch(10_003 + o.id * 4, a);
+            ui.tile(10_000);
+            ui.named(&called);
+            let by = ui.carried(10_003 + o.id * 4, 0);
+            if by != 0 { swap = Some((i, (i as i32 + by).clamp(0, self.all.len() as i32 - 1) as usize)); }
             let g = ui.flow(50_000 + o.id * 4, (over || cross.has(ui.input.at)) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
             p.fill(a, 12.0, ink, 0.09 + 0.06 * g);
             match &o.picture {
@@ -180,6 +185,7 @@ impl Panel for Collage {
         for (i, o) in self.all.iter().enumerate().filter(|o| Some(o.1.id) == held) { draw(ui, i, o, &mut self.drag); }
         let plus = area(list.x - off + ui.flow(9_999, self.all.len() as f32 * step, 260.0, 30.0), list.y + 6.0, CELL, CELL);
         let add = ui.button(&p, 9_000, plus.grow(-12.0), "", 0.0, ink, paper);
+        ui.called("Add pictures");
         let m = plus.mid();
         p.line((m.0 - 7.0, m.1), (m.0 + 7.0, m.1), 1.8, ink, 1.0);
         p.line((m.0, m.1 - 7.0), (m.0, m.1 + 7.0), 1.8, ink, 1.0);

@@ -703,6 +703,13 @@ impl Overlay {
             }
         }
         self.surface.present()?;
+        if crate::speak::on() {
+            // the slices, or the ring around the one that is open
+            let list: Vec<(String, String)> = match self.wheel.fan.of.and_then(|i| self.slices.get(i)) { Some(s) => &s.subs, None => &self.slices }.iter().map(|s| (tr(&s.label).into_owned(), tr(&s.says).into_owned())).collect();
+            let label = self.picked().map(|s| tr(&s.label).into_owned()).unwrap_or_default();
+            let middle = [label, plain, bold].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+            crate::speak::wheel(self.hwnd, &list, &middle, half * 2.0);
+        }
         Ok(long)
     }
 }

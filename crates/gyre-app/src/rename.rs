@@ -90,6 +90,7 @@ impl Panel for Rename {
         let title = if self.files.len() == 1 { "New name".to_string() } else { format!("Rename {} files", self.files.len()) };
         let mut y = 22.0 + p.say(&title, &page.font, 26.0, 600.0, x, 22.0, room, false, ink, 1.0).1 + 14.0;
         ui.field(&p, 10, area(x, y, room, 46.0), &mut self.name, "{name}", 16.0, ink, paper);
+        ui.called("New name");
         y += 56.0;
         let mut bx = x;
         for (i, (label, part)) in PARTS.iter().enumerate() {

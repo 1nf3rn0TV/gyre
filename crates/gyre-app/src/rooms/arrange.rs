@@ -124,7 +124,7 @@ impl Arrange {
                 let r = area(a.x - 6.0, ry, a.w + 12.0, 58.0);
                 let id = 420_000 + i as u32 * 10;
                 let x = area(r.x + r.w - 42.0, r.y + 12.0, 34.0, 34.0);
-                let out = s.ui.touch(id, x).2;
+                let out = s.ui.off(id, x, "Remove", &o.label);
                 let (over, _, click) = s.ui.touch(id + 1, r);
                 let g = s.ui.flow(id + 2, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
                 s.ui.card(s.p, r, 14.0, ink, paper, g);
@@ -187,10 +187,14 @@ impl Arrange {
             let on = !c.hidden.contains(&format!("{at}/{l}"));
             let sw = area(r.x + r.w - 62.0, r.y, 56.0, r.h);
             let (over, grip, _) = s.ui.touch(id + 2, area(r.x, r.y, r.w - 66.0, r.h));
+            s.ui.tile(430_000);
+            let by = s.ui.carried(id + 2, 1);
+            if by != 0 { swap = Some((i, (i as i32 + by).clamp(0, all.len() as i32 - 1) as usize)); }
             let g = s.ui.flow(id + 3, over as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
             s.ui.card(s.p, r, 13.0, ink, s.paper, g);
             s.p.fill(r, 13.0, ink, 0.02 + 0.10 * lift);
             if s.ui.switch(s.p, id + 5, sw, on, ink, s.paper) { hide = Some((l.clone(), on)); }
+            s.ui.called(l);
             for n in 0..6 { s.p.dot(r.x + 16.0 + (n % 2) as f32 * 6.0, r.y + r.h / 2.0 - 6.0 + (n / 2) as f32 * 6.0, 1.5, ink, 0.45 + 0.4 * g); }
             s.p.say(&tr(l), FALLBACK, 14.5, 600.0, r.x + 38.0, r.y + 10.0, r.w - 120.0, false, ink, if on { 1.0 } else { 0.76 });
             if grip && s.ui.input.hit { self.drag = Some((l.clone(), s.ui.input.at.1 - r.y, false)); }
@@ -375,8 +379,9 @@ impl Watched {
                 if s.button(k + 6, retry, "Try again", 0.0) { watch::again(r); }
             }
             s.p.cross(cross.x + 17.0, cross.y + 17.0, 4.5, s.ink, 0.9);
-            if s.ui.touch(k, cross).2 { gone = Some(i); }
+            if s.ui.off(k, cross, "Remove", &name) { gone = Some(i); }
             if s.ui.switch(s.p, k + 2, on, r.on, s.ink, s.paper) { r.on = !r.on; changed = true; }
+            s.ui.named(&name);
             other |= cross.has(s.ui.input.at) || on.has(s.ui.input.at);
             if click && !other { self.draft = Some(Watched::change(r)); }
             y += row.h + 8.0;
@@ -437,7 +442,7 @@ impl Watched {
             if own {
                 let c = area(x + bw + 22.0 + s.p.wide(&shown, 14.0, 500.0).min(w - bw - 70.0), y + 4.0, 30.0, 30.0);
                 s.p.cross(c.x + 15.0, c.y + 15.0, 4.5, s.ink, 0.9);
-                if s.ui.touch(id + 6, c).2 { d.rule.out = PathBuf::new(); }
+                if s.ui.off(id + 6, c, "Remove", &shown) { d.rule.out = PathBuf::new(); }
             }
             y += 58.0;
         }

@@ -195,7 +195,7 @@ impl Studio {
         let y = 76.0 + (h - 76.0 - UNDER) / 2.0;
         for (k, by) in [-1, 1].into_iter().enumerate() {
             let (id, x) = (OTHERS + k as u32 * 10, cx + by as f32 * away);
-            let (over, held, click) = if shelf && !grid { self.ui.touch(id, area(x - ARROW - 7.0, y - ARROW - 7.0, ARROW * 2.0 + 14.0, ARROW * 2.0 + 14.0)) } else { (false, false, false) };
+            let (over, held, click) = if shelf && !grid { self.ui.sign(id, area(x - ARROW - 7.0, y - ARROW - 7.0, ARROW * 2.0 + 14.0, ARROW * 2.0 + 14.0), ["The skin before", "The next skin"][k]) } else { (false, false, false) };
             let c = &mut self.changer;
             let mut go = false;
             if held && c.hold.0 != id {
@@ -303,11 +303,17 @@ impl Studio {
         let corner = area(a.x + a.w - 19.0, a.y - 9.0, 28.0, 28.0);
         let own = !self.shelf[i].built_in && on && show > 0.9;
         let key = KEYS + i as u32;
+        let from_keys = [Some(key), Some(TILES + i as u32)].contains(&self.ui.ring) && self.ui.ring.is_some();
         let near = own && corner.has(self.ui.input.at);
         // the key comes first, since it lies on top of the picture
-        let (over, held, gone) = if near || own && self.ui.held == Some(key) { self.ui.touch(key, corner) } else { (false, false, false) };
+        let (over, held, gone) = if near || own && (self.ui.held == Some(key) || from_keys) { self.ui.touch(key, corner) } else { (false, false, false) };
+        if near || own && (held || from_keys) { self.ui.about("Remove", &self.shelf[i].skin.name); }
         if gone { self.todo.push(Todo::Remove(i)); }
         let (hover, _, click) = if near || held { (true, false, false) } else if on { self.ui.touch(TILES + i as u32, reach) } else { (false, false, false) };
+        if on && !near && !held {
+            self.ui.one_of(TILES, i == self.at, true);
+            self.ui.named(&self.shelf[i].skin.name);
+        }
         if click {
             self.todo.push(Todo::Show(i));
             if !strip { self.todo.push(Todo::All(false)); }

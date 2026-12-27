@@ -265,6 +265,7 @@ fn taskbar_made() -> u32 {
 }
 
 unsafe extern "system" fn quiet_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = crate::speak::hear(h, m, wp, lp) { return r; }
     match m {
         WM_NCHITTEST => LRESULT(HTCLIENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
@@ -315,7 +316,9 @@ pub fn class(name: PCWSTR, proc: WNDPROC) -> Result<()> {
 
 fn floating(name: PCWSTR) -> Result<HWND> {
     let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
-    Ok(unsafe { CreateWindowExW(ex, name, w!("Gyre"), WS_POPUP, 0, 0, 8, 8, None, None, Some(GetModuleHandleW(None)?.into()), None)? })
+    let h = unsafe { CreateWindowExW(ex, name, w!("Gyre"), WS_POPUP, 0, 0, 8, 8, None, None, Some(GetModuleHandleW(None)?.into()), None)? };
+    crate::speak::join(h);
+    Ok(h)
 }
 
 /// If Gyre is already running, hand it the files and say so.
