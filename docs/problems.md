@@ -30,4 +30,4 @@ The message says which line is wrong. Press **Copy fix prompt** and send it to t
 
 ## Report a problem
 
-Say what you did, what you expected and what happened. Add your Windows version and, if it helps, the last lines of `%APPDATA%\Gyre\problems.txt`. Read them first and remove anything private.
+Under **Settings > About**, choose **Open the log** to investigate or **Report a problem** to prepare a GitHub issue. Review the form before posting it publicly. Say what you did, what you expected and what happened. Add your Windows version and, if it helps, the last lines of `%APPDATA%\Gyre\problems.txt`. Read them first and remove anything private.

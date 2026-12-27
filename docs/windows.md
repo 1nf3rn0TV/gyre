@@ -4,7 +4,7 @@ Open **Settings** to choose which Explorer commands to add and whether Gyre star
 
 ## Open in Gyre
 
-Turn on **Right click menu** and every file gets an *Open in Gyre* entry. Choose it and the wheel opens under your pointer. Select several files first and they arrive together.
+Turn on **Right click menu**. Under **What a right click shows**, choose **Convert, Tools and Actions** for submenus or **Only the wheel** for a single entry. Select several files first to use them together. The integration also adds commands to the desktop, Send to and Open with.
 
 On Windows 11 the entry is under *Show more options*. Shift + right click goes straight there.
 

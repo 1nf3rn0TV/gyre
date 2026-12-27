@@ -1,6 +1,6 @@
 # Making a Gyre skin
 
-Gyre shows a wheel under the cursor while someone drags a file. The wheel has 2 to 12 slices. A skin decides how the
+Gyre shows a wheel under the cursor during a drag or when you use a [keyboard shortcut](keyboard.md). The wheel has 2 to 12 slices. A skin decides how the
 wheel looks. It has two parts: settings people can change, and a GLSL function that draws the wheel.
 
 ## The format

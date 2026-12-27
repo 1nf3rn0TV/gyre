@@ -6,6 +6,20 @@ Settings and skins live in your profile. Downloaded tools and pictures normally 
 
 Open **Settings > Saving** to choose a destination and a file name pattern. Try `{name} web` to add a suffix. Check [watched folders](watched-folders.md) separately, especially rules that replace originals.
 
+Choose **Next to the file** to keep originals. **Replace the file** changes that behaviour. You can also ask for a destination each time or send results to one folder. **Things from the web** sets where browser drops are saved first.
+
+## Updates and messages
+
+Under **General**, choose **Automatic**, **Tell me first** or **Off**. Messages from the maker have a separate switch. See [Privacy](privacy.md) for what goes online.
+
+## Notes and floating windows
+
+A sticky note is a Markdown file. By default it lives in the Gyre notes folder under Documents. Set a different folder in **Sticky notes**. The **Bring them back** switches for notes and floating windows work independently. Floating windows can also have a taskbar button and a starting volume.
+
+## Restore defaults
+
+Open **Backup** to restore settings. This leaves skins, slices, notes, devices and watched folders in place. Choose **Take it back** if you change your mind.
+
 ## Where things are
 
 | What | Where |

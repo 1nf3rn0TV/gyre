@@ -5,7 +5,7 @@ Gyre has a button that copies everything an AI chat needs to know to write a ski
 ## Do it
 
 1. Open Gyre and press **Copy AI prompt**.
-2. Paste it into any AI chat and write your idea at the end, such as *a neon jellyfish that opens like an umbrella*.
+2. Review the skin text before sharing it with a chat service. Paste the prompt and add your idea, such as *a neon jellyfish that opens like an umbrella*.
 3. Copy the answer.
 4. Press **Paste skin** in Gyre. The new wheel appears.
 

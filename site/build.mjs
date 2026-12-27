@@ -24,7 +24,12 @@ async function make() {
   cpSync('media', 'dist/media', { recursive: true });
 
   cpSync('fonts', 'dist/fonts', { recursive: true });
-  if (process.env.GYRE_ZIP) cpSync(process.env.GYRE_ZIP, 'dist/files/gyre-windows-x64.zip');
+  if (process.env.GYRE_ZIP) {
+    const name = 'gyre-windows-x64.zip';
+    cpSync(process.env.GYRE_ZIP, `dist/files/${name}`);
+    const digest = createHash('sha256').update(readFileSync(`dist/files/${name}`)).digest('hex');
+    writeFileSync('dist/files/SHA256SUMS', `${digest}  ${name}\n`);
+  }
 
   const skins = JSON.parse(readFileSync('data/skins.json', 'utf8'));
   const bare = skins.filter((s) => !existsSync(`media/skins/${s.id}.webp`)).map((s) => s.id);

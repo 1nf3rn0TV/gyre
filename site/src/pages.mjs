@@ -230,7 +230,7 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 <section class="last wrap">
 <h2 class="rise">Free, open source and yours to change</h2>
 <p class="keys-row rise"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
-<p class="last-more rise">${ZIP ? 'Unsigned x64 preview for Windows 10 and 11. Unpack the zip and start gyre.exe.' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
+<p class="last-more rise">${ZIP ? 'Unsigned x64 preview for Windows 10 and 11. Unpack the zip and start gyre.exe. <a href="{root}files/SHA256SUMS">SHA-256</a>' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
 </section>`,
 });
 

@@ -59,7 +59,12 @@ It is then on `http://localhost:4190` and builds again whenever you save a file.
 | `crates/gyre-app` | The app: the wheel's window, the studio, drag and drop, the tray |
 | `crates/gyre-wheel` | How the wheel moves and which slice you point at |
 | `crates/gyre-skin` | Reading, checking and translating skins, and the AI prompt |
-| `crates/gyre-engines` | Converting and changing files |
+| `crates/gyre-engines` | Conversion engines and tool detection |
+| `crates/gyre-tools` | Recipes, modules, file tools and conversions |
+| `crates/gyre-devices` | Device pairing and direct transfers |
+| `server` | Cloudflare Worker for optional email sign-in |
+| `tools/policy` | Group Policy templates |
+| `workshop` | Community skins and slices |
 | `crates/gyre-formats` | What every format can become |
 | `crates/gyre-web` | Skins for the website, in WebGL |
 | `skins` | The built-in skins |
