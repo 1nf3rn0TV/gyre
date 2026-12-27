@@ -51,6 +51,9 @@ impl Line {
             None => true,
             // {! cbz cbr} is for all but these
             Some(&"!") => files.iter().all(|f| !self.only.contains(&ext_of(f).as_str())),
+            // {*motion} is only for photos with a film inside, {*rar} only where WinRAR is
+            Some(&"*motion") => files.iter().all(|f| crate::motion::has(f)),
+            Some(&"*rar") => crate::archive::winrar().is_some(),
             _ => files.iter().all(|f| self.only.contains(&ext_of(f).as_str())),
         }
     }
@@ -203,7 +206,7 @@ pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
             v
         }
         Page::Actions => {
-            let ok = |r: &str| match r { "copy-picture" => files.len() == 1 && kinds[0] == Kind::Image, "copy-hash" => files.len() == 1 && first.is_file(), "parts 25mb" => files.len() == 1 && first.is_file(), _ => true };
+            let ok = |r: &str| match r { "copy-picture" => files.len() == 1 && kinds[0] == Kind::Image, "install" => kinds.iter().all(|k| *k == Kind::Font), "compare" | "copy-hash" => files.len() == 1 && first.is_file(), "parts 25mb" => files.len() == 1 && first.is_file(), _ => true };
             let mut v = arrange("any actions", lines("any", "actions").iter().filter_map(|l| slice(l, files, &ok)).collect(), &c);
             v.truncate(MOST);
             v
@@ -246,7 +249,7 @@ pub const PRESETS: &[(&str, &str, &str, &str)] = &[
 pub fn check(recipe: &str) -> anyhow::Result<Recipe> {
     const VERBS: &str = " to compress resize rotate mirror flip crop straighten frame meme caption sharpen denoise auto gray sepia invert adjust background hide scan round upscale strip shift read info count overlay \
         trim cut speed reverse boomerang loop smooth slow sound subs lut look steady fade pictures clean slowed nightcore silence channels bleep pages password stamp sign flatten searchable redact archive \
-        split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run copy copy-path copy-name copy-to move-to reveal terminal share shelf float phone facts edit open-with copy-picture copy-hash formats ";
+        split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run stamp print motion rare rename unblock shred compare install paper copy copy-path copy-name copy-to move-to reveal terminal share shelf float phone facts edit open-with copy-picture copy-hash formats ";
     let r = Recipe::parse(recipe)?;
     if r.0.is_empty() { anyhow::bail!("Write at least one step") }
     if let Some(s) = r.0.iter().find(|s| !VERBS.contains(&format!(" {} ", s.verb))) { anyhow::bail!("Gyre does not know the step \"{}\"", s.verb) }
@@ -255,7 +258,7 @@ pub fn check(recipe: &str) -> anyhow::Result<Recipe> {
 
 /// Steps the app does itself, because they need a window or the clipboard.
 pub fn is_app(recipe: &str) -> bool {
-    matches!(recipe.split(' ').next().unwrap_or_default(), "edit" | "formats" | "facts" | "copy" | "copy-path" | "copy-name" | "copy-picture" | "copy-hash" | "copy-to" | "move-to" | "reveal" | "terminal" | "open-with" | "share" | "shelf" | "float" | "phone")
+    matches!(recipe.split(' ').next().unwrap_or_default(), "edit" | "formats" | "facts" | "copy" | "copy-path" | "copy-name" | "copy-picture" | "copy-hash" | "copy-to" | "move-to" | "reveal" | "terminal" | "open-with" | "share" | "shelf" | "float" | "phone" | "rename" | "unblock" | "shred" | "compare" | "install" | "paper")
 }
 
 /// A path that need not exist, for asking what a format could become.

@@ -532,6 +532,12 @@ fn write_icns(img: &DynamicImage) -> Result<Vec<u8>> {
 }
 
 /// The whole picture on a clear square.
+pub fn over_white(img: &DynamicImage) -> image::RgbImage {
+    if !img.color().has_alpha() { return img.to_rgb8(); }
+    let p = img.to_rgba8();
+    image::RgbImage::from_fn(p.width(), p.height(), |x, y| { let c = p.get_pixel(x, y).0; let a = c[3] as u32; image::Rgb([0, 1, 2].map(|i| ((c[i] as u32 * a + 255 * (255 - a)) / 255) as u8)) })
+}
+
 pub fn square(img: &DynamicImage) -> DynamicImage {
     let (w, h) = img.dimensions();
     if w == h {

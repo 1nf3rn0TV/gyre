@@ -2,7 +2,7 @@
 
 use crate::recipe::{number, Step};
 use crate::win::{self, Area, Pages};
-use crate::{layout, paint, pic, prefs, Cx, To};
+use crate::{exif, layout, paint, pic, prefs, Cx, To};
 use anyhow::{anyhow, bail, Context, Result};
 use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use lopdf::content::{Content, Operation};
@@ -217,6 +217,24 @@ pub fn step(src: &Path, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Op
             return done(d);
         }
         "gray" => Some(vec![gray(src, to, password, cx)?]),
+        "flatten" if matches!(a0, "pictures" | "scan") => {
+            // every page becomes one picture of itself
+            let t = crate::Temp::new()?;
+            let dpi = st.num_or(1, prefs::num("pdf.dpi").max(150.0)).clamp(50.0, 600.0) as f32;
+            let mut all = Vec::new();
+            let half = |f: f32| (cx.say)(f * 0.8);
+            draw(src, password, dpi, Cx { say: &half, cancel: cx.cancel }, &mut |i, _, img| {
+                let img = if a0 == "scan" { paint::scan(&img) } else { img };
+                let p = t.0.join(format!("{i:05}.jpg"));
+                std::fs::write(&p, exif::dots(&pic::jpg(&img, 88)?, dpi as u16))?;
+                all.push(p);
+                Ok(())
+            })?;
+            let sizes: Vec<(f32, f32)> = { let d = open(src, password)?; d.page_iter().map(|p| seen(&d, p)).collect() };
+            let p = dst();
+            picture_pages(&all, &sizes, &p)?;
+            Some(vec![p])
+        }
         "flatten" => {
             let mut d = open(src, password)?;
             flatten(&mut d)?;
@@ -238,11 +256,12 @@ pub fn step(src: &Path, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Op
         "archive" => Some(vec![archive(src, to, password, cx)?]),
         "info" => {
             let mut d = open(src, password)?;
-            let mut i = dictionary! {};
+            // what is not named stays as it is
+            let mut i = d.trailer.get(b"Info").ok().and_then(|i| d.dereference(i).ok()).and_then(|i| i.1.as_dict().ok()).cloned().unwrap_or_default();
             for a in &st.args {
                 if let Some((k, v)) = a.split_once('=') {
                     let k = match k.to_lowercase().as_str() { "title" => "Title", "author" => "Author", "subject" => "Subject", "keywords" => "Keywords", _ => bail!("Gyre does not know the field \"{k}\"") };
-                    i.set(k, lopdf::text_string(v));
+                    if v.trim().is_empty() { i.remove(k.as_bytes()); } else { i.set(k, lopdf::text_string(v)); }
                 }
             }
             let _ = d.catalog_mut()?.remove(b"Metadata");
@@ -306,6 +325,8 @@ fn pages(src: &Path, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Vec<P
             let groups: Vec<Vec<usize>> = match (st.arg(1), number(st.arg(1))) {
                 ("", _) => (0..n).map(|i| vec![i]).collect(),
                 ("half", _) => vec![(0..n.div_ceil(2)).collect(), (n.div_ceil(2)..n).collect()],
+                // `split 3 parts` makes that many files of about the same length
+                (_, Some(k)) if st.arg(2).starts_with("part") => { let k = (k as usize).clamp(2, n); (0..k).map(|i| (i * n / k..(i + 1) * n / k).collect()).collect() }
                 (_, Some(k)) if st.args.len() == 2 => (0..n).collect::<Vec<_>>().chunks(k.max(1.0) as usize).map(<[_]>::to_vec).collect(),
                 // `split 1-3 4-9` makes one file for each part
                 _ => st.args[1..].iter().map(|a| choose(a, n)).collect::<Result<_>>()?,
@@ -324,8 +345,21 @@ fn pages(src: &Path, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Vec<P
             }
             Ok(vec![dir])
         }
-        "two" | "four" => {
-            sheets(&mut d, &all, if st.arg(0) == "two" { 2 } else { 4 })?;
+        "booklet" => {
+            // folded in the middle, the pages come in the right order
+            let empty = { let b = page_box(&d, all[0]).0; d.add_object(dictionary! { "Type" => "Page", "MediaBox" => b.iter().map(|v| real(*v)).collect::<Vec<_>>(), "Resources" => dictionary! {}, "Contents" => Object::Array(vec![]) }) };
+            let m = n.div_ceil(4) * 4;
+            let get = |i: usize| all.get(i).copied().unwrap_or(empty);
+            let order: Vec<ObjectId> = (0..m / 4).flat_map(|k| { let (a, b) = (k * 2, m - 1 - k * 2); [get(b), get(a), get(a + 1), get(b - 1)] }).collect();
+            sheets(&mut d, &order, 2)?;
+            let p = to.file("pdf");
+            save(&mut d, &p)?;
+            Ok(vec![p])
+        }
+        "two" | "four" | "sheet" => {
+            let per = match st.arg(0) { "two" => 2, "four" => 4, _ => st.num_or(1, 6.0) as usize };
+            if !matches!(per, 2 | 4 | 6 | 8 | 9 | 16) { bail!("A sheet holds 2, 4, 6, 8, 9 or 16 pages") }
+            sheets(&mut d, &all, per)?;
             let p = to.file("pdf");
             save(&mut d, &p)?;
             Ok(vec![p])
@@ -351,7 +385,7 @@ fn as_form(d: &mut Document, page: ObjectId) -> Result<ObjectId> {
 fn sheets(d: &mut Document, all: &[ObjectId], per: usize) -> Result<()> {
     let (w, h) = seen(d, all[0]);
     // two upright pages side by side make a sheet that lies down
-    let size = if per == 2 { (h, w) } else { (w, h) };
+    let size = if matches!(per, 2 | 6 | 8) { (h, w) } else { (w, h) };
     sheets_of(d, all, per, size, 0.02)
 }
 
@@ -365,7 +399,7 @@ fn sheets_of(d: &mut Document, all: &[ObjectId], per: usize, size: (f32, f32), g
                 std::mem::swap(&mut sw, &mut sh);
             }
         }
-        let (cols, rows) = match per { 1 => (1.0, 1.0), 2 if sw > sh => (2.0, 1.0), 2 => (1.0, 2.0), _ => (2.0, 2.0) };
+        let (cols, rows) = match per { 1 => (1.0, 1.0), 2 if sw > sh => (2.0, 1.0), 2 => (1.0, 2.0), 4 => (2.0, 2.0), 6 if sw > sh => (3.0, 2.0), 6 => (2.0, 3.0), 8 if sw > sh => (4.0, 2.0), 8 => (2.0, 4.0), 9 => (3.0, 3.0), _ => (4.0, 4.0) };
         let g = sw.min(sh) * gap;
         let (cw, ch) = ((sw - g * (cols + 1.0)) / cols, (sh - g * (rows + 1.0)) / rows);
         let (mut c, mut names) = (String::new(), Dictionary::new());
@@ -757,6 +791,17 @@ pub fn from_pictures(files: &[PathBuf], dst: &Path, page: &str, cx: Cx) -> Resul
     save(&mut d, dst)
 }
 
+/// One picture for each page, each page as large as it is told in points.
+fn picture_pages(files: &[PathBuf], sizes: &[(f32, f32)], dst: &Path) -> Result<()> {
+    let mut d = Document::with_version("1.7");
+    let mut ids = Vec::new();
+    for (f, s) in files.iter().zip(sizes) { ids.push(picture_page(&mut d, &pic::open(f)?, &format!("{}x{}", s.0, s.1), None)?); }
+    let root = d.add_object(dictionary! { "Type" => "Catalog" });
+    d.trailer.set("Root", root);
+    set_pages(&mut d, &ids)?;
+    save(&mut d, dst)
+}
+
 fn real(v: f32) -> Object {
     Object::Real(v as _)
 }
@@ -764,13 +809,14 @@ fn real(v: f32) -> Object {
 fn picture_page(d: &mut Document, img: &DynamicImage, page: &str, _src: Option<&Path>) -> Result<ObjectId> {
     let img = &gyre_engines::native::flatten(img.clone());
     let (w, h) = (img.width() as f32, img.height() as f32);
-    let (mut pw, mut ph) = match page { "a4" => (595.28, 841.89), "letter" => (612.0, 792.0), _ => (0.0, 0.0) };
-    let edge = if pw > 0.0 { 28.0 } else { 0.0 };
+    let exact = page.split_once('x').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
+    let (mut pw, mut ph) = match page { "a4" => (595.28, 841.89), "letter" => (612.0, 792.0), "a3" => (841.89, 1190.55), "a5" => (419.53, 595.28), "legal" => (612.0, 1008.0), _ => exact.unwrap_or_default() };
+    let edge = if pw > 0.0 && exact.is_none() { 28.0 } else { 0.0 };
     if pw == 0.0 {
         // 150 dots per inch, and never larger than a page can be
         let k = (72.0f32 / 150.0).min(14_000.0 / w.max(h));
         (pw, ph) = (w * k, h * k);
-    } else if w > h {
+    } else if exact.is_none() && w > h {
         std::mem::swap(&mut pw, &mut ph);
     }
     let k = ((pw - edge * 2.0) / w).min((ph - edge * 2.0) / h);
@@ -1428,6 +1474,24 @@ pub fn to_pictures(src: &Path, target: &str, st: &Step, to: &To, password: &str,
             z.finish()?;
             Ok(vec![p])
         }
+        // all pages under each other in one picture
+        t if st.has("long") => {
+            let mut dpi = if st.num(1).is_some() { dpi } else { dpi.min(150.0) };
+            let (tall, wide) = { let d = open(src, password)?; d.page_iter().map(|p| seen(&d, p)).fold((0.0f32, 0.0f32), |a, s| (a.0 + s.1, a.1.max(s.0))) };
+            // no format takes more lines than this
+            let most = match t { "webp" => 16_000.0, "jpg" => 65_000.0, _ => 90_000.0 };
+            dpi = dpi.min(most / (tall / 72.0)).min((380e6 / (tall as f64 / 72.0) / (wide as f64 / 72.0)).sqrt() as f32);
+            if dpi < 30.0 { bail!("This PDF is too long for one picture") }
+            let mut all = Vec::new();
+            draw(src, password, dpi, cx, &mut |_, _, i| { all.push(i.to_rgb8()); Ok(()) })?;
+            let w = all.iter().map(|i| i.width()).max().unwrap_or(1);
+            let mut o = RgbImage::from_pixel(w, all.iter().map(|i| i.height()).sum(), image::Rgb([255; 3]));
+            let mut y = 0;
+            for i in &all { image::imageops::replace(&mut o, i, ((w - i.width()) / 2) as i64, y); y += i.height() as i64; }
+            let p = to.file(t);
+            save(&DynamicImage::ImageRgb8(o), &p)?;
+            Ok(vec![p])
+        }
         t => {
             let (mut dir, mut one) = (None, None);
             draw(src, password, dpi, cx, &mut |i, n, img| {
@@ -1449,6 +1513,13 @@ pub fn to_pictures(src: &Path, target: &str, st: &Step, to: &To, password: &str,
 }
 
 /// What the file says about itself.
+/// The words of its own a PDF has: title, author and the others.
+pub fn info(src: &Path, password: &str) -> Result<Vec<(String, String)>> {
+    let d = open(src, password)?;
+    let i = d.trailer.get(b"Info").ok().and_then(|i| d.dereference(i).ok()).and_then(|i| i.1.as_dict().ok());
+    Ok(["Title", "Author", "Subject", "Keywords"].iter().filter_map(|k| Some((k.to_string(), lopdf::decode_text_string(d.dereference(i?.get(k.as_bytes()).ok()?).ok()?.1).ok()?))).collect())
+}
+
 pub fn facts(src: &Path, password: &str) -> Result<Vec<(String, String)>> {
     let d = open(src, password)?;
     let n = d.page_iter().count();

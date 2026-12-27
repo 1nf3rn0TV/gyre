@@ -15,6 +15,8 @@ pub mod mail;
 pub mod menu;
 pub mod midi;
 pub mod minify;
+pub mod motion;
+pub mod names;
 pub mod net;
 pub mod neural;
 pub mod office;
@@ -31,6 +33,7 @@ pub mod run;
 pub mod sheet;
 pub mod subs;
 pub mod svg;
+pub mod tags;
 pub mod text;
 pub mod win;
 pub mod xml;
@@ -75,7 +78,12 @@ impl To {
         free_name(&self.dir, &format!("{} {word}", self.stem), ext)
     }
     pub fn name(&self) -> String {
-        if self.word.is_empty() { self.stem.clone() } else { format!("{} {}", self.stem, self.word) }
+        let usual = if self.word.is_empty() { self.stem.clone() } else { format!("{} {}", self.stem, self.word) };
+        let own = if self.draft { String::new() } else { prefs::get("save.name") };
+        if own.trim().is_empty() || own == "{name} {word}" { return usual; }
+        let now = names::now();
+        let t = names::clean(&names::fill(&own, &|k| Some(match k { "name" => self.stem.clone(), "word" => self.word.clone(), "date" => now[..10].into(), "time" => now[11..].into(), _ => return None })));
+        if t.is_empty() { usual } else { t }
     }
     /// A new folder for results that come in many files.
     pub fn folder(&self, word: &str) -> Result<PathBuf> {

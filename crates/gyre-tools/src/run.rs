@@ -5,7 +5,7 @@ use crate::helper::{self, Helper};
 use crate::kind::{ext_of, kind_of, native, usual, Kind};
 use crate::pic::{self, Save};
 use crate::recipe::{number, Recipe, Step};
-use crate::{archive, av, data, doc, exif, font, frames, layout, mail, minify, paint, pdf, prefs, print, rare, sheet, subs, text, win, Cx, Temp, To};
+use crate::{archive, av, data, doc, exif, font, frames, layout, mail, minify, motion, paint, pdf, prefs, print, rare, sheet, subs, tags, text, win, Cx, Temp, To};
 use anyhow::{anyhow, bail, Context, Error, Result};
 use image::{DynamicImage, GenericImageView};
 use rayon::prelude::*;
@@ -139,6 +139,10 @@ pub fn word(steps: &[Step]) -> String {
             ("sound", "mute") => "silent".into(),
             ("look" | "adjust" | "lut" | "auto" | "gray" | "sharpen" | "denoise", _) => "look".into(),
             ("overlay" | "edit" | "meme" | "caption", _) => "edited".into(),
+            ("stamp", _) => "marked".into(),
+            ("print", a) => format!("print {}", a.replace(['/', '\\', ':'], "x")),
+            ("motion", _) => "moving".into(),
+            ("mend", _) => "mended".into(),
             (v, _) => v.to_string(),
         };
         if w.last() != Some(&t) { w.push(t); }
@@ -245,7 +249,24 @@ fn picture(src: &Path, steps: &[Step], to: &To, password: &str, cx: Cx) -> Resul
                 std::fs::write(&p, b)?;
                 return files(vec![p]);
             }
-            "info" => return says(show(&facts(src, password, cx)?)),
+            "info" if first.args.is_empty() => return says(show(&facts(src, password, cx)?)),
+            "info" => return files(vec![tags::write(src, first, to, cx)?]),
+            "rare" => return files(rare::preset(src, first.arg(0), to, password, cx)?),
+            "extract" => {
+                let b = std::fs::read(src)?;
+                let p = to.named("film", "mp4");
+                std::fs::write(&p, motion::film(&b).ok_or_else(|| anyhow!("There is no film inside this photo"))?)?;
+                return files(vec![p]);
+            }
+            "print" => {
+                // the size on paper is a note in the file
+                let img = paint::step(&open_picture(src, cx)?, first)?.context("nothing")?;
+                let e = if matches!(usual(&ext), "png") { "png" } else { "jpg" };
+                let p = to.file(e);
+                pic::save(&img, &p, &Save { quality: 95, ..Default::default() }, None, cx)?;
+                std::fs::write(&p, exif::dots(&std::fs::read(&p)?, 300))?;
+                return files(vec![p]);
+            }
             "compress" if first.arg(0) == "lossless" && ext == "png" => { let p = to.file("png"); std::fs::write(&p, pic::tidy_png(&std::fs::read(src)?)?)?; return files(vec![p]); }
             "compress" | "minify" if matches!(ext.as_str(), "svg" | "svgz") => { let p = to.file("svg"); std::fs::write(&p, minify::svg(&layout_text(src)?))?; return files(vec![p]); }
             "to" if first.arg(0) == "pdf" && !matches!(ext.as_str(), "svg" | "svgz") => {
@@ -378,6 +399,12 @@ fn write(img: &DynamicImage, st: &Step, to: &To, notes: Option<&Exif>, cx: Cx) -
 // ---------- everything else ----------
 
 fn step(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Out> {
+    step_in(src, kind, st, to, password, true, cx)
+}
+
+/// `again` lets a file go through an everyday format when its own does not know the step. Once is enough: a step the
+/// second one does not know either would go round forever.
+fn step_in(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, again: bool, cx: Cx) -> Result<Out> {
     let ext = ext_of(src);
     match st.verb.as_str() {
         "to" => return files(convert(src, kind, st, to, password, cx)?),
@@ -390,6 +417,13 @@ fn step(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, cx: Cx) -> R
         }
         "count" => return says(show(&doc::count(src, password, cx)?)),
         "parts" => return files(vec![archive::cut(src, st.num_or(0, 25e6) as u64, to, cx)?]),
+        "rare" => return files(rare::preset(src, st.arg(0), to, password, cx)?),
+        "info" if kind != Kind::Pdf && tags::can(src) => return files(vec![tags::write(src, st, to, cx)?]),
+        "mend" if kind != Kind::Subs => {
+            let p = to.file(&ext);
+            std::fs::write(&p, text::mend(&std::fs::read(src)?).ok_or_else(|| anyhow!("The letters in this file are fine"))?)?;
+            return files(vec![p]);
+        }
         "glue" => return files(vec![archive::glue(src, to, cx)?]),
         "run" => return command(src, st, to, cx),
         "qr" => {
@@ -448,13 +482,21 @@ fn step(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, cx: Cx) -> R
         Kind::Doc | Kind::Slides => Some("pdf"),
         _ => rare::plain(&ext),
     };
-    if let Some(h) = half.filter(|h| *h != ext) {
+    if let Some(h) = half.filter(|h| again && *h != ext) {
         let p = convert(src, kind, &to_step(h), &To { dir: t.0.clone(), stem: to.stem.clone(), word: String::new(), draft: true }, password, cx)?;
         if let [p] = &p[..] {
-            if p.is_file() { return if kind_of(p) == Kind::Image { picture(p, std::slice::from_ref(st), to, password, cx) } else { step(p, kind_of(p), st, to, password, cx) }; }
+            if p.is_file() {
+                let r = if kind_of(p) == Kind::Image { picture(p, std::slice::from_ref(st), to, password, cx) } else { step_in(p, kind_of(p), st, to, password, false, cx) };
+                // it speaks of the file someone gave, not of what it became on the way
+                return r.map_err(|e| if e.to_string().starts_with("Gyre does not know the step") { unknown(st, &ext) } else { e });
+            }
         }
     }
-    bail!("Gyre does not know the step \"{}\" for {} files", st.verb, if ext.is_empty() { "these".into() } else { ext.to_uppercase() })
+    Err(unknown(st, &ext))
+}
+
+fn unknown(st: &Step, ext: &str) -> Error {
+    anyhow!("Gyre does not know the step \"{}\" for {} files", st.verb, if ext.is_empty() { "these".into() } else { ext.to_uppercase() })
 }
 
 /// One file in another format.
@@ -837,6 +879,7 @@ pub fn missing(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
     for s in &recipe.0 {
         match s.verb.as_str() {
             "smooth" | "slow" => add(Helper::Rife),
+            "rare" => add(Helper::Rare),
             "upscale" => add(Helper::Upscale),
             "background" => add(Helper::Cutout),
             "to" => for (f, k) in files.iter().zip(&kinds) {

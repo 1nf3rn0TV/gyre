@@ -111,12 +111,14 @@ pub fn show(ext: &str) -> String {
 
 /// Whether Gyre can do this on its own. An empty extension stands for something already open.
 pub fn native(kind: Kind, ext: &str, target: &str) -> bool {
+    if target == "rar" { return matches!(kind, Folder | Archive); }
     (ext.is_empty() || own(ext) || kind == Image) && targets(kind, ext).contains(&target)
 }
 
 /// Everything a file can be turned into: what Gyre does itself, then what the module for rare formats adds.
 pub fn every(kind: Kind, ext: &str) -> Vec<&'static str> {
-    let mut v = if own(ext) || kind == Image { targets(kind, ext) } else { vec![] };
+    let mut v = if own(ext) || kind == Image || kind == Folder { targets(kind, ext) } else { vec![] };
+    if matches!(kind, Folder | Archive) && ext != "rar" && crate::archive::winrar().is_some() { v.insert(2.min(v.len()), "rar"); }
     for t in crate::rare::targets(ext) {
         // a table of settings as a picture, or any zip as a game addon, helps nobody
         let odd = matches!((kind, t), (Data | Code | Subs, "png" | "jpg") | (Archive, "gma" | "vpk" | "pak"));

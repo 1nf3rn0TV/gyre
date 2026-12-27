@@ -312,7 +312,24 @@ fn gather(files: &[PathBuf], out: &mut Vec<(PathBuf, String, bool)>, cx: Cx) -> 
     Ok(())
 }
 
+/// WinRAR on this PC. Nobody else may write RAR files.
+pub fn winrar() -> Option<PathBuf> {
+    static IT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    IT.get_or_init(|| ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(|k| std::env::var_os(k)).map(|r| PathBuf::from(r).join("WinRAR").join("Rar.exe")).find(|p| p.is_file())).clone()
+}
+
+fn rar_up(files: &[PathBuf], dst: &Path, password: &str, cx: Cx) -> Result<()> {
+    let exe = winrar().ok_or_else(|| anyhow!("RAR files can only be made with WinRAR, which is not on this PC"))?;
+    let mut c = gyre_engines::tools::hidden_command(exe);
+    c.args(["a", "-r", "-ep1", "-idq", "-o+", "-y"]);
+    if !password.is_empty() { c.arg(format!("-hp{password}")); }
+    c.arg("--").arg(dst).args(files);
+    if let Some(e) = run(c, cx)? { bail!("WinRAR could not do this: {}", e.lines().find(|l| !l.trim().is_empty()).unwrap_or_default()) }
+    Ok(())
+}
+
 pub fn pack(files: &[PathBuf], dst: &Path, password: &str, cx: Cx) -> Result<()> {
+    if ext_of(dst) == "rar" { return rar_up(files, dst, password, cx).inspect_err(|_| { let _ = std::fs::remove_file(dst); }); }
     let mut all = Vec::new();
     gather(files, &mut all, cx)?;
     let r = match kind(dst).as_str() {

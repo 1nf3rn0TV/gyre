@@ -348,7 +348,7 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
     let a0 = st.arg(0);
     let ext = ext_of(src);
     let gif = keeps(&ext) == "gif";
-    const KNOWN: &str = " compress resize rotate mirror flip crop trim cut speed reverse boomerang loop smooth slow sound subs lut look frame meme caption overlay pictures clean denoise gray fade steady upscale adjust hide straighten bleep ";
+    const KNOWN: &str = " compress resize rotate mirror flip crop trim cut speed reverse boomerang loop smooth slow sound subs lut look frame meme caption overlay pictures clean denoise gray fade steady upscale adjust hide straighten bleep stamp split motion ";
     if !KNOWN.contains(&format!(" {} ", st.verb)) {
         return Ok(None);
     }
@@ -505,7 +505,9 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
             let end = p.seconds - n;
             one(Pass { vf: format!("fade=t=in:d={n},fade=t=out:st={end:.3}:d={n}"), af: format!("afade=t=in:d={n},afade=t=out:st={end:.3}:d={n}"), ..pass }.run(cx)?)
         }
-        "frame" | "meme" | "caption" | "overlay" => one(decorate(src, &p, st, to, cx)?),
+        "frame" | "meme" | "caption" | "overlay" | "stamp" => one(decorate(src, &p, st, to, cx)?),
+        "split" => pieces(src, &p, st, to, cx).map(Some),
+        "motion" => one(motion(src, &p, to, cx)?),
         "pictures" => pictures(src, &p, st, to, cx).map(Some),
         "clean" => {
             let ext = if gif { "gif" } else { &ext };
@@ -609,6 +611,86 @@ pub fn picture_at(src: &Path, seconds: f64, cx: Cx) -> Result<image::DynamicImag
     Ok(image::open(out)?)
 }
 
+/// What happens to the picture on the front of a song.
+pub enum Cover { Keep, Gone, New(PathBuf) }
+
+/// New words for a file. Picture and sound are copied as they are.
+pub fn tag(src: &Path, kind: Kind, meta: &[(String, String)], cover: &Cover, dst: &Path, cx: Cx) -> Result<()> {
+    let p = probe(src)?;
+    let ext = ext_of(src);
+    let mut a = vec![s("-i"), path(src)];
+    if let Cover::New(c) = cover { a.extend([s("-i"), path(c)]); }
+    if kind == Kind::Audio {
+        a.extend(words("-map 0:a"));
+        match cover { Cover::Keep if p.cover => a.extend(words("-map 0:v")), Cover::New(_) => a.extend(words("-map 1:v")), _ => {} }
+    } else {
+        a.extend(words("-map 0"));
+        match cover { Cover::Gone if p.cover => a.extend(words("-map -0:v:disp:attached_pic")), Cover::New(_) => { if p.cover { a.extend(words("-map -0:v:disp:attached_pic")); } a.extend(words("-map 1:v")); } _ => {} }
+    }
+    a.extend(words("-c copy -map_metadata 0"));
+    if matches!(cover, Cover::New(_)) { a.extend(words(if kind == Kind::Audio { "-disposition:v:0 attached_pic -metadata:s:v:0 title=Cover -metadata:s:v:0 comment=Cover" } else { "-disposition:v:1 attached_pic" })); }
+    else if kind == Kind::Audio && p.cover && matches!(cover, Cover::Keep) { a.extend(words("-disposition:v:0 attached_pic")); }
+    for (k, v) in meta {
+        a.extend([s("-metadata"), format!("{k}={v}")]);
+        // these keep their words with the sound itself
+        if matches!(ext.as_str(), "ogg" | "oga" | "opus" | "spx") { a.extend([s("-metadata:s:a:0"), format!("{k}={v}")]); }
+    }
+    if ext == "mp3" { a.extend(words("-id3v2_version 3 -write_id3v1 1")); }
+    if matches!(ext.as_str(), "mp4" | "m4a" | "m4v" | "mov" | "m4b") { a.extend(words("-movflags +faststart+use_metadata_tags")); if meta.iter().all(|m| SOUND_MP4.contains(&m.0.as_str())) { let i = a.len() - 1; a[i] = s("+faststart"); } }
+    go(&a, dst, p.seconds, None, cx)
+}
+/// The words every MP4 player knows.
+const SOUND_MP4: &[&str] = &["title", "artist", "album", "album_artist", "date", "track", "genre", "comment"];
+
+/// Several shorter films out of one: `split 30` for thirty seconds each, `split half`, `split 3 parts`, `split 25mb`.
+fn pieces(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result<Vec<PathBuf>> {
+    if p.seconds < 0.2 { bail!("This is too short to split"); }
+    let n = st.num(0);
+    let long = match (st.arg(0), n) {
+        ("half", _) => p.seconds / 2.0,
+        (_, Some(n)) if st.arg(1).starts_with("part") => p.seconds / n.round().clamp(2.0, 500.0),
+        // a little under it, as no two pieces weigh the same
+        (t, Some(n)) if t.to_ascii_lowercase().ends_with('b') => p.seconds * (n * 0.9 / src.metadata()?.len().max(1) as f64),
+        (_, Some(n)) if n >= 0.2 => n,
+        _ => bail!("Say how long each part is, such as 30 or 1:30"),
+    };
+    if long >= p.seconds * 0.995 { bail!("It is shorter than one part already"); }
+    let count = (p.seconds / long - 0.02).ceil().max(2.0);
+    if count > 2000.0 { bail!("That would be more than 2000 parts"); }
+    let ext = ext_of(src);
+    let gif = keeps(&ext) == "gif";
+    let sound = p.picture.is_none();
+    let dir = to.folder("parts")?;
+    let wide = count.to_string().len();
+    for i in 0..count as usize {
+        cx.go_on()?;
+        let say = |f: f32| (cx.say)((i as f32 + f) / count as f32);
+        let cx = Cx { say: &say, cancel: cx.cancel };
+        let (from, len) = (i as f64 * long, long.min(p.seconds - i as f64 * long));
+        let to = To { dir: dir.clone(), stem: format!("{} {:0wide$}", to.stem, i + 1), word: String::new(), draft: to.draft };
+        if sound {
+            // sound can be cut anywhere without making it anew
+            let dst = to.file(&ext);
+            go(&[vec![s("-ss"), format!("{from:.3}"), s("-t"), format!("{len:.3}"), s("-i"), path(src)], words("-map 0:a -c copy")].concat(), &dst, len, None, cx)?;
+        } else {
+            Pass { before: vec![s("-ss"), format!("{from:.3}"), s("-t"), format!("{len:.3}")], crf: 17, length: len / p.seconds, ..Pass::new(src, p, &to) }.run_as(if gif { "gif" } else { keeps(&ext) }, cx)?;
+        }
+    }
+    Ok(vec![dir])
+}
+
+/// A photo that moves out of a film: its best picture with the film behind it.
+fn motion(src: &Path, p: &Probe, to: &To, cx: Cx) -> Result<PathBuf> {
+    let t = Temp::new()?;
+    let few = To { dir: t.0.clone(), stem: s("a"), word: String::new(), draft: false };
+    let still = pictures(src, p, &Step { verb: s("pictures"), args: vec![s("best")] }, &few, cx)?;
+    let film = if ext_of(src) == "mp4" { src.to_path_buf() } else { crate::av::to(src, Kind::Video, "mp4", &Step { verb: s("to"), args: vec![s("mp4")] }, &few, cx)? };
+    let jpg = pic::jpg(&image::open(&still[0])?, 93)?;
+    let dst = to.file("jpg");
+    std::fs::write(&dst, crate::motion::make(&jpg, &std::fs::read(film)?)?)?;
+    Ok(dst)
+}
+
 fn decorate(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result<PathBuf> {
     let t = Temp::new()?;
     let top = t.0.join("top.png");
@@ -632,6 +714,10 @@ fn decorate(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result<PathBuf
             let (fw, fh, x, y) = paint::frame_place(w, h, &look);
             paint::frame(&first, &look).save(&top)?;
             format!("[0:v:0]format=rgba,pad={fw}:{fh}:{x}:{y}:color=black@0[u];[u][1:v]overlay=format=auto")
+        }
+        "stamp" => {
+            paint::stamp(&image::DynamicImage::new_rgba8(w, h), st)?.save(&top)?;
+            s("[0:v:0][1:v]overlay=format=auto")
         }
         // a clear picture of the same size, drawn in the editor
         _ => {
@@ -848,7 +934,7 @@ fn sound_filter(how: &str, arg: &str, p: &Probe) -> Result<Option<String>> {
 
 /// Do one step to a sound file.
 pub fn audio(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf>>> {
-    const KNOWN: &str = " compress trim cut speed reverse loop sound fade silence channels slowed nightcore clean bleep pictures ";
+    const KNOWN: &str = " compress trim cut speed reverse loop sound fade silence channels slowed nightcore clean bleep pictures split ";
     if !KNOWN.contains(&format!(" {} ", st.verb)) {
         return Ok(None);
     }
@@ -874,6 +960,7 @@ pub fn audio(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBu
     let len = p.seconds;
     let one = |v: PathBuf| Ok(Some(vec![v]));
     match st.verb.as_str() {
+        "split" => pieces(src, &p, st, to, cx).map(Some),
         "trim" => {
             let (a, b) = span(st, len)?;
             one(write(&[s("-ss"), format!("{a:.3}"), s("-to"), format!("{b:.3}")], "", "", b - a)?)

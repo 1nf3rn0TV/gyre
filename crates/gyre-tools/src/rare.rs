@@ -152,6 +152,12 @@ pub fn convert(src: &Path, target: &str, to: &To, password: &str, cx: Cx) -> Res
     ask(src, &["--to".as_ref(), id.as_ref()], to, password, cx)
 }
 
+/// Anything else the module can do, by the name it has there: `rare live-photo-iphone`.
+pub fn preset(src: &Path, id: &str, to: &To, password: &str, cx: Cx) -> Result<Vec<PathBuf>> {
+    helper::need(Helper::Rare)?;
+    ask(src, &["--preset".as_ref(), id.as_ref()], to, password, cx)
+}
+
 /// Unpack an archive only the module knows.
 pub fn extract(src: &Path, to: &To, password: &str, cx: Cx) -> Result<Vec<PathBuf>> {
     ask(src, &["--preset".as_ref(), "extract".as_ref()], to, password, cx)

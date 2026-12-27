@@ -38,6 +38,8 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         },
         "scan" => scan(img),
         "round" => round(img, s.num_or(0, 8.0) as f32 / 100.0),
+        "stamp" => stamp(img, s)?,
+        "print" => print(img, s)?,
         _ => return Ok(None),
     }))
 }
@@ -182,9 +184,9 @@ fn resize(img: &DynamicImage, s: &Step) -> Result<DynamicImage> {
 pub fn crop(img: &DynamicImage, how: &str) -> Result<DynamicImage> {
     let (w, h) = img.dimensions();
     match how {
-        "" | "square" => return Ok(cut(img, 1.0)),
+        "" | "square" => return Ok(cut_around(img, 1.0)),
         "circle" => {
-            let sq = cut(img, 1.0);
+            let sq = cut_around(img, 1.0);
             return Ok(round(&sq, 0.5));
         }
         "trim" => return Ok(trim(img)),
@@ -195,7 +197,7 @@ pub fn crop(img: &DynamicImage, how: &str) -> Result<DynamicImage> {
         if a <= 0.0 || b <= 0.0 {
             bail!("\"{how}\" is not a shape");
         }
-        return Ok(cut(img, (a / b) as f32));
+        return Ok(cut_around(img, (a / b) as f32));
     }
     let v: Vec<&str> = how.split(',').collect();
     let [x, y, cw, ch] = v[..] else { bail!("\"{how}\" is not a way to crop") };
@@ -212,6 +214,130 @@ fn cut(img: &DynamicImage, shape: f32) -> DynamicImage {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let (cw, ch) = if w / h > shape { ((h * shape).round().max(1.0), h) } else { (w, (w / shape).round().max(1.0)) };
     img.crop_imm(((w - cw) / 2.0) as u32, ((h - ch) * 0.42) as u32, cw as u32, ch as u32)
+}
+
+/// The faces in a picture, looked for in a small copy so it takes no time.
+fn faces(img: &DynamicImage) -> Vec<Area> {
+    let k = (img.width().max(img.height()) as f32 / 900.0).max(1.0);
+    let small = if k > 1.0 { img.thumbnail((img.width() as f32 / k) as u32, (img.height() as f32 / k) as u32) } else { img.clone() };
+    win::faces(&small).unwrap_or_default().into_iter().map(|a| Area { x: a.x * k, y: a.y * k, w: a.w * k, h: a.h * k }).collect()
+}
+
+/// The largest part of this shape that keeps the people in it.
+fn cut_around(img: &DynamicImage, shape: f32) -> DynamicImage {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let (cw, ch) = if w / h > shape { ((h * shape).round().max(1.0), h) } else { (w, (w / shape).round().max(1.0)) };
+    // nothing is lost when the shape is nearly right already
+    let f = if w - cw > w * 0.04 || h - ch > h * 0.04 { faces(img) } else { vec![] };
+    let big = f.iter().map(|a| a.w).fold(0.0, f32::max);
+    // small faces far behind do not count
+    let f: Vec<&Area> = f.iter().filter(|a| a.w > big * 0.4).collect();
+    if f.is_empty() { return cut(img, shape); }
+    let (l, r) = (f.iter().map(|a| a.x).fold(f32::MAX, f32::min), f.iter().map(|a| a.x + a.w).fold(0.0, f32::max));
+    let (t, b) = (f.iter().map(|a| a.y).fold(f32::MAX, f32::min), f.iter().map(|a| a.y + a.h).fold(0.0, f32::max));
+    let (x, y) = (((l + r) / 2.0 - cw / 2.0).clamp(0.0, w - cw), ((t + b) / 2.0 - ch * 0.42).clamp(0.0, h - ch));
+    img.crop_imm(x as u32, y as u32, cw as u32, ch as u32)
+}
+
+/// A print at 300 dots per inch: `print 10x15cm`, or `print 3.5x4.5cm sheet` for as many as fit on a 10 x 15 card.
+/// `head` makes the face as large as passport offices want it.
+fn print(img: &DynamicImage, s: &Step) -> Result<DynamicImage> {
+    let inch = s.arg(0).ends_with("in");
+    let t = s.arg(0).trim_end_matches("cm").trim_end_matches("in");
+    let (a, b) = t.split_once('x').and_then(|(a, b)| Some((number(a)?, number(b)?))).filter(|(a, b)| (0.5..=120.0).contains(a) && (0.5..=120.0).contains(b)).ok_or_else(|| anyhow!("Say the size of the print, such as 10x15cm"))?;
+    let px = |v: f64| (v / if inch { 1.0 } else { 2.54 } * 300.0).round() as u32;
+    let head = s.has("head");
+    // a wide picture makes a wide print, but a passport photo always stands
+    let (w, h) = if !head && (img.width() > img.height()) != (a > b) { (px(b), px(a)) } else { (px(a), px(b)) };
+    let shape = w as f32 / h as f32;
+    let one = match if head { faces(img).into_iter().max_by(|a, b| a.w.total_cmp(&b.w)) } else { None } {
+        Some(f) => {
+            // from the chin to the top of the hair is about a third more than what the finder calls a face
+            let tall = (f.h * 1.36 / 0.75).min(img.height() as f32).min(img.width() as f32 / shape);
+            let (cw, ch) = (tall * shape, tall);
+            let (x, y) = ((f.x + f.w / 2.0 - cw / 2.0).clamp(0.0, img.width() as f32 - cw), (f.y + f.h / 2.0 - ch * 0.5).clamp(0.0, img.height() as f32 - ch));
+            img.crop_imm(x as u32, y as u32, cw as u32, ch as u32)
+        }
+        None => cut_around(img, shape),
+    }.resize_exact(w, h, FilterType::Lanczos3);
+    if !s.has("sheet") { return Ok(one); }
+    // a card from any photo shop, with a thin gray line to cut along
+    let (sw, sh) = if inch { (px(6.0), px(4.0)) } else { (px(15.0), px(10.0)) };
+    let gap = 24;
+    let fit = |sw: u32, sh: u32| ((sw - gap) / (w + gap), (sh - gap) / (h + gap));
+    let (sw, sh) = if fit(sh, sw).0 * fit(sh, sw).1 > fit(sw, sh).0 * fit(sw, sh).1 { (sh, sw) } else { (sw, sh) };
+    let (cols, rows) = fit(sw, sh);
+    if cols * rows == 0 { bail!("This print is too large for a sheet") }
+    let mut o = image::RgbImage::from_pixel(sw, sh, image::Rgb([255; 3]));
+    let small = crate::pic::over_white(&one);
+    let (x0, y0) = ((sw - cols * (w + gap) + gap) / 2, (sh - rows * (h + gap) + gap) / 2);
+    for r in 0..rows {
+        for c in 0..cols {
+            let (x, y) = (x0 + c * (w + gap), y0 + r * (h + gap));
+            for (px, py) in (x - 1..=x + w).flat_map(|px| [(px, y - 1), (px, y + h)]).chain((y - 1..=y + h).flat_map(|py| [(x - 1, py), (x + w, py)])) { o.put_pixel(px, py, image::Rgb([200; 3])); }
+            imageops::replace(&mut o, &small, x as i64, y as i64);
+        }
+    }
+    Ok(DynamicImage::ImageRgb8(o))
+}
+
+/// Words or a logo on top: `stamp text "© Yume" at=bottom-right size=30 clear=70 colour=#fff`, `stamp picture logo.png`.
+/// Words with no place go all over the picture, so nobody can cut them off.
+pub fn stamp(img: &DynamicImage, s: &Step) -> Result<DynamicImage> {
+    let opt = |k: &str| s.args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")));
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let at = opt("at").unwrap_or_default();
+    let clear = opt("clear").and_then(number).map(|v| (v as f32 / 100.0).clamp(0.02, 1.0));
+    let size = opt("size").and_then(number).map(|v| (v as f32 / 100.0).clamp(0.02, 1.0));
+    // a little room to the edge, the same on both sides
+    let edge = w.min(h) * 0.035;
+    let spot = |tw: f32, th: f32, at: &str| {
+        let x = if at.contains("left") { edge } else if at.contains("right") { w - edge - tw } else { (w - tw) / 2.0 };
+        let y = if at.contains("top") { edge } else if at.contains("bottom") { h - edge - th } else { (h - th) / 2.0 };
+        (x, y)
+    };
+    if s.arg(0) == "picture" {
+        let top = crate::pic::open(std::path::Path::new(s.arg(1))).map_err(|_| anyhow!("The picture for the stamp is not there"))?.to_rgba8();
+        let tw = (w * size.unwrap_or(0.22)).max(1.0);
+        let th = tw * top.height() as f32 / top.width().max(1) as f32;
+        let (tw, th) = if th > h * 0.9 { (tw * h * 0.9 / th, h * 0.9) } else { (tw, th) };
+        let mut top = imageops::resize(&top, tw.round().max(1.0) as u32, th.round().max(1.0) as u32, FilterType::Lanczos3);
+        let o = clear.unwrap_or(0.9);
+        top.pixels_mut().for_each(|p| p[3] = (p[3] as f32 * o) as u8);
+        let (x, y) = spot(tw, th, if at.is_empty() { "bottom right" } else { at });
+        let mut px = img.to_rgba8();
+        imageops::overlay(&mut px, &top, x as i64, y as i64);
+        return Ok(like(img, px));
+    }
+    let t = if s.arg(0) == "text" { s.arg(1) } else { s.arg(0) };
+    if t.trim().is_empty() { bail!("Say what to write on the picture") }
+    let fill = opt("colour").and_then(colour).map_or("#fff".into(), |c| { let c = c.map(|v| (v * 255.0) as u8); format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) });
+    let mut l = Letters { font: opt("font").unwrap_or("Segoe UI").into(), size: 100.0, weight: 600, fill, edge: None };
+    let wide = l.width(t).max(1.0);
+    let mut o = svg::open(img.width(), img.height());
+    if at.is_empty() || at == "all" {
+        // rows that lean, each a little further than the one above
+        l.size = (100.0 * w.max(h) * size.unwrap_or(0.24) / wide).clamp(8.0, w.max(h) * 0.12);
+        let (step_x, step_y) = (l.width(t) + l.size * 2.4, l.size * 3.6);
+        let reach = (w * w + h * h).sqrt() / 2.0 + step_x;
+        l.edge = Some(("#000".into(), l.size * 0.05));
+        o += &format!("<g opacity=\"{}\" transform=\"translate({} {}) rotate(-28)\">", clear.unwrap_or(0.24), w / 2.0, h / 2.0);
+        let mut y = -reach;
+        let mut row = 0;
+        while y < reach {
+            let mut x = -reach - if row % 2 == 1 { step_x / 2.0 } else { 0.0 };
+            while x < reach { o += &l.lines(&[t.to_string()], x, y, "start"); x += step_x; }
+            y += step_y;
+            row += 1;
+        }
+        o += "</g>";
+    } else {
+        l.size = (100.0 * w * size.unwrap_or(0.3) / wide).clamp(8.0, h * 0.3).min(w.min(h) * if size.is_some() { 1.0 } else { 0.055 });
+        l.edge = Some(("#000".into(), l.size * 0.09));
+        let (x, y) = spot(l.width(t), l.size * svg::LINE, at);
+        o += &format!("<g opacity=\"{}\">{}</g>", clear.unwrap_or(0.85), l.lines(&[t.to_string()], x, y, "start"));
+    }
+    over(img, &(o + "</svg>"))
 }
 
 /// Cut away an even border.

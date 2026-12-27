@@ -105,6 +105,12 @@ impl Exif {
 
     fn text(&self, kind: u16, at: usize, count: usize) -> String {
         match kind {
+            // comments begin with the name of their alphabet
+            7 if [&b"ASCII\0\0\0"[..], b"UNICODE\0", b"\0\0\0\0\0\0\0\0"].iter().any(|h| self.0[at..at + count].starts_with(h)) => {
+                let b = &self.0[at + 8..at + count];
+                let t = if self.0[at] == b'U' { let wide: Vec<u16> = b.chunks_exact(2).map(|c| if self.0[0] == b'I' { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect(); String::from_utf16_lossy(&wide) } else { String::from_utf8_lossy(b).into_owned() };
+                t.trim_matches(|c: char| c == '\0' || c.is_whitespace()).chars().filter(|c| !c.is_control()).take(400).collect()
+            }
             2 | 7 => String::from_utf8_lossy(&self.0[at..at + count]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).chars().filter(|c| !c.is_control()).take(200).collect(),
             3 => (0..count.min(4)).filter_map(|i| self.u16(at + i * 2)).map(|v| v.to_string()).collect::<Vec<_>>().join(" "),
             4 | 9 => (0..count.min(4)).filter_map(|i| self.u32(at + i * 4)).map(|v| v.to_string()).collect::<Vec<_>>().join(" "),
@@ -130,6 +136,72 @@ impl Exif {
             self.0[t.at..t.at + 2].copy_from_slice(&one);
         }
         self
+    }
+
+    /// Notes with nothing in them.
+    pub fn empty() -> Exif {
+        Exif(vec![b'I', b'I', b'*', 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    fn b16(&self, v: u16) -> [u8; 2] {
+        if self.0[0] == b'I' { v.to_le_bytes() } else { v.to_be_bytes() }
+    }
+    fn b32(&self, v: u32) -> [u8; 4] {
+        if self.0[0] == b'I' { v.to_le_bytes() } else { v.to_be_bytes() }
+    }
+    /// The lines of one table as they stand, and where the next table is.
+    fn table(&self, at: usize) -> Option<(Vec<[u8; 12]>, u32)> {
+        let n = self.u16(at)? as usize;
+        let v = (0..n).map(|i| self.0.get(at + 2 + i * 12..at + 14 + i * 12)?.try_into().ok()).collect::<Option<Vec<[u8; 12]>>>()?;
+        Some((v, self.u32(at + 2 + n * 12).unwrap_or(0)))
+    }
+    fn append(&mut self, b: &[u8]) -> u32 {
+        if self.0.len() % 2 == 1 { self.0.push(0); }
+        let at = self.0.len() as u32;
+        self.0.extend(b);
+        at
+    }
+    fn add_table(&mut self, mut v: Vec<[u8; 12]>, next: u32) -> u32 {
+        let little = self.0[0] == b'I';
+        v.sort_by_key(|e| if little { u16::from_le_bytes([e[0], e[1]]) } else { u16::from_be_bytes([e[0], e[1]]) });
+        let mut b = self.b16(v.len() as u16).to_vec();
+        b.extend(v.concat());
+        b.extend(self.b32(next));
+        self.append(&b)
+    }
+
+    /// Write words in a line, or take the line out when they are empty. Everything else stays where it is: what is new
+    /// goes to the end, so the notes only the maker of the camera can read keep working.
+    pub fn set(&mut self, group: &str, id: u16, text: &str) -> Result<()> {
+        let bad = || anyhow!("The notes in this picture are damaged");
+        let main = self.u32(4).ok_or_else(bad)? as usize;
+        let (mut top, next) = self.table(main).ok_or_else(bad)?;
+        let line = |s: &Exif, id: u16, kind: u16, n: u32, v: [u8; 4]| -> [u8; 12] { let mut e = [0; 12]; e[..2].copy_from_slice(&s.b16(id)); e[2..4].copy_from_slice(&s.b16(kind)); e[4..8].copy_from_slice(&s.b32(n)); e[8..].copy_from_slice(&v); e };
+        let new = if text.is_empty() { None } else {
+            // a comment says which alphabet it uses; the other lines are plain words
+            let body = if id == 0x9286 { let mut b = b"UNICODE\0".to_vec(); for u in text.encode_utf16() { b.extend(self.b16(u)); } b } else { [text.as_bytes(), &[0]].concat() };
+            let n = body.len() as u32;
+            let v = if n <= 4 { let mut v = [0; 4]; v[..body.len()].copy_from_slice(&body); v } else { let at = self.append(&body); self.b32(at) };
+            Some(line(self, id, if id == 0x9286 { 7 } else { 2 }, n, v))
+        };
+        let own = |e: &[u8; 12], id: u16, s: &Exif| e[..2] == s.b16(id);
+        if group == "main" {
+            top.retain(|e| !own(e, id, self));
+            top.extend(new);
+        } else {
+            let old = top.iter().find(|e| own(e, 0x8769, self)).map(|e| { let b = [e[8], e[9], e[10], e[11]]; if self.0[0] == b'I' { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) } });
+            let (mut sub, more) = old.and_then(|at| self.table(at as usize)).unwrap_or_default();
+            if new.is_none() && sub.is_empty() { return Ok(()); }
+            sub.retain(|e| !own(e, id, self));
+            sub.extend(new);
+            let at = self.add_table(sub, more);
+            top.retain(|e| !own(e, 0x8769, self));
+            top.push(line(self, 0x8769, 4, 1, self.b32(at)));
+        }
+        let at = self.add_table(top, next);
+        let at = self.b32(at);
+        self.0[4..8].copy_from_slice(&at);
+        Ok(())
     }
 
     /// Move every date by so many minutes. Returns how many were moved.
@@ -182,6 +254,98 @@ pub fn date(z: i64) -> (i64, i64, i64) {
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// A date someone wrote, as cameras write it.
+pub fn day(t: &str) -> Option<String> {
+    let v: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let (y, m, d) = (*v.first()?, *v.get(1)?, *v.get(2)?);
+    // 27.12.2026 is as good as 2026-12-27
+    let (y, d) = if y < 100 && d >= 1000 { (d, y) } else { (y, d) };
+    let (h, mi, s) = (v.get(3).copied().unwrap_or(12), v.get(4).copied().unwrap_or(0), v.get(5).copied().unwrap_or(0));
+    ((1000..=9999).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d) && h < 24 && mi < 60 && s < 60).then(|| format!("{y:04}:{m:02}:{d:02} {h:02}:{mi:02}:{s:02}"))
+}
+
+/// Change only the notes of a file and leave everything else as it is. `None` when the format is not one Gyre can do this for.
+pub fn swap(file: &[u8], notes: &Exif) -> Result<Option<Vec<u8>>> {
+    if notes.0.len() > 65_000 { return Err(anyhow!("There is too much to write in this picture")); }
+    if file.starts_with(&[0xff, 0xd8]) {
+        let (parts, rest) = jpeg_parts(file)?;
+        let mut out = vec![0xff, 0xd8];
+        let mut add = |m: u8, body: &[u8]| { out.extend([0xff, m]); out.extend(((body.len() + 2) as u16).to_be_bytes()); out.extend(body); };
+        for (m, body) in parts.iter().filter(|p| p.0 == 0xe0) { add(*m, body); }
+        add(0xe1, &[b"Exif\0\0", &notes.0[..]].concat());
+        for (m, body) in parts.iter().filter(|p| p.0 != 0xe0 && !(p.0 == 0xe1 && p.1.starts_with(b"Exif"))) { add(*m, body); }
+        out.extend(rest);
+        return Ok(Some(out));
+    }
+    if file.starts_with(b"\x89PNG") {
+        let mut out = file[..8].to_vec();
+        for (t, body) in png_parts(file)? {
+            if &t != b"eXIf" { chunk(&mut out, &t, body); }
+            if &t == b"IHDR" { chunk(&mut out, b"eXIf", &notes.0); }
+        }
+        return Ok(Some(out));
+    }
+    if file.starts_with(b"RIFF") && file.get(8..12) == Some(b"WEBP") {
+        let mut parts: Vec<([u8; 4], Vec<u8>)> = riff_parts(file).into_iter().filter(|p| &p.0 != b"EXIF").map(|p| (p.0, p.1.to_vec())).collect();
+        if !parts.iter().any(|p| &p.0 == b"VP8X") {
+            // the short form has no room for notes, so it gets the long one
+            let img = image::load_from_memory(file)?;
+            let (w, h) = (img.width() - 1, img.height() - 1);
+            let mut v = vec![if img.color().has_alpha() { 0x10 } else { 0 }, 0, 0, 0];
+            v.extend(&w.to_le_bytes()[..3]);
+            v.extend(&h.to_le_bytes()[..3]);
+            parts.insert(0, (*b"VP8X", v));
+        }
+        if let Some((_, v)) = parts.iter_mut().find(|p| &p.0 == b"VP8X") { v[0] |= 0b1000; }
+        let at = parts.iter().position(|p| &p.0 == b"XMP ").unwrap_or(parts.len());
+        parts.insert(at, (*b"EXIF", notes.0.clone()));
+        return Ok(Some(riff(&parts)));
+    }
+    Ok(None)
+}
+
+fn chunk(out: &mut Vec<u8>, t: &[u8; 4], body: &[u8]) {
+    out.extend((body.len() as u32).to_be_bytes());
+    let from = out.len();
+    out.extend(t);
+    out.extend(body);
+    let mut crc = flate2::Crc::new();
+    crc.update(&out[from..]);
+    out.extend(crc.sum().to_be_bytes());
+}
+
+fn riff(parts: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let mut body = b"WEBP".to_vec();
+    for (t, p) in parts {
+        body.extend(t);
+        body.extend((p.len() as u32).to_le_bytes());
+        body.extend(p);
+        if p.len() & 1 == 1 { body.push(0); }
+    }
+    [&b"RIFF"[..], &(body.len() as u32).to_le_bytes(), &body].concat()
+}
+
+/// Note how many dots go on an inch, so a print comes out at its true size.
+pub fn dots(file: &[u8], dpi: u16) -> Vec<u8> {
+    if file.starts_with(&[0xff, 0xd8]) {
+        let head = [&[0xff, 0xe0, 0, 16][..], b"JFIF\0\x01\x01\x01", &dpi.to_be_bytes(), &dpi.to_be_bytes(), &[0, 0]].concat();
+        let own = file.get(2..4) == Some(&[0xff, 0xe0]) && file.get(6..11) == Some(b"JFIF\0");
+        let from = if own { 4 + u16::from_be_bytes([file[4], file[5]]) as usize } else { 2 };
+        return [&file[..2], &head, file.get(from..).unwrap_or_default()].concat();
+    }
+    if file.starts_with(b"\x89PNG") {
+        let per = ((dpi as f64 / 0.0254).round() as u32).to_be_bytes();
+        let Ok(parts) = png_parts(file) else { return file.to_vec() };
+        let mut out = file[..8].to_vec();
+        for (t, body) in parts {
+            if &t != b"pHYs" { chunk(&mut out, &t, body); }
+            if &t == b"IHDR" { chunk(&mut out, b"pHYs", &[&per[..], &per, &[1]].concat()); }
+        }
+        return out;
+    }
+    file.to_vec()
 }
 
 type Parts<'a> = (Vec<(u8, &'a [u8])>, &'a [u8]);
@@ -265,15 +429,7 @@ fn rewrite(file: &[u8], notes: Option<&Exif>) -> Result<Option<Vec<u8>>> {
     }
     if file.starts_with(b"\x89PNG") {
         let mut out = file[..8].to_vec();
-        let mut add = |t: &[u8; 4], body: &[u8]| {
-            out.extend((body.len() as u32).to_be_bytes());
-            let from = out.len();
-            out.extend(t);
-            out.extend(body);
-            let mut crc = flate2::Crc::new();
-            crc.update(&out[from..]);
-            out.extend(crc.sum().to_be_bytes());
-        };
+        let mut add = |t: &[u8; 4], body: &[u8]| chunk(&mut out, t, body);
         for (t, body) in png_parts(file)? {
             if &t == b"IDAT" || !matches!(&t, b"tEXt" | b"zTXt" | b"iTXt" | b"eXIf" | b"tIME" | b"caBX" | b"dSIG") {
                 add(&t, body);
@@ -289,19 +445,7 @@ fn rewrite(file: &[u8], notes: Option<&Exif>) -> Result<Option<Vec<u8>>> {
         if let Some((_, v)) = parts.iter_mut().find(|p| &p.0 == b"VP8X") {
             v[0] &= !0b1100;
         }
-        let mut body = b"WEBP".to_vec();
-        for (t, p) in parts {
-            body.extend(t);
-            body.extend((p.len() as u32).to_le_bytes());
-            body.extend(&p);
-            if p.len() & 1 == 1 {
-                body.push(0);
-            }
-        }
-        let mut out = b"RIFF".to_vec();
-        out.extend((body.len() as u32).to_le_bytes());
-        out.extend(body);
-        return Ok(Some(out));
+        return Ok(Some(riff(&parts)));
     }
     Ok(None)
 }
