@@ -142,6 +142,27 @@ pub(crate) const EVEN: &str = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
 pub(crate) const SDR: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 const PALETTE: &str = "split[pa][pb];[pa]palettegen=stats_mode=diff[pp];[pb][pp]paletteuse=dither=sierra2_4a:diff_mode=rectangle";
 
+/// `bleep 3-4.5 10-11`: a tone in place of the sound between these times.
+fn bleep(st: &Step, rate: impl std::fmt::Display, len: f64) -> Result<String> {
+    let spans: Vec<(f64, f64)> = st.args.iter().filter_map(|a| a.split_once('-')).filter_map(|(a, b)| Some((number(a)?, number(b)?))).filter(|(a, b)| b > a).collect();
+    if spans.is_empty() {
+        bail!("Say when to bleep, such as 3-4.5");
+    }
+    let on = spans.iter().map(|(a, b)| format!("between(t,{a},{b})")).collect::<Vec<_>>().join("+");
+    Ok(format!("[0:a:0]volume=0:enable='{on}'[v];sine=f=1000:r={rate}:d={len:.3},volume=0.35,volume=0:enable='not({on})'[b];[v][b]amix=inputs=2:duration=first:normalize=0[out]"))
+}
+
+/// A table of colours for FFmpeg.
+fn cube(f: impl Fn([f32; 3]) -> [f32; 3]) -> String {
+    const N: usize = 33;
+    let mut o = format!("LUT_3D_SIZE {N}\n");
+    for i in 0..N * N * N {
+        let c = f([i % N, i / N % N, i / N / N].map(|v| v as f32 / (N - 1) as f32)).map(|v| v.clamp(0.0, 1.0));
+        o += &format!("{:.6} {:.6} {:.6}\n", c[0], c[1], c[2]);
+    }
+    o
+}
+
 /// The container an edited video keeps.
 fn keeps(ext: &str) -> &str {
     match ext {
@@ -259,7 +280,7 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
     let a0 = st.arg(0);
     let ext = ext_of(src);
     let gif = keeps(&ext) == "gif";
-    const KNOWN: &str = " compress resize rotate mirror flip crop trim cut speed reverse boomerang loop smooth slow sound subs lut look frame meme caption overlay pictures clean denoise gray fade steady upscale ";
+    const KNOWN: &str = " compress resize rotate mirror flip crop trim cut speed reverse boomerang loop smooth slow sound subs lut look frame meme caption overlay pictures clean denoise gray fade steady upscale adjust hide straighten bleep ";
     if !KNOWN.contains(&format!(" {} ", st.verb)) {
         return Ok(None);
     }
@@ -373,6 +394,46 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
             _ => bail!("Gyre does not know the look \"{a0}\""),
         },
         "steady" => one(steady(src, &p, to, cx)?),
+        // the sliders of the editor become a table of colours, so a film looks like the picture they were set on
+        "adjust" => {
+            let look = paint::Look::read(st);
+            let t = Temp::new()?;
+            std::fs::write(t.0.join("l.cube"), cube(|c| look.at(c)))?;
+            let dark = if look.vignette > 0.0 { format!(",vignette=a={:.4}", look.vignette as f64 / 100.0 * 0.95) } else { String::new() };
+            one(Pass { vf: format!("lut3d=l.cube{dark}"), dir: Some(&t.0), src: &full(src), ..pass }.run(cx)?)
+        }
+        "hide" => {
+            let spots = paint::spots(st, w, h);
+            if spots.is_empty() { bail!("Say where, such as 10,20,30,5") }
+            let (mut g, mut at) = (String::new(), s("0:v:0"));
+            for (i, a) in spots.iter().enumerate() {
+                let (x, y) = ((a.x.max(0.0) as u32).min(w - 2), (a.y.max(0.0) as u32).min(h - 2));
+                let (aw, ah) = ((a.w.ceil() as u32).clamp(2, w - x), (a.h.ceil() as u32).clamp(2, h - y));
+                if st.has("solid") {
+                    g += &format!("[{at}]drawbox={x}:{y}:{aw}:{ah}:color=0x0c0c0e:t=fill[h{i}];");
+                } else {
+                    let k = 6.0 / aw.max(ah) as f64;
+                    let few = |v: u32| ((v as f64 * k).round() as u32).max(1);
+                    g += &format!("[{at}]split[a{i}][b{i}];[b{i}]crop={aw}:{ah}:{x}:{y}:exact=1,scale={}:{}:flags=area,scale={aw}:{ah}:flags=bilinear[c{i}];[a{i}][c{i}]overlay={x}:{y}[h{i}];", few(aw), few(ah));
+                }
+                at = format!("h{i}");
+            }
+            one(vf(&format!("{g}[{at}]null"))?)
+        }
+        "straighten" => {
+            let (sn, cs) = st.num_or(0, 0.0).to_radians().sin_cos();
+            let (wf, hf) = (w as f64, h as f64);
+            // zoomed in until no empty corner shows
+            let zoom = ((wf * cs.abs() + hf * sn.abs()) / wf).max((wf * sn.abs() + hf * cs.abs()) / hf);
+            one(vf(&format!("scale=iw*{zoom:.5}:ih*{zoom:.5}:flags=lanczos,rotate={:.6}:ow={w}:oh={h}:bilinear=1", st.num_or(0, 0.0).to_radians()))?)
+        }
+        "bleep" => {
+            if p.sound.is_none() { bail!("This video has no sound") }
+            let dst = to.file(keeps(&ext));
+            let a = [words("-i"), vec![path(src), s("-filter_complex"), bleep(st, p.rate, p.seconds)?], words("-map 0:v? -map [out] -c:v copy"), if keeps(&ext) == "webm" { words("-c:a libopus -b:a 160k") } else { words("-c:a aac -b:a 224k") }].concat();
+            go(&a, &dst, p.seconds, None, cx)?;
+            one(dst)
+        }
         "fade" => {
             let n = st.num_or(0, 1.0).clamp(0.1, p.seconds / 2.0);
             let end = p.seconds - n;
@@ -509,7 +570,8 @@ fn decorate(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result<PathBuf
         // a clear picture of the same size, drawn in the editor
         _ => {
             std::fs::copy(st.arg(0), &top).map_err(|_| anyhow!("The drawing is not there"))?;
-            format!("[1:v]scale={w}:{h}[d];[0:v:0][d]overlay=format=auto")
+            let (x, y, tw, th) = paint::over_place(image::image_dimensions(&top)?, w, h);
+            format!("[1:v]scale={tw}:{th}[d];[0:v:0][d]overlay={x}:{y}:format=auto")
         }
     };
     Pass { vf, more: vec![top], ..Pass::new(src, p, to) }.run(cx)
@@ -796,14 +858,8 @@ pub fn audio(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBu
             t => bail!("Gyre does not know the channel \"{t}\""),
         },
         "bleep" => {
-            // `bleep 3-4.5 10-11`
-            let spans: Vec<(f64, f64)> = st.args.iter().filter_map(|a| a.split_once('-')).filter_map(|(a, b)| Some((number(a)?, number(b)?))).filter(|(a, b)| b > a).collect();
-            if spans.is_empty() {
-                bail!("Say when to bleep, such as 3-4.5");
-            }
-            let on = spans.iter().map(|(a, b)| format!("between(t,{a},{b})")).collect::<Vec<_>>().join("+");
             let dst = to.file(ext);
-            let mut a = vec![s("-i"), path(src), s("-filter_complex"), format!("[0:a:0]volume=0:enable='{on}'[v];sine=f=1000:r={rate}:d={len:.3},volume=0.35,volume=0:enable='not({on})'[b];[v][b]amix=inputs=2:duration=first:normalize=0[out]"), s("-map"), s("[out]")];
+            let mut a = vec![s("-i"), path(src), s("-filter_complex"), bleep(st, rate, len)?, s("-map"), s("[out]")];
             a.extend(unmapped(sound_encode(ext, &p, "", to.draft)));
             go(&a, &dst, len, None, cx)?;
             one(dst)

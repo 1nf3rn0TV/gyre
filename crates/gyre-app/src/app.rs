@@ -11,6 +11,7 @@ use crate::store::{self, Settings};
 use crate::studio::Studio;
 use crate::text::Text;
 use crate::ui::{Heard, Panel};
+use crate::editor::Editor;
 use crate::facts::Facts;
 use crate::float::Float;
 use crate::formats::Formats;
@@ -99,6 +100,13 @@ pub fn send(e: Event) {
 }
 
 static HOME: AtomicIsize = AtomicIsize::new(0);
+static MAIL: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
+
+/// From any thread.
+pub fn hand(e: Event) {
+    MAIL.lock().unwrap_or_else(|e| e.into_inner()).push(e);
+    wake();
+}
 
 /// From any thread: something changed, look again.
 pub fn wake() {
@@ -264,7 +272,10 @@ impl App {
         hook::install(main.0 as usize);
         shell::tray(main, settings.paused);
         shell::follow_exe();
-        std::thread::spawn(gyre_tools::sweep);
+        std::thread::spawn(|| {
+            gyre_tools::sweep();
+            let _ = std::fs::remove_dir_all(store::edits_dir());
+        });
         let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None };
         app.apply();
         Ok(app)
@@ -362,7 +373,7 @@ impl App {
             Event::DragOut(..) => {} // only makes sense in the outer loop, see `run`
             Event::Do(s, f) => self.act(&s, f)?,
             Event::Unlock(job, password) => {
-                let again = jobs::start(job.recipe.clone(), &job.says, job.files.clone(), &password);
+                let again = jobs::start_then(job.recipe.clone(), &job.says, job.files.clone(), &password, job.after.clone());
                 self.watch(again)?;
             }
             Event::Watch(job) => self.watch(job)?,
@@ -443,7 +454,9 @@ impl App {
             let p = ask::Ask::new(&self.gpu, recipe, slice, files)?;
             return self.open(p);
         }
-        let job = jobs::start(recipe, &slice.says, files, "");
+        // steps such as copy come after the work, with what was made
+        let after = recipe.0.iter().position(is_app).map(|i| Recipe(recipe.0.split_off(i))).unwrap_or_default();
+        let job = jobs::start_then(recipe, &slice.says, files, "", after);
         self.follow(job)
     }
 
@@ -571,9 +584,13 @@ impl App {
                     self.open(p)?;
                 }
             }
+            "edit" => {
+                self.overlay.close();
+                let p = Editor::new(&self.gpu, files, to, slice, rest)?;
+                self.open(p)?;
+            }
             _ => {
                 self.overlay.close();
-                let _ = rest;
                 self.tell("Not there yet", &first.verb)?;
             }
         }
@@ -688,6 +705,7 @@ impl App {
 
     /// Answer everything that happened since the last time.
     fn answer(&mut self) {
+        std::mem::take(&mut *MAIL.lock().unwrap_or_else(|e| e.into_inner())).into_iter().for_each(send);
         while let Some(e) = EVENTS.with(|q| q.borrow_mut().pop_front()) {
             if let Err(e) = self.handle(e) {
                 log(&format!("{e:#}"));

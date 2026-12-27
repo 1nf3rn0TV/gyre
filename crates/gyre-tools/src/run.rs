@@ -293,8 +293,9 @@ fn picture(src: &Path, steps: &[Step], to: &To, password: &str, cx: Cx) -> Resul
             "overlay" => {
                 let mut px = img.to_rgba8();
                 let top = image::open(st.arg(0)).context("The drawing is not there")?;
-                let top = if top.dimensions() == px.dimensions() { top } else { top.resize_exact(px.width(), px.height(), image::imageops::FilterType::Lanczos3) };
-                image::imageops::overlay(&mut px, &top.to_rgba8(), 0, 0);
+                let (x, y, w, h) = paint::over_place(top.dimensions(), px.width(), px.height());
+                let top = if top.dimensions() == (w, h) { top } else { top.resize_exact(w, h, image::imageops::FilterType::Lanczos3) };
+                image::imageops::overlay(&mut px, &top.to_rgba8(), x as i64, y as i64);
                 img = DynamicImage::ImageRgba8(px);
             }
             v => {
@@ -700,7 +701,7 @@ fn group(files: &[PathBuf], st: &Step, to: &To, password: &str, cx: Cx) -> Resul
             std::fs::write(&p, subs::write(&c, "srt")?)?;
             one(p)
         }
-        "join" if all(&[Kind::Image, Kind::Gif]) => together(&list, "stack", to, cx),
+        "join" if all(&[Kind::Image, Kind::Gif]) => together(&list, &paint::Board { how: "stack".into(), gap: 0.0, ..Default::default() }, to, cx),
         "join" if all(&[Kind::Doc, Kind::Slides, Kind::Code, Kind::Data]) => {
             // text stays text; anything with a look becomes one document
             let e = usual(&ext_of(&list[0])).to_string();
@@ -714,7 +715,7 @@ fn group(files: &[PathBuf], st: &Step, to: &To, password: &str, cx: Cx) -> Resul
             for f in &list { d.blocks.extend(doc::read(f, password, cx)?.blocks); }
             one(doc::write(&d, "docx", to)?)
         }
-        "together" => together(&list, if st.arg(0).is_empty() { "grid" } else { st.arg(0) }, to, cx),
+        "together" => together(&list, &paint::Board::read(st), to, cx),
         "film" => {
             list.sort_by_key(|p| crate::natural(&p.to_string_lossy()));
             let t = if st.arg(0).is_empty() { "gif" } else { st.arg(0) };
@@ -724,11 +725,11 @@ fn group(files: &[PathBuf], st: &Step, to: &To, password: &str, cx: Cx) -> Resul
     }
 }
 
-fn together(list: &[PathBuf], how: &str, to: &To, cx: Cx) -> Result<Vec<PathBuf>> {
+fn together(list: &[PathBuf], how: &paint::Board, to: &To, cx: Cx) -> Result<Vec<PathBuf>> {
     let imgs: Vec<DynamicImage> = list.iter().map(|f| { cx.go_on()?; open_picture(f, cx) }).collect::<Result<_>>()?;
     let names: Vec<String> = list.iter().map(|f| crate::stem(f)).collect();
     let img = paint::together(&imgs, &names, how)?;
-    let p = To { word: how.into(), ..to.clone() }.file(if list.iter().all(|f| ext_of(f) == "png") { "png" } else { "jpg" });
+    let p = To { word: how.how.clone(), ..to.clone() }.file(if how.back == "clear" || list.iter().all(|f| ext_of(f) == "png") { "png" } else { "jpg" });
     pic::save(&img, &p, &Save { quality: 92, ..Default::default() }, None, cx)?;
     Ok(vec![p])
 }

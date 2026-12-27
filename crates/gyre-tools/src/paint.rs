@@ -32,7 +32,10 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         "invert" => each(img, |c| c.map(|v| 1.0 - v)),
         "adjust" => adjust(img, &Look::read(s)),
         "background" => background(img, s)?,
-        "hide" => hide(img, if s.arg(0).is_empty() { "faces" } else { s.arg(0) }, s.has("solid"))?,
+        "hide" => match spots(s, img.width(), img.height()) {
+            v if v.is_empty() => hide(img, if s.arg(0).is_empty() { "faces" } else { s.arg(0) }, s.has("solid"))?,
+            v => cover(img, &v, s.has("solid")),
+        },
         "scan" => scan(img),
         "round" => round(img, s.num_or(0, 8.0) as f32 / 100.0),
         _ => return Ok(None),
@@ -65,7 +68,10 @@ pub fn straighten(img: &DynamicImage, deg: f32) -> DynamicImage {
     let (s, c) = deg.to_radians().sin_cos();
     let (w, h) = (img.width() as f32, img.height() as f32);
     let zoom = ((w * c.abs() + h * s.abs()) / w).max((w * s.abs() + h * c.abs()) / h);
-    turned(img, s, c, img.width(), img.height(), zoom)
+    // the outermost pixels are mixed with nothing, so look a pixel further in
+    let zoom = zoom * (1.0 + 3.0 / w.min(h).max(8.0));
+    let out = turned(img, s, c, img.width(), img.height(), zoom);
+    if img.color().has_alpha() { out } else { DynamicImage::ImageRgb8(out.to_rgb8()) }
 }
 
 fn turned(img: &DynamicImage, s: f32, c: f32, nw: u32, nh: u32, zoom: f32) -> DynamicImage {
@@ -302,6 +308,12 @@ impl Default for Style {
 }
 
 impl Style {
+    /// The words `read` takes.
+    pub fn words(&self) -> Vec<String> {
+        let mut v = vec![format!("back={}", self.back), format!("pad={:.1}", self.pad * 100.0), format!("radius={:.1}", self.radius * 100.0), format!("shadow={:.0}", self.shadow * 100.0), format!("kind={}", self.kind)];
+        v.extend(self.shape.map(|s| format!("shape={s:.4}:1")));
+        v
+    }
     /// `frame soft`, `frame window`, or `frame back=#112233-#445566 pad=12 radius=4 shadow=60 shape=16:9`.
     pub fn read(s: &Step) -> Style {
         let mut o = Style::default();
@@ -483,6 +495,15 @@ impl Pipe for DynamicImage {}
 
 // ---------- words ----------
 
+/// Where a drawing of one shape goes on a picture of another: whole, and in the middle.
+pub fn over_place(top: (u32, u32), w: u32, h: u32) -> (u32, u32, u32, u32) {
+    let (a, b) = (top.0.max(1) as f32 / top.1.max(1) as f32, w as f32 / h as f32);
+    // the same shape, give or take a rounded pixel
+    if (a / b - 1.0).abs() < 0.02 { return (0, 0, w, h); }
+    let (tw, th) = if a > b { (w, ((w as f32 / a).round() as u32).max(1)) } else { (((h as f32 * a).round() as u32).max(1), h) };
+    ((w - tw) / 2, (h - th) / 2, tw, th)
+}
+
 /// Draw an SVG of the same size on top.
 pub fn over(img: &DynamicImage, svg: &str) -> Result<DynamicImage> {
     let top = svg::draw(svg, img.width(), img.height())?;
@@ -524,6 +545,10 @@ pub struct Look {
 }
 
 impl Look {
+    /// The words `read` takes.
+    pub fn words(&self) -> Vec<String> {
+        [("light", self.light), ("contrast", self.contrast), ("colour", self.colour), ("warmth", self.warmth), ("shadows", self.shadows), ("highlights", self.highlights), ("fade", self.fade), ("vignette", self.vignette)].iter().filter(|v| v.1 != 0.0).map(|(k, v)| format!("{k}={v:.0}")).collect()
+    }
     /// `adjust light=10 contrast=20`.
     pub fn read(s: &Step) -> Look {
         let mut o = Look::default();
@@ -826,6 +851,15 @@ pub fn places(img: &DynamicImage, what: &str) -> Result<Vec<Area>> {
     }
 }
 
+/// Areas a step names in percent of the picture: `hide 10,20,30,5 50,50,10,10`.
+pub fn spots(s: &Step, w: u32, h: u32) -> Vec<Area> {
+    s.args.iter().filter(|a| a.contains(',')).filter_map(|a| {
+        let v: Vec<f32> = a.split(',').filter_map(|n| number(n).map(|n| n as f32 / 100.0)).collect();
+        let [x, y, aw, ah] = v[..] else { return None };
+        (aw > 0.0 && ah > 0.0).then_some(Area { x: x * w as f32, y: y * h as f32, w: aw * w as f32, h: ah * h as f32 })
+    }).collect()
+}
+
 fn hide(img: &DynamicImage, what: &str, solid: bool) -> Result<DynamicImage> {
     let found = places(img, what)?;
     if found.is_empty() {
@@ -1047,12 +1081,84 @@ fn follow(img: &DynamicImage, small: &image::RgbImage, mask: &[f32], side: usize
 
 // ---------- several pictures ----------
 
-/// Lay pictures out together: `grid`, `side`, `stack` or `sheet` (with their names).
-pub fn together(imgs: &[DynamicImage], names: &[String], how: &str) -> Result<DynamicImage> {
+/// How pictures are laid out together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Board {
+    /// `grid`, `side`, `stack`, `tiles` or `sheet` (with their names).
+    pub how: String,
+    /// Room between them and rounded corners, in thousandths of the width.
+    pub gap: f32,
+    pub round: f32,
+    pub back: String,
+    /// The shape of the whole, such as 1:1, for `tiles` and `grid`.
+    pub shape: Option<f32>,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Board { how: "grid".into(), gap: 6.0, round: 0.0, back: "#ffffff".into(), shape: None }
+    }
+}
+
+impl Board {
+    /// `together grid gap=10 round=8 back=#112233 shape=1:1`.
+    pub fn read(s: &Step) -> Board {
+        let mut o = Board::default();
+        for a in &s.args {
+            match a.split_once('=') {
+                None => { o.how = a.clone(); if matches!(a.as_str(), "side" | "stack") { o.gap = 0.0; } }
+                Some(("gap", v)) => o.gap = number(v).unwrap_or(0.0).clamp(0.0, 100.0) as f32,
+                Some(("round", v)) => o.round = number(v).unwrap_or(0.0).clamp(0.0, 200.0) as f32,
+                Some(("back", v)) => o.back = v.into(),
+                Some(("shape", v)) => o.shape = v.split_once(':').and_then(|(a, b)| Some((number(a)? / number(b)?) as f32)).filter(|v| v.is_finite() && *v > 0.05),
+                _ => {}
+            }
+        }
+        o
+    }
+}
+
+/// The best way to split a board into cells of its pictures: as many as there are, all of it filled.
+fn tiles(shapes: &[f32], w: f32, h: f32, gap: f32) -> Vec<Area> {
+    let n = shapes.len();
+    let (mut best, mut least) = (Vec::new(), f32::MAX);
+    // rows of pictures, and the same turned on its side; the one that cuts the least away wins
+    for flip in [false, true] {
+        for rows in 1..=n {
+            let (long, wide) = if flip { (h, w) } else { (w, h) };
+            let rh = (wide - gap * (rows + 1) as f32) / rows as f32;
+            if rh <= 0.0 { continue }
+            let (mut cells, mut i, mut loss) = (Vec::new(), 0, 0.0);
+            for r in 0..rows {
+                let here = (n - i).div_ceil(rows - r);
+                let cw = (long - gap * (here + 1) as f32) / here as f32;
+                if cw <= 0.0 { loss = f32::MAX; break }
+                for k in 0..here {
+                    let (x, y) = (gap + k as f32 * (cw + gap), gap + r as f32 * (rh + gap));
+                    let a = if flip { Area { x: y, y: x, w: rh, h: cw } } else { Area { x, y, w: cw, h: rh } };
+                    let q = (a.w / a.h) / shapes[i];
+                    loss += 1.0 - q.min(1.0 / q);
+                    cells.push(a);
+                    i += 1;
+                }
+            }
+            if loss < least { (best, least) = (cells, loss); }
+        }
+    }
+    best
+}
+
+/// Lay pictures out together.
+pub fn together(imgs: &[DynamicImage], names: &[String], board: &Board) -> Result<DynamicImage> {
     if imgs.is_empty() {
         bail!("There is no picture");
     }
-    let canvas = |w: u32, h: u32| RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+    let clear = board.back == "clear";
+    let back = colour(&board.back).unwrap_or([1.0; 3]).map(|v| (v * 255.0).round() as u8);
+    let canvas = |w: u32, h: u32| RgbaImage::from_pixel(w, h, Rgba([back[0], back[1], back[2], if clear { 0 } else { 255 }]));
+    let done = |o: RgbaImage| if clear { DynamicImage::ImageRgba8(o) } else { DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(o).to_rgb8()) };
+    let soft = |i: RgbaImage, width: f32| if board.round > 0.0 { let r = board.round / 1000.0 * width / i.width().min(i.height()).max(1) as f32; round(&DynamicImage::ImageRgba8(i), r).to_rgba8() } else { i };
+    let how = board.how.as_str();
     let mean = |f: fn(&DynamicImage) -> u32| { let mut v: Vec<u32> = imgs.iter().map(f).collect(); v.sort(); v[v.len() / 2] };
     match how {
         "side" | "stack" => {
@@ -1062,18 +1168,34 @@ pub fn together(imgs: &[DynamicImage], names: &[String], how: &str) -> Result<Dy
                 let k = line as f32 / if side { i.height() } else { i.width() } as f32;
                 i.resize_exact(((i.width() as f32 * k).round() as u32).max(1), ((i.height() as f32 * k).round() as u32).max(1), FilterType::Lanczos3).to_rgba8()
             }).collect();
-            let long: u32 = sized.iter().map(|i| if side { i.width() } else { i.height() }).sum();
+            let gap = (board.gap / 1000.0 * line as f32 * 1.5).round() as u32;
+            let long: u32 = sized.iter().map(|i| if side { i.width() } else { i.height() } + gap).sum::<u32>() + gap;
+            let line = line + gap * 2;
             if long as u64 * line as u64 > 400_000_000 {
                 bail!("That would be too large");
             }
             let mut out = if side { canvas(long, line) } else { canvas(line, long) };
-            let mut at = 0;
+            let gap = gap as i64;
+            let mut at = gap;
             for i in sized {
-                let (x, y) = if side { (at, 0) } else { (0, at) };
-                imageops::overlay(&mut out, &i, x, y);
-                at += if side { i.width() } else { i.height() } as i64;
+                let (x, y) = if side { (at, gap) } else { (gap, at) };
+                at += if side { i.width() } else { i.height() } as i64 + gap;
+                imageops::overlay(&mut out, &soft(i, line as f32), x, y);
             }
-            Ok(DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(out).to_rgb8()))
+            Ok(done(out))
+        }
+        // every cell is filled, so pictures are cut to fit
+        "tiles" => {
+            let width = 2400f32;
+            let height = (width / board.shape.unwrap_or(1.0)).round();
+            let shapes: Vec<f32> = imgs.iter().map(|i| i.width() as f32 / i.height() as f32).collect();
+            let mut out = canvas(width as u32, height as u32);
+            for (i, a) in imgs.iter().zip(tiles(&shapes, width, height, board.gap / 1000.0 * width)) {
+                let (w, h) = ((a.w.round() as u32).max(1), (a.h.round() as u32).max(1));
+                let t = i.resize_to_fill(w, h, FilterType::Lanczos3).to_rgba8();
+                imageops::overlay(&mut out, &soft(t, width), a.x.round() as i64, a.y.round() as i64);
+            }
+            Ok(done(out))
         }
         "sheet" => {
             let cols = (imgs.len() as f32).sqrt().ceil().clamp(2.0, 6.0) as u32;
@@ -1081,7 +1203,8 @@ pub fn together(imgs: &[DynamicImage], names: &[String], how: &str) -> Result<Dy
             let rows = (imgs.len() as u32).div_ceil(cols);
             let (w, h) = (cols * (cell + gap) + gap, rows * (cell + gap + label) + gap);
             let mut out = canvas(w, h);
-            let l = Letters { font: "Segoe UI".into(), size: 19.0, weight: 400, fill: "#333".into(), edge: None };
+            let dark = back.iter().map(|v| *v as u32).sum::<u32>() < 380 && !clear;
+            let l = Letters { font: "Segoe UI".into(), size: 19.0, weight: 400, fill: if dark { "#eee" } else { "#333" }.into(), edge: None };
             let mut text = svg::open(w, h);
             for (n, i) in imgs.iter().enumerate() {
                 let (x, y) = (gap + n as u32 % cols * (cell + gap), gap + n as u32 / cols * (cell + gap + label));
@@ -1094,14 +1217,14 @@ pub fn together(imgs: &[DynamicImage], names: &[String], how: &str) -> Result<Dy
                 text += &l.lines(&[name], (x + cell / 2) as f32, (y + cell + 8) as f32, "middle");
             }
             imageops::overlay(&mut out, &svg::draw(&(text + "</svg>"), w, h)?, 0, 0);
-            Ok(DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(out).to_rgb8()))
+            Ok(done(out))
         }
         _ => {
             // rows of equal height, as few as fit a calm shape
             let shapes: Vec<f32> = imgs.iter().map(|i| i.width() as f32 / i.height() as f32).collect();
-            let (width, gap) = (2400f32, 14f32);
+            let (width, gap) = (2400f32, (board.gap / 1000.0 * 2400.0).round());
             let total: f32 = shapes.iter().sum();
-            let rows = ((total / 1.35).sqrt().round() as usize).clamp(1, imgs.len());
+            let rows = ((total / board.shape.unwrap_or(1.35)).sqrt().round() as usize).clamp(1, imgs.len());
             let each = total / rows as f32;
             let (mut lines, mut line, mut sum) = (Vec::new(), Vec::new(), 0.0);
             for (i, s) in shapes.iter().enumerate() {
@@ -1124,12 +1247,12 @@ pub fn together(imgs: &[DynamicImage], names: &[String], how: &str) -> Result<Dy
                 for &i in l {
                     let w = shapes[i] * h;
                     let t = imgs[i].resize_exact((w.round() as u32).max(1), (h.round() as u32).max(1), FilterType::Lanczos3).to_rgba8();
-                    imageops::overlay(&mut out, &t, x.round() as i64, y.round() as i64);
+                    imageops::overlay(&mut out, &soft(t, width), x.round() as i64, y.round() as i64);
                     x += w + gap;
                 }
                 y += h + gap;
             }
-            Ok(DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(out).to_rgb8()))
+            Ok(done(out))
         }
     }
 }
@@ -1279,10 +1402,16 @@ mod tests {
         let v: Vec<_> = [(400, 300), (300, 400), (500, 200), (200, 200), (400, 300)].map(|(w, h)| quarters(w, h)).into();
         let names: Vec<String> = (0..5).map(|n| format!("a rather long picture name that must be cut {n}.jpg")).collect();
         for how in ["grid", "side", "stack", "sheet"] {
-            let o = together(&v, &names, how).unwrap();
+            let o = together(&v, &names, &Board { how: how.into(), ..Board::default() }).unwrap();
             assert!(o.width() >= 400 && o.height() >= 200, "{how} {:?}", o.dimensions());
         }
-        assert!(together(&v, &names, "side").unwrap().width() > together(&v, &names, "stack").unwrap().width());
+        let b = |t: &str| together(&v, &names, &Board::read(&Recipe::parse(t).unwrap().0[0])).unwrap();
+        assert!(b("together side").width() > b("together stack").width());
+        // all of a board with a shape is filled
+        let t = b("together tiles shape=2:1 gap=10 round=20 back=#ff0000");
+        assert_eq!((t.width(), t.height()), (2400, 1200));
+        assert_eq!(t.to_rgb8().get_pixel(3, 3).0, [255, 0, 0]);
+        assert_eq!(b("together tiles back=clear gap=30").to_rgba8().get_pixel(3, 3).0[3], 0);
     }
 
     #[test]

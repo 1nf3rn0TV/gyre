@@ -165,7 +165,7 @@ impl Card {
                 // the module is here: now the work
                 Some(Ok(_)) if job.then.is_some() => {
                     if let Some(t) = &job.then {
-                        self.about = About::Work(jobs::start(t.recipe.clone(), &t.says, t.files.clone(), &t.password));
+                        self.about = About::Work(jobs::start_then(t.recipe.clone(), &t.says, t.files.clone(), &t.password, t.after.clone()));
                         self.ended = 0.0;
                     }
                 }

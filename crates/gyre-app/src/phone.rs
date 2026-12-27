@@ -57,7 +57,8 @@ fn secret() -> Result<String> {
 impl Phone {
     pub fn new(gpu: &Gpu, files: Vec<PathBuf>) -> Result<Phone> {
         let ip = address()?;
-        let l = TcpListener::bind("0.0.0.0:0").context("The network did not let Gyre in")?;
+        // tests and pictures of the window must not make Windows ask about the network
+        let l = TcpListener::bind(if std::env::var_os("GYRE_HOME").is_some() { "127.0.0.1:0" } else { "0.0.0.0:0" }).context("The network did not let Gyre in")?;
         let link = format!("http://{ip}:{}/", l.local_addr()?.port());
         let shop = Arc::new(Shop { files: Mutex::new(vec![]), ready: AtomicBool::new(false), closed: AtomicBool::new(false), fetched: AtomicUsize::new(0), secret: secret()?, _zips: Mutex::new(None) });
         let title = jobs::title(&files);

@@ -66,6 +66,8 @@ pub struct Job {
     pub cancel: CancelToken,
     /// Work that waits for this.
     pub then: Option<Arc<Job>>,
+    /// Steps of the app that wait for the result, such as copying it.
+    pub after: Recipe,
 }
 
 impl Job {
@@ -80,14 +82,14 @@ impl Job {
     }
 }
 
-pub fn start(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str) -> Arc<Job> {
-    let job = Job { title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None };
+pub fn start_then(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str, after: Recipe) -> Arc<Job> {
+    let job = Job { after, title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None };
     begin(job, work)
 }
 
 /// Other work that takes a moment, such as copying.
 pub fn quick(title: &str, says: &str, files: Vec<PathBuf>, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
-    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None }, f)
+    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default() }, f)
 }
 
 fn begin(job: Job, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
@@ -135,7 +137,7 @@ fn fetching(id: &str, name: &str, then: Option<Arc<Job>>, f: impl FnOnce(Cx) -> 
         return j;
     }
     let before = coming(id);
-    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then };
+    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then, after: Recipe::default() };
     let job = begin(job, move |j| {
         match before {
             // someone else is fetching it already: follow along
@@ -319,6 +321,9 @@ fn work(job: &Job) -> Result<Finished> {
     if prefs::get("save.where") == "replace" && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
         (made, binned) = replace(&job.files, made)?;
     }
+    if !job.after.0.is_empty() {
+        crate::app::hand(crate::app::Event::Do(gyre_tools::menu::Slice { label: job.title.clone(), says: job.says.clone(), recipe: job.after.to_string(), ..Default::default() }, made.clone()));
+    }
     if prefs::on("save.copy") {
         let _ = shell::copy_files(&made);
     }
@@ -432,7 +437,7 @@ mod tests {
     fn go(page: Page, files: &[PathBuf], label: &str) -> std::result::Result<Finished, Why> {
         let s = menu::wheel(page, files);
         let s = s.iter().flat_map(|s| std::iter::once(s).chain(&s.subs)).find(|s| s.label == label).unwrap_or_else(|| panic!("no {label}"));
-        wait(&start(Recipe::parse(&s.recipe).unwrap(), &s.says, files.to_vec(), ""))
+        wait(&start_then(Recipe::parse(&s.recipe).unwrap(), &s.says, files.to_vec(), "", Recipe::default()))
     }
 
     #[test]

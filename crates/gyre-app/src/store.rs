@@ -32,6 +32,11 @@ pub fn modules_dir() -> PathBuf {
     own.unwrap_or_else(|| known("LOCALAPPDATA")).join("modules")
 }
 
+/// Drawings of the editor, until the work with them is done.
+pub fn edits_dir() -> PathBuf {
+    std::env::temp_dir().join("Gyre edits")
+}
+
 pub fn skins_dir() -> PathBuf {
     home().join("skins")
 }

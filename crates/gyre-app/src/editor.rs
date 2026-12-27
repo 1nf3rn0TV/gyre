@@ -1,0 +1,1173 @@
+//! Cropping, colours, words, drawings, hiding and frames by hand. What comes out is a recipe, so it goes to every
+//! file, and to every frame of a film.
+
+use crate::gpu::Gpu;
+use crate::look::Dressed;
+use crate::marks::{self, Mark, Spot, What};
+use crate::pictures::{fit, later};
+use crate::text::{Text, FALLBACK};
+use crate::ui::*;
+use crate::{app, desk, jobs, store};
+use anyhow::{Context, Result};
+use gyre_tools::kind::{kind_of, Kind};
+use gyre_tools::menu::Slice;
+use gyre_tools::paint::{self, Look, Style};
+use gyre_tools::recipe::{Recipe, Step};
+use gyre_tools::run::step_of;
+use image::{DynamicImage, GenericImageView};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// The longest side of the picture that is worked on. The files themselves keep their size.
+const PREVIEW: u32 = 1500;
+const WHOLE: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+const SHAPES: [(&str, f32); 9] = [("Free", 0.0), ("As it was", -1.0), ("1:1", 1.0), ("4:5", 0.8), ("5:4", 1.25), ("9:16", 9.0 / 16.0), ("16:9", 16.0 / 9.0), ("3:2", 1.5), ("2:3", 2.0 / 3.0)];
+const SWATCHES: [Rgb; 8] = [[1.0, 1.0, 1.0], [0.05, 0.05, 0.06], [0.94, 0.16, 0.22], [1.0, 0.56, 0.08], [1.0, 0.86, 0.12], [0.16, 0.76, 0.36], [0.12, 0.52, 1.0], [0.62, 0.34, 0.94]];
+const BACKS: [(&str, &str); 8] = [("Auto", "auto"), ("Dark", "dark"), ("Glow", "glow"), ("Blurred", "blur"), ("White", "white"), ("Clear", "clear"), ("Colour", "#"), ("Two colours", "#-")];
+const KINDS: [(&str, &str); 4] = [("Plain", "plain"), ("Window", "window"), ("Polaroid", "polaroid"), ("Border", "border")];
+const FRAMES: [(&str, f32); 6] = [("Free", 0.0), ("1:1", 1.0), ("4:5", 0.8), ("16:9", 16.0 / 9.0), ("9:16", 9.0 / 16.0), ("3:2", 1.5)];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tool {
+    Crop,
+    Adjust,
+    Text,
+    Draw,
+    Sign,
+    Hide,
+    Meme,
+    Caption,
+    Frame,
+}
+impl Tool {
+    fn name(self) -> &'static str {
+        match self {
+            Tool::Crop => "Crop",
+            Tool::Adjust => "Adjust",
+            Tool::Text => "Text",
+            Tool::Draw => "Draw",
+            Tool::Sign => "Sign",
+            Tool::Hide => "Hide",
+            Tool::Meme => "Meme",
+            Tool::Caption => "Caption",
+            Tool::Frame => "Frame",
+        }
+    }
+}
+
+/// Everything that was changed. Marks and hidden places are kept for each page.
+#[derive(Clone, PartialEq)]
+struct State {
+    turn: u8,
+    mirror: bool,
+    tilt: f32,
+    crop: Area,
+    round: f32,
+    look: Look,
+    spots: BTreeMap<usize, Vec<Area>>,
+    solid: bool,
+    marks: BTreeMap<usize, Vec<Mark>>,
+    top: String,
+    bottom: String,
+    caption: String,
+    frame: Option<Style>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { turn: 0, mirror: false, tilt: 0.0, crop: WHOLE, round: 0.0, look: Look::default(), spots: BTreeMap::new(), solid: false, marks: BTreeMap::new(), top: String::new(), bottom: String::new(), caption: String::new(), frame: None }
+    }
+}
+
+fn recut(a: Area, old: Area, new: Area) -> Area {
+    area((old.x + a.x * old.w - new.x) / new.w, (old.y + a.y * old.h - new.y) / new.h, a.w * old.w / new.w, a.h * old.h / new.h)
+}
+
+impl State {
+    fn marks(&self, page: usize) -> &[Mark] {
+        self.marks.get(&page).map_or(&[], Vec::as_slice)
+    }
+    fn spots(&self, page: usize) -> &[Area] {
+        self.spots.get(&page).map_or(&[], Vec::as_slice)
+    }
+    /// Drawings stay where they are on the picture.
+    fn cut(&mut self, new: Area) {
+        let old = self.crop;
+        self.marks.values_mut().flatten().for_each(|m| m.recut(old, new));
+        self.spots.values_mut().flatten().for_each(|a| *a = recut(*a, old, new));
+        self.crop = new;
+    }
+    /// `shape` is the width of the cut picture over its height.
+    fn right(&mut self, shape: f32) {
+        self.turn = (self.turn + if self.mirror { 3 } else { 1 }) % 4;
+        let r = |a: Area| area(1.0 - a.y - a.h, a.x, a.h, a.w);
+        self.crop = r(self.crop);
+        self.spots.values_mut().flatten().for_each(|a| *a = r(*a));
+        self.marks.values_mut().flatten().for_each(|m| m.turn(shape));
+    }
+    fn flip(&mut self) {
+        self.mirror = !self.mirror;
+        self.tilt = 0.0 - self.tilt;
+        let r = |a: Area| area(1.0 - a.x - a.w, a.y, a.w, a.h);
+        self.crop = r(self.crop);
+        self.spots.values_mut().flatten().for_each(|a| *a = r(*a));
+        self.marks.values_mut().flatten().for_each(|m| m.flip());
+    }
+}
+
+/// The picture turned and straightened, before it is cut.
+fn turned(base: &DynamicImage, s: &State) -> DynamicImage {
+    let mut i = match s.turn { 1 => base.rotate90(), 2 => base.rotate180(), 3 => base.rotate270(), _ => base.clone() };
+    if s.mirror { i = i.fliph(); }
+    if s.tilt.abs() > 0.04 { paint::straighten(&i, s.tilt) } else { i }
+}
+
+struct Shown {
+    img: image::RgbaImage,
+    /// The place of the picture itself, inside its frame.
+    at: Area,
+}
+
+fn render(base: &DynamicImage, s: &State, page: usize, cropping: bool) -> Result<Shown> {
+    let whole = turned(base, s);
+    let (w, h) = (whole.width() as f32, whole.height() as f32);
+    let c = s.crop;
+    let mut pic = if c == WHOLE { whole.clone() } else { whole.crop_imm((c.x * w).round() as u32, (c.y * h).round() as u32, ((c.w * w).round() as u32).max(1), ((c.h * h).round() as u32).max(1)) };
+    if s.look != Look::default() { pic = paint::adjust(&pic, &s.look); }
+    let (pw, ph) = (pic.width() as f32, pic.height() as f32);
+    if !s.spots(page).is_empty() {
+        let v: Vec<_> = s.spots(page).iter().map(|a| gyre_tools::win::Area { x: a.x * pw, y: a.y * ph, w: a.w * pw, h: a.h * ph }).collect();
+        pic = paint::cover(&pic, &v, s.solid);
+    }
+    if !s.marks(page).is_empty() {
+        let mut px = pic.to_rgba8();
+        marks::draw(&mut px, s.marks(page))?;
+        pic = DynamicImage::ImageRgba8(px);
+    }
+    if cropping {
+        let mut all = whole.to_rgba8();
+        image::imageops::replace(&mut all, &pic.to_rgba8(), (c.x * w).round() as i64, (c.y * h).round() as i64);
+        return Ok(Shown { img: all, at: WHOLE });
+    }
+    if s.round > 0.0 { pic = paint::round(&pic, s.round / 100.0); }
+    if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() {
+        pic = paint::over(&pic, &gyre_tools::svg::meme(pic.width(), pic.height(), &s.top, &s.bottom))?;
+    }
+    let mut at = WHOLE;
+    if !s.caption.trim().is_empty() {
+        pic = paint::caption(&pic, &s.caption)?;
+        let band = 1.0 - ph / pic.height() as f32;
+        at = area(0.0, band, 1.0, 1.0 - band);
+    }
+    if let Some(f) = &s.frame {
+        let (fw, fh, x, y) = paint::frame_place(pic.width(), pic.height(), f);
+        let (kw, kh) = (pic.width() as f32 / fw as f32, pic.height() as f32 / fh as f32);
+        at = area(x as f32 / fw as f32 + at.x * kw, y as f32 / fh as f32 + at.y * kh, at.w * kw, at.h * kh);
+        pic = paint::frame(&pic, f);
+    }
+    Ok(Shown { img: pic.to_rgba8(), at })
+}
+
+/// What was changed, as steps. Drawings are saved as clear pictures in `dir`.
+fn recipe(s: &State, kind: Kind, full: (u32, u32), many: bool, shape: f32, dir: &std::path::Path) -> Result<Vec<Step>> {
+    let mut v = vec![];
+    let pdf = kind == Kind::Pdf;
+    let pc = |a: Area| format!("{:.3}%,{:.3}%,{:.3}%,{:.3}%", a.x * 100.0, a.y * 100.0, a.w * 100.0, a.h * 100.0);
+    match s.turn { 1 => v.push(step_of("rotate", &["right"])), 2 => v.push(step_of("rotate", &["half"])), 3 => v.push(step_of("rotate", &["left"])), _ => {} }
+    if s.mirror { v.push(step_of("mirror", &[])); }
+    if s.tilt.abs() > 0.04 { v.push(step_of("straighten", &[&format!("{:.2}", s.tilt)])); }
+    if s.crop != WHOLE {
+        v.push(step_of("crop", &[&pc(s.crop)]));
+        // files of another shape end up with the chosen one too
+        if many && shape > 0.0 && !pdf { v.push(step_of("crop", &[&format!("{shape:.5}:1")])); }
+    }
+    if s.round > 0.0 { v.push(step_of("round", &[&format!("{:.1}", s.round)])); }
+    if s.look != Look::default() { v.push(Step { verb: "adjust".into(), args: s.look.words() }); }
+    if s.spots.values().any(|v| !v.is_empty()) {
+        let mut st = Step { verb: if pdf { "redact" } else { "hide" }.into(), args: vec![] };
+        for (p, all) in &s.spots {
+            st.args.extend(all.iter().map(|a| if pdf { format!("{}:{}", p + 1, pc(*a)) } else { pc(*a) }));
+        }
+        if s.solid && !pdf { st.args.push("solid".into()); }
+        v.push(st);
+    }
+    let (w, h) = if s.turn % 2 == 1 { (full.1, full.0) } else { full };
+    let size = (((w as f32 * s.crop.w).round() as u32).max(1), ((h as f32 * s.crop.h).round() as u32).max(1));
+    for (p, m) in s.marks.iter().filter(|m| !m.1.is_empty()) {
+        let mut img = image::RgbaImage::new(size.0, size.1);
+        marks::draw(&mut img, m)?;
+        std::fs::create_dir_all(dir)?;
+        let f = gyre_tools::free_name(dir, "drawing", "png");
+        img.save(&f)?;
+        let f = f.display().to_string();
+        v.push(if pdf { step_of("overlay", &[&f, &(p + 1).to_string()]) } else { step_of("overlay", &[&f]) });
+    }
+    if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() { v.push(step_of("meme", &[s.top.trim(), s.bottom.trim()])); }
+    if !s.caption.trim().is_empty() { v.push(step_of("caption", &[s.caption.trim()])); }
+    if let Some(f) = &s.frame { v.push(Step { verb: "frame".into(), args: f.words() }); }
+    Ok(v)
+}
+
+/// What the hand holds.
+#[derive(Clone)]
+enum Grab {
+    Cut { from: Spot, old: Area, sides: [bool; 4] },
+    Stroke,
+    Drag,
+    Mark { from: Spot, old: Mark },
+    Size { old: Mark, corner: Spot },
+    Spot { from: Spot, old: Area },
+    Corner { old: Area },
+    Pad,
+}
+
+type Read = Result<(DynamicImage, (u32, u32), usize), String>;
+
+pub struct Editor {
+    win: Win,
+    files: Vec<PathBuf>,
+    slice: Slice,
+    rest: Recipe,
+    kind: Kind,
+    tools: Vec<Tool>,
+    tool: usize,
+    base: Option<Arc<DynamicImage>>,
+    /// The size of the file itself.
+    full: (u32, u32),
+    coming: Option<Receiver<Read>>,
+    error: Option<String>,
+    now: State,
+    last: State,
+    past: Vec<State>,
+    next: Vec<State>,
+    calm: f32,
+    shown: Option<(ID2D1Bitmap1, (f32, f32), Area)>,
+    work: Option<Receiver<Result<Shown>>>,
+    drawn: Option<(State, bool, usize)>,
+    finding: Option<Receiver<Result<Vec<Area>, String>>>,
+    note: (String, f32),
+    shape: usize,
+    pen: usize,
+    colour: Rgb,
+    size: f32,
+    letters: f32,
+    solid: bool,
+    font: usize,
+    style: usize,
+    text: Field,
+    top: Field,
+    bottom: Field,
+    caption: Field,
+    backs: [Picker; 2],
+    back: usize,
+    picker: Picker,
+    picked: Option<usize>,
+    grab: Option<Grab>,
+    page: usize,
+    pages: usize,
+    pad: Vec<Vec<Spot>>,
+    scroll: Scroll,
+    leave: bool,
+}
+
+fn read(f: PathBuf, kind: Kind, page: usize) -> Result<(DynamicImage, (u32, u32), usize)> {
+    let never = gyre_tools::CancelToken::new();
+    let cx = gyre_tools::Cx { say: &|_| {}, cancel: &never };
+    let (img, pages) = match kind {
+        Kind::Pdf => gyre_tools::pdf::one(&f, "", page, PREVIEW)?,
+        Kind::Video | Kind::Gif => {
+            let p = gyre_tools::av::probe(&f)?;
+            (gyre_tools::av::picture_at(&f, (p.seconds * 0.3).min(2.0), cx)?, 1)
+        }
+        _ => (gyre_tools::run::open_picture(&f, cx)?, 1),
+    };
+    let full = if kind == Kind::Pdf { (img.width() * 2, img.height() * 2) } else { img.dimensions() };
+    let img = if img.width().max(img.height()) > PREVIEW { img.resize(PREVIEW, PREVIEW, image::imageops::FilterType::Triangle) } else { img };
+    Ok((if img.color().has_alpha() { DynamicImage::ImageRgba8(img.to_rgba8()) } else { DynamicImage::ImageRgb8(img.to_rgb8()) }, full, pages))
+}
+
+impl Editor {
+    pub fn new(gpu: &Gpu, files: Vec<PathBuf>, what: &str, slice: &Slice, rest: Recipe) -> Result<Editor> {
+        let first = files.first().context("There are no files")?.clone();
+        let kind = kind_of(&first);
+        let win = Win::new(gpu, &format!("Edit {}", jobs::title(&files)), (1140.0, 740.0), (860.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
+        let tools = if kind == Kind::Pdf { vec![Tool::Text, Tool::Draw, Tool::Sign, Tool::Hide, Tool::Crop] } else { vec![Tool::Crop, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Hide, Tool::Meme, Tool::Caption, Tool::Frame] };
+        let start = match what { "crop" | "straighten" => Tool::Crop, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
+        let tool = tools.iter().position(|t| *t == start).unwrap_or(0);
+        let now = State { solid: kind == Kind::Pdf, ..State::default() };
+        let red = SWATCHES[2];
+        let mut e = Editor {
+            win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
+            shown: None, work: None, drawn: None, finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
+            text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
+            picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, pad: vec![], scroll: Scroll::default(), leave: false,
+        };
+        e.text.lines = true;
+        e.caption.lines = true;
+        e.load();
+        e.enter();
+        Ok(e)
+    }
+
+    fn load(&mut self) {
+        let (s, r) = channel();
+        let (f, k, p) = (self.files[0].clone(), self.kind, self.page);
+        later(move || {
+            let _ = s.send(read(f, k, p).map_err(|e| if e.is::<gyre_tools::pdf::Locked>() { "This PDF has a password. Unlock it first".into() } else { jobs::plain(&e) }));
+        });
+        self.coming = Some(r);
+    }
+
+    fn tool(&self) -> Tool {
+        self.tools[self.tool]
+    }
+
+    /// Another tool was picked.
+    fn enter(&mut self) {
+        self.picked = None;
+        self.grab = None;
+        self.scroll = Scroll::default();
+        self.win.ui.open = None;
+        self.win.ui.focus = match self.tool() { Tool::Meme => Some(300), Tool::Caption => Some(320), _ => None };
+        if self.tool() == Tool::Frame && self.now.frame.is_none() {
+            self.now.frame = Some(Style::default());
+        }
+    }
+
+    fn say(&mut self, t: &str) {
+        self.note = (t.into(), 0.0);
+    }
+
+    /// The size of the cut picture in the preview.
+    fn size_now(&self) -> (f32, f32) {
+        let (w, h) = self.base.as_ref().map_or((1.0, 1.0), |b| (b.width() as f32, b.height() as f32));
+        let (w, h) = if self.now.turn % 2 == 1 { (h, w) } else { (w, h) };
+        (w * self.now.crop.w, h * self.now.crop.h)
+    }
+
+    fn marks(&mut self) -> &mut Vec<Mark> {
+        self.now.marks.entry(self.page).or_default()
+    }
+    fn spots(&mut self) -> &mut Vec<Area> {
+        self.now.spots.entry(self.page).or_default()
+    }
+
+    /// Take over what an older state says into the fields.
+    fn put(&mut self, s: State) {
+        self.top.set(&s.top);
+        self.bottom.set(&s.bottom);
+        self.caption.set(&s.caption);
+        self.now = s.clone();
+        self.last = s;
+        self.picked = None;
+    }
+    fn undo(&mut self) {
+        if self.now != self.last { self.past.push(self.last.clone()); self.last = self.now.clone(); }
+        if let Some(s) = self.past.pop() { self.next.push(self.now.clone()); self.put(s); }
+    }
+    fn redo(&mut self) {
+        if let Some(s) = self.next.pop() { self.past.push(self.now.clone()); self.put(s); }
+    }
+
+    fn save(&mut self) {
+        let (s, kind, full, many, shape) = (self.now.clone(), self.kind, self.full, self.files.len() > 1, SHAPES[self.shape].1);
+        let (files, slice, rest) = (self.files.clone(), self.slice.clone(), self.rest.clone());
+        later(move || match recipe(&s, kind, full, many, shape, &store::edits_dir()) {
+            Ok(mut v) => {
+                v.extend(rest.0);
+                app::hand(app::Event::Do(Slice { recipe: Recipe(v).to_string(), label: "Edit".into(), says: "Edited".into(), ..slice }, files));
+            }
+            Err(e) => app::hand(app::Event::Tell("Not done".into(), jobs::plain(&e))),
+        });
+        app::send(app::Event::Closed(self.win.hwnd.0 as isize));
+    }
+
+    /// Look for something to hide in the picture as it is now.
+    fn find(&mut self, what: &'static str) {
+        let Some(b) = self.base.clone() else { return };
+        let (s, r) = channel();
+        let now = State { spots: BTreeMap::new(), marks: BTreeMap::new(), frame: None, caption: String::new(), top: String::new(), bottom: String::new(), round: 0.0, look: Look::default(), ..self.now.clone() };
+        later(move || {
+            let all = render(&b, &now, 0, false).and_then(|p| {
+                let img = DynamicImage::ImageRgba8(p.img);
+                let (w, h) = (img.width() as f32, img.height() as f32);
+                Ok(paint::places(&img, what)?.into_iter().map(|a| area(a.x / w, a.y / h, a.w / w, a.h / h)).collect::<Vec<_>>())
+            });
+            let _ = s.send(all.map_err(|e| jobs::plain(&e)));
+        });
+        self.finding = Some(r);
+        self.say("Looking");
+    }
+
+    /// Cut to this shape, as large as it goes around the middle of the cut there is.
+    fn reshape(&mut self) {
+        let shape = SHAPES[self.shape].1;
+        let (w, h) = self.size_now();
+        let (w, h) = (w / self.now.crop.w, h / self.now.crop.h);
+        let k = match shape { 0.0 => return, s if s < 0.0 => 1.0, s => s * h / w };
+        let (cw, ch) = if k > 1.0 { (1.0, 1.0 / k) } else { (k, 1.0) };
+        let m = self.now.crop.mid();
+        self.now.cut(area((m.0 - cw / 2.0).clamp(0.0, 1.0 - cw), (m.1 - ch / 2.0).clamp(0.0, 1.0 - ch), cw, ch));
+    }
+
+    /// The cut after one of its sides or corners was dragged to `m`.
+    fn drag_cut(&self, old: Area, sides: [bool; 4], m: Spot) -> Area {
+        let (l, t, r, b) = (old.x, old.y, old.x + old.w, old.y + old.h);
+        let least = 0.02;
+        let [left, top, right, bottom] = sides;
+        let (mut nl, mut nt, mut nr, mut nb) = (l, t, r, b);
+        if left { nl = m.0.clamp(0.0, r - least); }
+        if right { nr = m.0.clamp(l + least, 1.0); }
+        if top { nt = m.1.clamp(0.0, b - least); }
+        if bottom { nb = m.1.clamp(t + least, 1.0); }
+        let shape = SHAPES[self.shape].1;
+        if shape == 0.0 { return area(nl, nt, nr - nl, nb - nt); }
+        let (w, h) = self.size_now();
+        let (w, h) = (w / self.now.crop.w, h / self.now.crop.h);
+        let k = if shape < 0.0 { 1.0 } else { shape * h / w };
+        let (across, down) = (left || right, top || bottom);
+        let mut cw = if across && down { (nr - nl).max((nb - nt) * k) } else if across { nr - nl } else { (nb - nt) * k };
+        // where the still side is, and how much room there is on the other
+        let (mx, my) = ((l + r) / 2.0, (t + b) / 2.0);
+        let room_x = if left { r } else if right { 1.0 - l } else { 2.0 * mx.min(1.0 - mx) };
+        let room_y = if top { b } else if bottom { 1.0 - t } else { 2.0 * my.min(1.0 - my) };
+        cw = cw.min(room_x).min(room_y * k).max(least);
+        let ch = cw / k;
+        area(if left { r - cw } else if right { l } else { mx - cw / 2.0 }, if top { b - ch } else if bottom { t } else { my - ch / 2.0 }, cw, ch)
+    }
+
+    /// Work on the picture with the pointer. `pa` is where it is on the screen.
+    fn canvas(&mut self, p: &Pen, view: Area, pa: Area, ink: Rgb, paper: Rgb) {
+        let ui = &mut self.win.ui;
+        let at = ui.input.at;
+        let m: Spot = ((at.0 - pa.x) / pa.w, (at.1 - pa.y) / pa.h);
+        let (hit, down) = (ui.input.hit && view.has(at) && ui.held.is_none(), ui.input.down);
+        let over = view.has(at);
+        if hit { ui.held = Some(7); }
+        let to = |s: Spot| (pa.x + s.0 * pa.w, pa.y + s.1 * pa.h);
+        let near = |a: Spot, r: f32| (to(a).0 - at.0).hypot(to(a).1 - at.1) < r;
+        let tool = self.tools[self.tool];
+        match tool {
+            Tool::Crop => {
+                let c = self.now.crop;
+                let (l, t, r, b) = (c.x, c.y, c.x + c.w, c.y + c.h);
+                let a = area(pa.x + l * pa.w, pa.y + t * pa.h, c.w * pa.w, c.h * pa.h);
+                for d in [area(pa.x, pa.y, pa.w, a.y - pa.y), area(pa.x, a.y + a.h, pa.w, pa.y + pa.h - a.y - a.h), area(pa.x, a.y, a.x - pa.x, a.h), area(a.x + a.w, a.y, pa.x + pa.w - a.x - a.w, a.h)] {
+                    if d.w > 0.0 && d.h > 0.0 { p.fill(d, 0.0, [0.02; 3], 0.62); }
+                }
+                p.ring(a, 0.0, 1.6, [1.0; 3], 0.95);
+                let grid = self.win.ui.flow(8, self.grab.is_some() as i32 as f32, 240.0, 30.0).clamp(0.0, 1.0);
+                for i in 1..3 {
+                    let k = i as f32 / 3.0;
+                    p.line((a.x + a.w * k, a.y), (a.x + a.w * k, a.y + a.h), 1.0, [1.0; 3], 0.20 + 0.35 * grid);
+                    p.line((a.x, a.y + a.h * k), (a.x + a.w, a.y + a.h * k), 1.0, [1.0; 3], 0.20 + 0.35 * grid);
+                }
+                // corners and sides
+                let long = 20f32.min(a.w / 3.0).min(a.h / 3.0);
+                for (x, y, sx, sy) in [(a.x, a.y, 1.0, 1.0), (a.x + a.w, a.y, -1.0, 1.0), (a.x, a.y + a.h, 1.0, -1.0), (a.x + a.w, a.y + a.h, -1.0, -1.0)] {
+                    p.line((x, y), (x + long * sx, y), 5.0, [1.0; 3], 1.0);
+                    p.line((x, y), (x, y + long * sy), 5.0, [1.0; 3], 1.0);
+                }
+                for (x, y, dx, dy) in [(a.x + a.w / 2.0, a.y, 11.0, 0.0), (a.x + a.w / 2.0, a.y + a.h, 11.0, 0.0), (a.x, a.y + a.h / 2.0, 0.0, 11.0), (a.x + a.w, a.y + a.h / 2.0, 0.0, 11.0)] {
+                    p.line((x - dx, y - dy), (x + dx, y + dy), 5.0, [1.0; 3], 1.0);
+                }
+                let grip = 15.0;
+                let by = |v: f32, line: f32| (v - line).abs() < grip;
+                let (inx, iny) = (at.0 > a.x - grip && at.0 < a.x + a.w + grip, at.1 > a.y - grip && at.1 < a.y + a.h + grip);
+                let mut sides = [by(at.0, a.x) && iny, by(at.1, a.y) && inx, by(at.0, a.x + a.w) && iny, by(at.1, a.y + a.h) && inx];
+                if sides[0] && sides[2] { sides[0] = false; }
+                if sides[1] && sides[3] { sides[1] = false; }
+                let shown = match &self.grab { Some(Grab::Cut { sides, .. }) => *sides, _ => sides };
+                let inside = a.has(at);
+                self.win.ui.cursor = match shown {
+                    [true, true, ..] | [_, _, true, true] => Some(IDC_SIZENWSE),
+                    [true, _, _, true] | [_, true, true, _] => Some(IDC_SIZENESW),
+                    [true, ..] | [_, _, true, _] => Some(IDC_SIZEWE),
+                    [_, true, ..] | [_, _, _, true] => Some(IDC_SIZENS),
+                    _ if inside || matches!(self.grab, Some(Grab::Cut { .. })) => Some(IDC_SIZEALL),
+                    _ => None,
+                }.filter(|_| over || self.grab.is_some());
+                if hit && (inside || sides.contains(&true)) {
+                    self.grab = Some(Grab::Cut { from: m, old: c, sides });
+                }
+                if let (Some(Grab::Cut { from, old, sides }), true) = (self.grab.clone(), down) {
+                    let new = if sides == [false; 4] {
+                        area((old.x + m.0 - from.0).clamp(0.0, 1.0 - old.w), (old.y + m.1 - from.1).clamp(0.0, 1.0 - old.h), old.w, old.h)
+                    } else {
+                        self.drag_cut(old, sides, m)
+                    };
+                    if new != self.now.crop { self.now.cut(new); }
+                }
+                let _ = (r, b);
+            }
+            Tool::Hide => {
+                let page = self.page;
+                self.win.ui.cursor = over.then_some(IDC_CROSS);
+                let spots = self.now.spots(page).to_vec();
+                let corner = |a: &Area| (a.x + a.w, a.y + a.h);
+                let on = spots.iter().rposition(|a| a.has(m) || near(corner(a), 12.0));
+                if on.is_some() && over { self.win.ui.cursor = Some(IDC_SIZEALL); }
+                if hit {
+                    self.picked = on;
+                    self.grab = Some(match on {
+                        Some(i) if near(corner(&spots[i]), 12.0) => Grab::Corner { old: spots[i] },
+                        Some(i) => Grab::Spot { from: m, old: spots[i] },
+                        None => {
+                            self.spots().push(area(m.0, m.1, 0.0, 0.0));
+                            self.picked = Some(self.now.spots(page).len() - 1);
+                            Grab::Corner { old: area(m.0, m.1, 0.0, 0.0) }
+                        }
+                    });
+                }
+                if let (Some(g), Some(i), true) = (self.grab.clone(), self.picked, down) {
+                    let new = match g {
+                        Grab::Spot { from, old } => area(old.x + m.0 - from.0, old.y + m.1 - from.1, old.w, old.h),
+                        Grab::Corner { old } => { let q = (m.0.clamp(0.0, 1.0), m.1.clamp(0.0, 1.0)); area(old.x.min(q.0), old.y.min(q.1), (q.0 - old.x).abs(), (q.1 - old.y).abs()) }
+                        _ => return,
+                    };
+                    if let Some(a) = self.spots().get_mut(i) { *a = new; }
+                }
+                if self.win.ui.input.other && over { if let Some(i) = on { self.spots().remove(i); self.picked = None; } }
+                for (i, a) in self.now.spots(page).iter().enumerate() {
+                    let mine = self.picked == Some(i);
+                    let r = area(pa.x + a.x * pa.w, pa.y + a.y * pa.h, a.w * pa.w, a.h * pa.h);
+                    p.ring(r, 3.0, if mine { 2.4 } else { 1.4 }, [1.0; 3], if mine { 1.0 } else { 0.6 });
+                    if mine { p.dot(r.x + r.w, r.y + r.h, 7.5, [0.05; 3], 0.5); p.dot(r.x + r.w, r.y + r.h, 6.0, [1.0; 3], 1.0); }
+                }
+            }
+            Tool::Text | Tool::Draw | Tool::Sign => {
+                let page = self.page;
+                let (w, h) = self.size_now();
+                let moving = tool != Tool::Draw || self.pen == 6;
+                let places: Vec<Area> = self.now.marks(page).iter().map(|k| k.place(w, h)).collect();
+                let mine = |k: &Mark| match tool { Tool::Text => matches!(k.what, What::Text { .. }), _ => true };
+                let on = if moving { places.iter().zip(self.now.marks(page)).rposition(|(a, k)| mine(k) && a.grow(0.008).has(m)) } else { None };
+                let corner = self.picked.and_then(|i| places.get(i)).map(|a| (a.x + a.w, a.y + a.h));
+                let sizing = moving && corner.is_some_and(|c| near(c, 13.0));
+                if over || self.grab.is_some() {
+                    self.win.ui.cursor = Some(if sizing || matches!(self.grab, Some(Grab::Size { .. })) { IDC_SIZENWSE } else if on.is_some() { IDC_SIZEALL } else if tool == Tool::Text { IDC_IBEAM } else if moving { IDC_ARROW } else { IDC_CROSS });
+                }
+                if hit && self.base.is_some() {
+                    self.win.ui.focus = None;
+                    if let (true, Some(i)) = (sizing, self.picked) {
+                        let old = self.now.marks(page)[i].clone();
+                        self.grab = Some(Grab::Size { old, corner: (places[i].x, places[i].y) });
+                    } else if let Some(i) = on {
+                        let old = self.now.marks(page)[i].clone();
+                        self.pick(i);
+                        self.grab = Some(Grab::Mark { from: m, old });
+                    } else if tool == Tool::Text {
+                        // a click on an empty place starts new words there
+                        let k = Mark { what: What::Text { text: "Text".into(), font: self.font, style: self.style }, a: (m.0.clamp(0.05, 0.95), m.1.clamp(0.05, 0.95)), b: (0.0, 0.0), colour: self.colour, size: self.letters, solid: false };
+                        self.marks().push(k);
+                        let i = self.now.marks(page).len() - 1;
+                        self.pick(i);
+                        self.win.ui.focus = Some(200);
+                        self.text.all();
+                    } else if moving {
+                        self.picked = None;
+                    } else {
+                        let what = match self.pen { 0 => What::Pen(vec![m]), 1 => What::Marker(vec![m]), 2 => What::Arrow, 3 => What::Line, 4 => What::Box, _ => What::Ring };
+                        let k = Mark { what, a: m, b: m, colour: self.colour, size: self.size, solid: self.solid };
+                        self.marks().push(k);
+                        self.picked = None;
+                        self.grab = Some(if self.pen < 2 { Grab::Stroke } else { Grab::Drag });
+                    }
+                }
+                let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+                let picked = self.picked;
+                match self.grab.clone().filter(|_| down) {
+                    Some(Grab::Stroke) => {
+                        if let Some(What::Pen(v) | What::Marker(v)) = self.marks().last_mut().map(|k| &mut k.what) {
+                            if v.last().is_none_or(|l| ((l.0 - m.0) * pa.w).hypot((l.1 - m.1) * pa.h) > 1.5) { v.push(m); }
+                        }
+                    }
+                    Some(Grab::Drag) => {
+                        if let Some(k) = self.marks().last_mut() {
+                            k.b = m;
+                            if shift {
+                                // straight lines, squares and circles
+                                let (dx, dy) = ((m.0 - k.a.0) * pa.w, (m.1 - k.a.1) * pa.h);
+                                let (dx, dy) = if matches!(k.what, What::Line | What::Arrow) {
+                                    let (long, step) = (dx.hypot(dy), std::f32::consts::FRAC_PI_4);
+                                    let t = (dy.atan2(dx) / step).round() * step;
+                                    (long * t.cos(), long * t.sin())
+                                } else { let s = dx.abs().max(dy.abs()); (s.copysign(dx), s.copysign(dy)) };
+                                k.b = (k.a.0 + dx / pa.w, k.a.1 + dy / pa.h);
+                            }
+                        }
+                    }
+                    Some(Grab::Mark { from, old }) => {
+                        if let Some(k) = picked.and_then(|i| self.marks().get_mut(i)) {
+                            *k = old;
+                            k.shift(m.0 - from.0, m.1 - from.1);
+                        }
+                    }
+                    Some(Grab::Size { old, corner }) => {
+                        let was = old.place(w, h);
+                        let k = (((m.0 - corner.0) / was.w.max(1e-4)).max((m.1 - corner.1) / was.h.max(1e-4))).clamp(0.05, 40.0);
+                        if let Some(i) = picked {
+                            let mut new = old;
+                            new.scale(k, corner);
+                            if let What::Text { .. } = new.what { self.letters = new.size; }
+                            if let Some(k) = self.marks().get_mut(i) { *k = new; }
+                        }
+                    }
+                    _ => {}
+                }
+                if !down && matches!(self.grab, Some(Grab::Drag)) {
+                    // a click without a drag draws nothing
+                    if self.now.marks(page).last().is_some_and(|k| ((k.a.0 - k.b.0) * pa.w).hypot((k.a.1 - k.b.1) * pa.h) < 3.0) { self.marks().pop(); }
+                }
+                if self.win.ui.input.other && over { if let Some(i) = on { self.marks().remove(i); self.picked = None; } }
+                if let Some(k) = self.picked.filter(|_| moving).and_then(|i| self.now.marks(page).get(i)) {
+                    let a = k.place(w, h);
+                    let r = area(pa.x + a.x * pa.w, pa.y + a.y * pa.h, a.w * pa.w, a.h * pa.h);
+                    p.ring(r.grow(6.0), 6.0, 3.0, [0.05; 3], 0.35);
+                    p.ring(r.grow(6.0), 6.0, 1.6, [1.0; 3], 1.0);
+                    p.dot(r.x + r.w + 5.0, r.y + r.h + 5.0, 8.0, [0.05; 3], 0.45);
+                    p.dot(r.x + r.w + 5.0, r.y + r.h + 5.0, 6.5, [1.0; 3], 1.0);
+                }
+                // the line under the pen is there before the picture with it is
+                if let (Some(k), true) = (self.now.marks(page).last(), self.drawn.as_ref().is_none_or(|d| d.0.marks(page) != self.now.marks(page)) && !moving) {
+                    let line = k.size * pa.w;
+                    match &k.what {
+                        What::Pen(v) => v.windows(2).for_each(|s| { p.line(to(s[0]), to(s[1]), line, k.colour, 1.0); p.dot(to(s[1]).0, to(s[1]).1, line / 2.0, k.colour, 1.0); }),
+                        What::Line | What::Arrow => p.line(to(k.a), to(k.b), line, k.colour, 1.0),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !down { self.grab = None; }
+        let _ = (ink, paper);
+    }
+
+    /// Choose a mark, and show its settings.
+    fn pick(&mut self, i: usize) {
+        self.picked = Some(i);
+        let Some(k) = self.now.marks(self.page).get(i).cloned() else { return };
+        self.colour = k.colour;
+        self.picker.aim(k.colour);
+        if let What::Text { text, font, style } = &k.what {
+            self.text.set(text);
+            (self.font, self.style, self.letters) = (*font, *style, k.size);
+        } else {
+            (self.size, self.solid) = (k.size, k.solid);
+        }
+    }
+
+    /// Give the picked mark the settings on the right.
+    fn wear(&mut self) {
+        let (page, i) = (self.page, self.picked);
+        let (colour, size, letters, solid, font, style, text) = (self.colour, self.size, self.letters, self.solid, self.font, self.style, self.text.text.clone());
+        if let Some(k) = i.and_then(|i| self.now.marks.get_mut(&page)?.get_mut(i)) {
+            k.colour = colour;
+            match &mut k.what {
+                What::Text { text: t, font: f, style: s } => { (*t, *f, *s) = (text, font, style); k.size = letters; }
+                What::Picture(_) | What::Sign(_) => {}
+                _ => { k.size = size; k.solid = solid; }
+            }
+        }
+    }
+
+    fn colours(&mut self, p: &Pen, x: f32, y: f32, w: f32, ink: Rgb) -> (f32, bool) {
+        let ui = &mut self.win.ui;
+        p.say("Colour", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92);
+        let step = w / SWATCHES.len() as f32;
+        let mut new = None;
+        let at = SWATCHES.iter().position(|c| c.iter().zip(&self.colour).all(|(a, b)| (a - b).abs() < 0.01));
+        // one ring glides to the colour in use
+        let show = ui.flow(151, at.is_some() as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
+        let rx = ui.flow(150, at.unwrap_or(0) as f32 * step, 330.0, 30.0);
+        for (i, c) in SWATCHES.iter().enumerate() {
+            let (cx, cy) = (x + step * (i as f32 + 0.5), y + 38.0);
+            let (over, _, click) = ui.touch(160 + i as u32, area(cx - step / 2.0, cy - 16.0, step, 32.0));
+            let g = ui.flow(170 + i as u32, over as i32 as f32, 320.0, 28.0);
+            p.dot(cx, cy, 10.8 + g, ink, 0.26);
+            p.dot(cx, cy, 10.0 + g, *c, 1.0);
+            if click { new = Some(*c); }
+        }
+        p.ring(area(x + rx + step / 2.0 - 15.0, y + 23.0, 30.0, 30.0), 15.0, 2.0, ink, show);
+        if let Some(c) = new { self.picker.aim(c); }
+        let (dt, still) = (ui.dt, ui.still);
+        self.picker.chase(self.colour, dt, still);
+        if let Some(c) = self.picker.draw(ui, p, 180, area(x, y + 62.0, w, 160.0), 1.0, true) { new = Some(c); }
+        if let Some(c) = new { self.colour = c; }
+        (222.0, new.is_some())
+    }
+
+    /// The settings of the tool. Gives their height.
+    fn side(&mut self, p: &Pen, x: f32, top: f32, w: f32, ink: Rgb, paper: Rgb) -> f32 {
+        let mut y = top;
+        let film = matches!(self.kind, Kind::Video | Kind::Gif);
+        let names = |v: &[(&'static str, f32)]| v.iter().map(|s| s.0).collect::<Vec<_>>();
+        macro_rules! ui { () => { self.win.ui } }
+        match self.tool() {
+            Tool::Crop => {
+                let (h, i) = ui!().choice(p, 100, (x, y, w), &names(&SHAPES), self.shape, ink, paper);
+                if let Some(i) = i { self.shape = i; self.reshape(); }
+                y += h + 18.0;
+                if self.kind != Kind::Pdf {
+                    let half = (w - 8.0) / 2.0;
+                    let shape = { let s = self.size_now(); s.0 / s.1 };
+                    let mut hit = None;
+                    for (i, n) in ["Turn left", "Turn right", "Mirror", "Flip"].iter().enumerate() {
+                        let a = area(x + (i % 2) as f32 * (half + 8.0), y + (i / 2) as f32 * 44.0, half, 36.0);
+                        if ui!().button(p, 110 + i as u32, a, n, 0.0, ink, paper) { hit = Some(i); }
+                    }
+                    match hit {
+                        Some(0) => { self.now.right(shape); self.now.right(1.0 / shape); self.now.right(shape); }
+                        Some(1) => self.now.right(shape),
+                        Some(2) => self.now.flip(),
+                        Some(3) => { self.now.right(shape); self.now.right(1.0 / shape); self.now.flip(); }
+                        _ => {}
+                    }
+                    if matches!(hit, Some(0 | 1)) && SHAPES[self.shape].1 > 0.0 { self.shape = 0; }
+                    y += 104.0;
+                    let mut t = self.now.tilt;
+                    if ui!().slide(p, 120, (x, y, w), "Straighten", &format!("{t:.1}\u{b0}"), &mut t, (-45.0, 45.0, 0.1), ink) { self.now.tilt = if t.abs() < 0.35 { 0.0 } else { t }; }
+                    y += 62.0;
+                    if !film {
+                        let mut r = self.now.round;
+                        if ui!().slide(p, 124, (x, y, w), "Round corners", &format!("{r:.0}"), &mut r, (0.0, 50.0, 1.0), ink) { self.now.round = r; }
+                        y += 62.0;
+                    }
+                }
+                let (fw, fh) = if self.now.turn % 2 == 1 { (self.full.1, self.full.0) } else { self.full };
+                if self.kind != Kind::Pdf && self.base.is_some() {
+                    y += p.say(&format!("{:.0} x {:.0} pixels", fw as f32 * self.now.crop.w, fh as f32 * self.now.crop.h), FALLBACK, 13.5, 500.0, x, y, w, false, ink, 0.86).1 + 12.0;
+                }
+            }
+            Tool::Adjust => {
+                let mut l = self.now.look;
+                let mut one = |ui: &mut Ui, i: u32, n: &str, v: &mut f32, from: f32| {
+                    ui.slide(p, 130 + i * 4, (x, y, w), n, &format!("{v:.0}"), v, (from, 100.0, 1.0), ink);
+                    if v.abs() < 1.5 && ui.held.is_none() { *v = 0.0; }
+                    y += 55.0;
+                };
+                let ui = &mut self.win.ui;
+                one(ui, 0, "Light", &mut l.light, -100.0);
+                one(ui, 1, "Contrast", &mut l.contrast, -100.0);
+                one(ui, 2, "Colour strength", &mut l.colour, -100.0);
+                one(ui, 3, "Warmth", &mut l.warmth, -100.0);
+                one(ui, 4, "Shadows", &mut l.shadows, -100.0);
+                one(ui, 5, "Highlights", &mut l.highlights, -100.0);
+                one(ui, 6, "Fade", &mut l.fade, 0.0);
+                one(ui, 7, "Dark edges", &mut l.vignette, 0.0);
+                self.now.look = l;
+                if self.win.ui.button(p, 170, area(x, y + 4.0, w, 36.0), "Reset", 0.0, ink, paper) { self.now.look = Look::default(); }
+                y += 52.0;
+            }
+            Tool::Text => {
+                let on = self.picked.is_some();
+                if on {
+                    let rows = self.text.text.split('\n').count().clamp(2, 5) as f32;
+                    let changed = self.win.ui.field(p, 200, area(x, y, w, rows * 20.0 + 24.0), &mut self.text, "Your words", 15.0, ink, paper);
+                    y += rows * 20.0 + 38.0;
+                    if changed { self.wear(); }
+                } else {
+                    y += p.say("Click on the picture to write there.", FALLBACK, 14.0, 500.0, x, y, w, true, ink, 0.9).1 + 16.0;
+                }
+                let mut any = false;
+                let (h, i) = ui!().choice(p, 210, (x, y, w), &marks::FONTS, self.font, ink, paper);
+                if let Some(i) = i { self.font = i; any = true; }
+                y += h + 10.0;
+                if let Some(i) = ui!().segments(p, 230, x, y, 36.0, &["Plain", "Outline", "Band"], self.style, ink, paper, Some(w)).1 { self.style = i; any = true; }
+                y += 52.0;
+                let mut s = self.letters * 1000.0;
+                if ui!().slide(p, 240, (x, y, w), "Size", &format!("{:.0}", self.letters * self.full.0 as f32), &mut s, (8.0, 300.0, 1.0), ink) { self.letters = s / 1000.0; any = true; }
+                y += 60.0;
+                let (h, c) = self.colours(p, x, y, w, ink);
+                y += h + 14.0;
+                if any || c { self.wear(); }
+                y = self.gone(p, x, y, w, ink, paper);
+            }
+            Tool::Draw => {
+                let mut any = false;
+                let (h, i) = ui!().choice(p, 250, (x, y, w), &["Pen", "Marker", "Arrow", "Line", "Box", "Circle", "Move"], self.pen, ink, paper);
+                if let Some(i) = i { self.pen = i; if i != 6 { self.picked = None; } }
+                y += h + 18.0;
+                let mut s = self.size * 1000.0;
+                if ui!().slide(p, 270, (x, y, w), "Width", &format!("{:.0}", (self.size * self.full.0 as f32).max(1.0)), &mut s, (1.0, 40.0, 0.5), ink) { self.size = s / 1000.0; any = true; }
+                y += 58.0;
+                if matches!(self.pen, 4 | 5) || self.picked.is_some() {
+                    p.say("Filled", FALLBACK, 14.0, 600.0, x, y + 8.0, w - 60.0, false, ink, 0.92);
+                    if ui!().switch(p, 274, area(x, y, w, 36.0), self.solid, ink, paper) { self.solid = !self.solid; any = true; }
+                    y += 48.0;
+                }
+                let (h, c) = self.colours(p, x, y, w, ink);
+                y += h + 14.0;
+                if any || c { self.wear(); }
+                if ui!().button(p, 280, area(x, y, w, 36.0), "Add a picture", 0.0, ink, paper) { self.add_picture(); }
+                y += 44.0;
+                y = self.gone(p, x, y, w, ink, paper);
+            }
+            Tool::Sign => {
+                y += p.say("Sign here with the mouse or a pen.", FALLBACK, 14.0, 500.0, x, y, w, true, ink, 0.9).1 + 10.0;
+                let a = area(x, y, w, w * 0.5);
+                p.fill(a, 14.0, [1.0; 3], 1.0);
+                p.line((a.x + 18.0, a.y + a.h * 0.76), (a.x + a.w - 18.0, a.y + a.h * 0.76), 1.0, [0.5; 3], 0.5);
+                let (over, held, _) = ui!().touch(290, a);
+                if over { ui!().cursor = Some(IDC_CROSS); }
+                let m = (((ui!().input.at.0 - a.x) / a.w).clamp(0.0, 1.0), ((ui!().input.at.1 - a.y) / a.h).clamp(0.0, 1.0));
+                if held {
+                    if ui!().input.hit { self.pad.push(vec![]); self.grab = Some(Grab::Pad); }
+                    if let Some(s) = self.pad.last_mut() { if s.last() != Some(&m) { s.push(m); } }
+                }
+                for s in &self.pad {
+                    let at = |q: &Spot| (a.x + q.0 * a.w, a.y + q.1 * a.h);
+                    s.windows(2).for_each(|v| { p.line(at(&v[0]), at(&v[1]), 2.4, [0.05, 0.07, 0.2], 1.0); p.dot(at(&v[1]).0, at(&v[1]).1, 1.2, [0.05, 0.07, 0.2], 1.0); });
+                }
+                y += a.h + 12.0;
+                let half = (w - 8.0) / 2.0;
+                if ui!().button(p, 292, area(x, y, half, 36.0), "Clear", 0.0, ink, paper) { self.pad.clear(); }
+                if ui!().button(p, 294, area(x + half + 8.0, y, half, 36.0), "Put it down", 1.0, ink, paper) { self.put_sign(0.5); }
+                y += 46.0;
+                if ui!().button(p, 296, area(x, y, w, 36.0), "Use a picture of it", 0.0, ink, paper) { self.add_picture(); }
+                y += 44.0;
+                if self.pad.is_empty() {
+                    if let Some(s) = saved_sign() {
+                        if ui!().button(p, 298, area(x, y, w, 36.0), "Use the last one", 0.0, ink, paper) { self.pad = s; }
+                        y += 44.0;
+                    }
+                }
+                y = self.gone(p, x, y, w, ink, paper);
+            }
+            Tool::Hide => {
+                y += p.say(if self.kind == Kind::Pdf { "Draw over what nobody should read. It is taken out of the file for good." } else { "Draw over what nobody should see. It can not be brought back in the new file." }, FALLBACK, 14.0, 400.0, x, y, w, true, ink, 0.9).1 + 16.0;
+                if self.kind != Kind::Pdf {
+                    p.say("Solid black", FALLBACK, 14.0, 600.0, x, y + 8.0, w - 60.0, false, ink, 0.92);
+                    if ui!().switch(p, 300, area(x, y, w, 36.0), self.now.solid, ink, paper) { self.now.solid = !self.now.solid; }
+                    y += 50.0;
+                }
+                for (i, (n, k)) in [("Find faces", "faces"), ("Find private data", "personal"), ("Find all text", "text")].into_iter().enumerate() {
+                    if ui!().button(p, 310 + i as u32, area(x, y, w, 36.0), n, 0.0, ink, paper) && self.finding.is_none() { self.find(k); }
+                    y += 44.0;
+                }
+                if film { y += p.say("In a film the places stay where they are.", FALLBACK, 13.0, 400.0, x, y + 2.0, w, true, ink, 0.84).1 + 12.0; }
+                if self.picked.is_some() && ui!().button(p, 330, area(x, y, w, 36.0), "Remove", 0.0, ink, paper) {
+                    if let Some(i) = self.picked.take() { let v = self.spots(); if i < v.len() { v.remove(i); } }
+                }
+                y += 44.0;
+            }
+            Tool::Meme => {
+                for (i, n) in ["Top", "Bottom"].iter().enumerate() {
+                    y += p.say(n, FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92).1 + 6.0;
+                    let f = if i == 0 { &mut self.top } else { &mut self.bottom };
+                    if self.win.ui.field(p, 300 + i as u32 * 10, area(x, y, w, 44.0), f, if i == 0 { "When the wheel opens" } else { "And it converts everything" }, 15.0, ink, paper) {
+                        if i == 0 { self.now.top = f.text.clone() } else { self.now.bottom = f.text.clone() }
+                    }
+                    y += 60.0;
+                }
+            }
+            Tool::Caption => {
+                y += p.say("Words on a white band above", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92).1 + 6.0;
+                if self.win.ui.field(p, 320, area(x, y, w, 110.0), &mut self.caption, "Me explaining why", 15.0, ink, paper) { self.now.caption = self.caption.text.clone(); }
+                y += 126.0;
+            }
+            Tool::Frame => {
+                let mut f = self.now.frame.clone().unwrap_or_default();
+                let k = KINDS.iter().position(|k| k.1 == f.kind).unwrap_or(0);
+                let (h, i) = ui!().choice(p, 400, (x, y, w), &KINDS.map(|k| k.0), k, ink, paper);
+                if let Some(i) = i {
+                    f = match KINDS[i].1 { k @ ("polaroid" | "border") => Style::read(&step_of("frame", &[k])), k => Style { kind: k.into(), ..Style::default() } };
+                }
+                y += h + 14.0;
+                y += p.say("Background", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92).1 + 6.0;
+                let b = if f.back.contains('-') { 7 } else if f.back.starts_with('#') { 6 } else { BACKS.iter().position(|b| b.1 == f.back).unwrap_or(0) };
+                let (h, i) = ui!().choice(p, 420, (x, y, w), &BACKS.map(|b| b.0), b, ink, paper);
+                let own = |s: &Editor| (marks::hex(from_hsv(s.backs[0].hsv)), marks::hex(from_hsv(s.backs[1].hsv)));
+                if let Some(i) = i {
+                    f.back = match i { 6 => own(self).0, 7 => { let c = own(self); format!("{}-{}", c.0, c.1) } i => BACKS[i].1.into() };
+                }
+                y += h + 14.0;
+                if f.back.starts_with('#') && f.kind != "polaroid" {
+                    let two = f.back.contains('-');
+                    if two {
+                        if let Some(i) = ui!().segments(p, 440, x, y, 36.0, &["First", "Second"], self.back, ink, paper, Some(w)).1 { self.back = i; }
+                        y += 46.0;
+                    } else { self.back = 0; }
+                    let (dt, still) = (self.win.ui.dt, self.win.ui.still);
+                    let k = &mut self.backs[self.back];
+                    k.chase(from_hsv(k.hsv), dt, still);
+                    if k.draw(&mut self.win.ui, p, 450, area(x, y, w, 150.0), 1.0, true).is_some() {
+                        let c = own(self);
+                        f.back = if two { format!("{}-{}", c.0, c.1) } else { c.0 };
+                    }
+                    y += 166.0;
+                }
+                y += p.say("Shape", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92).1 + 6.0;
+                let s = f.shape.map_or(0, |s| FRAMES.iter().position(|f| (f.1 - s).abs() < 0.01).unwrap_or(0));
+                let (h, i) = ui!().choice(p, 460, (x, y, w), &names(&FRAMES), s, ink, paper);
+                if let Some(i) = i { f.shape = Some(FRAMES[i].1).filter(|s| *s > 0.0); }
+                y += h + 16.0;
+                for (i, (n, v, most)) in [("Room around it", &mut f.pad, 40.0), ("Round corners", &mut f.radius, 20.0), ("Shadow", &mut f.shadow, 100.0)].into_iter().enumerate() {
+                    let mut t = *v * 100.0;
+                    if ui!().slide(p, 480 + i as u32 * 4, (x, y, w), n, &format!("{t:.0}"), &mut t, (0.0, most, 0.5), ink) { *v = t / 100.0; }
+                    y += 55.0;
+                }
+                self.now.frame = Some(f);
+                if ui!().button(p, 496, area(x, y + 4.0, w, 36.0), "No frame", 0.0, ink, paper) { self.now.frame = None; self.tool = 0; self.enter(); }
+                y += 52.0;
+            }
+        }
+        y - top
+    }
+
+    /// A button that takes the picked mark away.
+    fn gone(&mut self, p: &Pen, x: f32, y: f32, w: f32, ink: Rgb, paper: Rgb) -> f32 {
+        if let Some(i) = self.picked {
+            if self.win.ui.button(p, 330, area(x, y, w, 36.0), "Remove", 0.0, ink, paper) {
+                let v = self.marks();
+                if i < v.len() { v.remove(i); }
+                self.picked = None;
+            }
+            return y + 44.0;
+        }
+        y
+    }
+
+    fn add_picture(&mut self) {
+        let Ok(all) = desk::pick_files("Pick a picture", &["png", "jpg", "jpeg", "webp", "svg", "gif", "bmp"], false) else { return };
+        let Some(f) = all.into_iter().next() else { return };
+        let Ok(i) = gyre_tools::pic::open(&f) else { return self.say("This picture can not be opened") };
+        let (w, h) = self.size_now();
+        let (pw, ph) = (0.3, 0.3 * w / h * i.height() as f32 / i.width() as f32);
+        let k = Mark { what: What::Picture(f), a: (0.5 - pw / 2.0, 0.5 - ph / 2.0), b: (0.5 + pw / 2.0, 0.5 + ph / 2.0), colour: self.colour, size: self.size, solid: false };
+        self.lay(k);
+    }
+    fn lay(&mut self, k: Mark) {
+        self.marks().push(k);
+        self.pen = 6;
+        self.picked = Some(self.now.marks(self.page).len() - 1);
+    }
+
+    /// Put the signature on the page, without the empty paper around it.
+    fn put_sign(&mut self, shape: f32) {
+        let all: Vec<Spot> = self.pad.iter().flatten().copied().collect();
+        if all.len() < 3 { return self.say("Sign in the white field first"); }
+        let lo = all.iter().fold((1.0f32, 1.0f32), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+        let hi = all.iter().fold((0.0f32, 0.0f32), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+        let (sw, sh) = ((hi.0 - lo.0).max(0.02), (hi.1 - lo.1).max(0.02));
+        let strokes: Vec<Vec<Spot>> = self.pad.iter().filter(|s| !s.is_empty()).map(|s| s.iter().map(|p| ((p.0 - lo.0) / sw, (p.1 - lo.1) / sh)).collect()).collect();
+        keep_sign(&self.pad);
+        let (w, h) = self.size_now();
+        let pw = 0.28;
+        let ph = pw * w / h * (sh * shape) / sw;
+        self.lay(Mark { what: What::Sign(strokes), a: (0.64, 0.92 - ph), b: (0.64 + pw, 0.92), colour: [0.05, 0.07, 0.2], size: 0.004, solid: false });
+    }
+}
+
+/// The signature is kept on this PC only, in Gyre's own folder.
+fn keep_sign(v: &[Vec<Spot>]) {
+    let t = v.iter().map(|s| s.iter().map(|p| format!("{:.4},{:.4}", p.0, p.1)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+    let _ = store::write(&store::home().join("signature.txt"), &t);
+}
+fn saved_sign() -> Option<Vec<Vec<Spot>>> {
+    let t = std::fs::read_to_string(store::home().join("signature.txt")).ok()?;
+    let v: Vec<Vec<Spot>> = t.lines().map(|l| l.split(' ').filter_map(|p| { let (a, b) = p.split_once(',')?; Some((a.parse().ok()?, b.parse().ok()?)) }).collect()).collect();
+    (!v.is_empty()).then_some(v)
+}
+
+impl Panel for Editor {
+    fn win(&mut self) -> &mut Win {
+        &mut self.win
+    }
+
+    fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
+        if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.coming = None;
+            match r {
+                Ok((i, full, pages)) => { (self.base, self.full, self.pages) = (Some(Arc::new(i)), full, pages); self.drawn = None; }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        if let Some(r) = self.finding.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.finding = None;
+            match r {
+                Ok(v) if v.is_empty() => self.say("Nothing was found"),
+                Ok(v) => { self.say(&format!("Found {}", v.len())); self.spots().extend(v); }
+                Err(e) => self.say(&e),
+            }
+        }
+        // the newest state is drawn next; the ones in between are skipped
+        if let Some(r) = self.work.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.work = None;
+            match r {
+                Ok(s) => self.shown = Some((bitmap(&gpu.d2d, &s.img)?, (s.img.width() as f32, s.img.height() as f32), s.at)),
+                Err(e) => self.say(&jobs::plain(&e)),
+            }
+        }
+        let cropping = self.tool() == Tool::Crop;
+        if let (Some(b), None) = (&self.base, &self.work) {
+            if self.drawn.as_ref().is_none_or(|d| d.0 != self.now || d.1 != cropping || d.2 != self.page) {
+                let (s, r) = channel();
+                let (b, now, page) = (b.clone(), self.now.clone(), self.page);
+                self.drawn = Some((now.clone(), cropping, page));
+                later(move || { let _ = s.send(render(&b, &now, page, cropping)); });
+                self.work = Some(r);
+            }
+        }
+
+        let page = &dress.skin.page;
+        let (ink, paper) = colours(page);
+        let (p, w, h) = self.win.begin(gpu, text, ink, paper)?;
+        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        let typing = self.win.ui.focus.is_some();
+        let (left, right) = (138.0, 292.0);
+        let view = area(left + 14.0, 14.0, w - left - right - 28.0, h - 28.0 - if self.pages > 1 { 48.0 } else { 0.0 });
+        p.fill(view, 18.0, ink, 0.05);
+
+        // tools on the left
+        let names: Vec<&str> = self.tools.iter().map(|t| t.name()).collect();
+        if let Some(i) = self.win.ui.column(&p, 20, (12.0, 16.0, left - 12.0), &names, self.tool, ink) { self.tool = i; self.enter(); }
+        let (undo, redo) = (!self.past.is_empty() || self.now != self.last, !self.next.is_empty());
+        let mut back = 0;
+        if undo && self.win.ui.button(&p, 60, area(12.0, h - 96.0, left - 12.0, 36.0), "Undo", 0.0, ink, paper) { back = 1; }
+        if redo && self.win.ui.button(&p, 62, area(12.0, h - 52.0, left - 12.0, 36.0), "Redo", 0.0, ink, paper) { back = 2; }
+
+        // the picture
+        if let Some((b, size, at)) = self.shown.clone() {
+            let a = fit(view.grow(-18.0), size);
+            p.image(&b, a, 0.0, 1.0);
+            let pa = area(a.x + at.x * a.w, a.y + at.y * a.h, at.w * a.w, at.h * a.h);
+            p.veil_across(view);
+            self.canvas(&p, view, pa, ink, paper);
+            p.lift();
+        } else {
+            let m = view.mid();
+            let t = self.error.clone().unwrap_or_else(|| "Opening".into());
+            p.mid(&t, 15.0, 500.0, m.0, m.1, ink, 0.86);
+        }
+        if self.pages > 1 {
+            let (cx, cy) = (view.x + view.w / 2.0, h - 34.0);
+            p.mid(&format!("Page {} of {}", self.page + 1, self.pages), 14.0, 600.0, cx, cy, ink, 1.0);
+            let mut go = 0i32;
+            for (i, d) in [(-1i32, -90.0f32), (1, 90.0)].into_iter().enumerate() {
+                let a = area(cx + d.1 - 19.0, cy - 19.0, 38.0, 38.0);
+                if self.win.ui.button(&p, 70 + i as u32, a, "", 0.0, ink, paper) { go = d.0; }
+                let (x, s) = (a.x + 19.0, d.0 as f32);
+                p.line((x - 3.0 * s, cy - 6.0), (x + 3.0 * s, cy), 1.8, ink, 1.0);
+                p.line((x + 3.0 * s, cy), (x - 3.0 * s, cy + 6.0), 1.8, ink, 1.0);
+            }
+            if !typing { go += self.win.ui.key(VK_NEXT) as i32 - self.win.ui.key(VK_PRIOR) as i32; }
+            let to = (self.page as i32 + go).clamp(0, self.pages as i32 - 1) as usize;
+            if to != self.page && self.coming.is_none() { self.page = to; self.picked = None; self.load(); }
+        }
+
+        // settings on the right
+        let x = w - right + 4.0;
+        let sw = right - 26.0;
+        p.say(self.tool().name(), &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
+        let many = self.files.len() > 1;
+        let foot = if many { 128.0 } else { 104.0 };
+        let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - foot);
+        let mut s = self.scroll.clone();
+        let off = self.win.ui.scroll(&p, v, &mut s);
+        s.tall = self.side(&p, x, 62.0 - off, sw, ink, paper) + 16.0;
+        self.scroll = s;
+        self.win.ui.end_scroll(&p);
+        if many { p.say(&format!("Goes to all {} files", self.files.len()), FALLBACK, 13.0, 500.0, x, h - 118.0, sw, false, ink, 0.86); }
+        let ready = self.base.is_some() && self.now != State { solid: self.now.solid, ..State::default() };
+        let solid = self.win.ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
+        let mut save = self.win.ui.button(&p, 81, area(x, h - 98.0, sw, 40.0), "Save", solid, ink, paper) && ready;
+        let mut close = self.win.ui.button(&p, 83, area(x, h - 52.0, sw, 38.0), "Cancel", 0.0, ink, paper);
+        self.note.1 += self.win.ui.dt;
+        let o = ((2.6 - self.note.1) / 0.35).clamp(0.0, 1.0);
+        if o > 0.0 && !self.note.0.is_empty() {
+            let tw = p.wide(&self.note.0, 14.0, 600.0);
+            let m = view.mid();
+            p.fill(area(m.0 - tw / 2.0 - 18.0, view.y + view.h - 58.0, tw + 36.0, 40.0), 20.0, ink, 0.96 * o);
+            p.mid(&self.note.0, 14.0, 600.0, m.0, view.y + view.h - 38.0, paper, o);
+        }
+
+        // keys
+        let keys = self.win.ui.input.keys.clone();
+        let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+        for k in keys {
+            match VIRTUAL_KEY(k) {
+                VK_Z if ctrl && shift => back = 2,
+                VK_Z if ctrl => back = 1,
+                VK_Y if ctrl => back = 2,
+                VK_S if ctrl => save = ready,
+                VK_RETURN if !typing || ctrl => save = ready,
+                VK_DELETE | VK_BACK if !typing => {
+                    if let Some(i) = self.picked.take() {
+                        if self.tool() == Tool::Hide { let v = self.spots(); if i < v.len() { v.remove(i); } } else { let v = self.marks(); if i < v.len() { v.remove(i); } }
+                    }
+                }
+                VK_ESCAPE => {
+                    if typing { self.win.ui.focus = None; } else if self.picked.is_some() { self.picked = None; } else if !ready || self.leave { close = true; } else { self.leave = true; self.say("Press Esc again to leave without saving"); }
+                }
+                _ => {}
+            }
+        }
+        if self.note.1 > 2.6 { self.leave = false; }
+        match back { 1 => self.undo(), 2 => self.redo(), _ => {} }
+        // a step back is what was there before the hand touched it
+        if self.now != self.last && back == 0 {
+            self.calm = if self.win.ui.input.down { 0.0 } else { self.calm + self.win.ui.dt };
+            if self.calm > 0.35 || (!typing && !self.win.ui.input.down) {
+                self.past.push(std::mem::replace(&mut self.last, self.now.clone()));
+                if self.past.len() > 200 { self.past.remove(0); }
+                self.next.clear();
+                self.calm = 0.0;
+            }
+        }
+        self.win.end(gpu)?;
+        self.win.lively = self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
+        if save { self.save(); } else if close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The recipe makes from the file what the window showed.
+    #[test]
+    fn what_is_saved_is_what_was_shown() {
+        let d = std::env::temp_dir().join(format!("gyre-editor-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.png");
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(600, 400, |x, y| image::Rgb([(x / 3) as u8, (y / 2) as u8, 90])));
+        img.save(&f).unwrap();
+        let mut s = State { crop: area(0.1, 0.2, 0.5, 0.6), top: "Top".into(), frame: Some(Style::default()), ..State::default() };
+        s.marks.insert(0, vec![Mark { what: What::Arrow, a: (0.2, 0.2), b: (0.7, 0.6), colour: [1.0, 0.0, 0.0], size: 0.02, solid: false }]);
+        s.spots.insert(0, vec![area(0.6, 0.6, 0.3, 0.3)]);
+        s.right(1.25);
+        s.flip();
+        s.look.contrast = 30.0;
+        let shown = render(&img, &s, 0, false).unwrap().img;
+        let r = Recipe(recipe(&s, Kind::Image, (600, 400), false, 0.0, &d).unwrap());
+        let r = Recipe::parse(&r.to_string()).unwrap();
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let never = gyre_tools::CancelToken::new();
+        let done = gyre_tools::run::run(&[f], &r, &out, "", gyre_tools::Cx { say: &|_| {}, cancel: &never }).unwrap();
+        let made = image::open(&done.files[0]).unwrap().to_rgba8();
+        assert_eq!(made.dimensions(), shown.dimensions(), "{r}");
+        let far = made.pixels().zip(shown.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 24)).count();
+        assert!(far < (made.width() * made.height()) as usize / 200, "{far} pixels differ for {r}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn turning_four_times_and_mirroring_twice_changes_nothing() {
+        let mut s = State { crop: area(0.1, 0.2, 0.5, 0.6), tilt: 3.0, ..State::default() };
+        let mut shape = 1.25;
+        for _ in 0..4 { s.right(shape); shape = 1.0 / shape; }
+        s.flip();
+        s.flip();
+        assert_eq!((s.turn, s.mirror, s.tilt), (0, false, 3.0));
+        assert!((s.crop.x - 0.1).abs() < 1e-5 && (s.crop.h - 0.6).abs() < 1e-5);
+    }
+}

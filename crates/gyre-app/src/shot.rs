@@ -191,6 +191,7 @@ pub fn panel(args: &[String]) -> Result<()> {
     let mut p: Box<dyn Panel> = match name.as_str() {
         "ask" => Box::new(crate::ask::Ask::new(&gpu, gyre_tools::recipe::Recipe::parse(recipe)?, &slice, files)?),
         "facts" => Box::new(crate::facts::Facts::new(&gpu, files)?),
+        "edit" => Box::new(crate::editor::Editor::new(&gpu, files, arg(args, "--tool").unwrap_or("crop"), &slice, Default::default())?),
         "float" => Box::new(crate::float::Float::new(&gpu, files.into_iter().next().context("which file?")?, None)?),
         "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),
         "phone" => Box::new(crate::phone::Phone::new(&gpu, files)?),
@@ -200,9 +201,16 @@ pub fn panel(args: &[String]) -> Result<()> {
     let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
     let least = arg(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(40);
     let start = std::time::Instant::now();
+    // let it read its files first
+    while start.elapsed().as_secs() < 12 {
+        p.frame(&gpu, &text, &dress)?;
+        if !p.win().lively { break; }
+        std::thread::sleep(std::time::Duration::from_millis(9));
+    }
     for i in 0.. {
         let k = p.win().ui.scale;
-        if let Some((x, y)) = arg(args, "--point").and_then(pair) {
+        let steps = arg(args, "--do").map_or(0, |d| d.split(';').count() * 12);
+        if let Some((x, y)) = arg(args, "--point").and_then(pair).filter(|_| i >= steps) {
             p.win().hear(Heard::Move((x * k) as i32, (y * k) as i32));
         }
         // --do "click 100,200; type hello; key 13; turn -3"
@@ -227,7 +235,6 @@ pub fn panel(args: &[String]) -> Result<()> {
             }
         }
         p.frame(&gpu, &text, &dress)?;
-        let steps = arg(args, "--do").map_or(0, |d| d.split(';').count() * 12);
         if (i > least + steps && !p.win().lively) || i > least + steps + 200 || start.elapsed().as_secs() > 25 {
             break;
         }

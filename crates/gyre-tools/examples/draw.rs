@@ -9,5 +9,5 @@ fn main() {
         let r = pdf::draw(f.as_ref(), pw, 60.0, Cx { say: &|_| {}, cancel: &c }, &mut |i, _, p| { if i < 3 { v.push(p); n.push(format!("{} {}", f.rsplit(['/', '\\']).nth(1).unwrap_or(""), i + 1)); } Ok(()) });
         if let Err(e) = r { println!("{f}: {e:#}"); }
     }
-    paint::together(&v, &n, "sheet").unwrap().thumbnail(2200, 2200).save(&a[0]).unwrap();
+    paint::together(&v, &n, &paint::Board { how: "sheet".into(), ..Default::default() }).unwrap().thumbnail(2200, 2200).save(&a[0]).unwrap();
 }

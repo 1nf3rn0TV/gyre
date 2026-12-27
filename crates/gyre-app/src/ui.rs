@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
 pub type Rgb = [f32; 3];
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Area {
     pub x: f32,
     pub y: f32,
@@ -32,6 +32,12 @@ pub struct Area {
     pub h: f32,
 }
 impl Area {
+    pub fn mid(&self) -> (f32, f32) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+    pub fn grow(&self, by: f32) -> Area {
+        area(self.x - by, self.y - by, self.w + by * 2.0, self.h + by * 2.0)
+    }
     pub fn has(&self, p: (f32, f32)) -> bool {
         p.0 >= self.x && p.0 < self.x + self.w && p.1 >= self.y && p.1 < self.y + self.h
     }
@@ -552,6 +558,10 @@ impl Field {
         self.at = text.chars().count();
         self.mark = self.at;
     }
+    /// Pick everything, so the next letter replaces it.
+    pub fn all(&mut self) {
+        (self.mark, self.at) = (0, self.text.chars().count());
+    }
     fn byte(&self, i: usize) -> usize {
         self.text.char_indices().nth(i).map_or(self.text.len(), |c| c.0)
     }
@@ -664,6 +674,8 @@ pub struct Ui {
     pub focus: Option<u32>,
     fields: Vec<u32>,
     beam: bool,
+    /// Another pointer than arrow and hand.
+    pub cursor: Option<PCWSTR>,
     /// A choice that is unfolded.
     pub open: Option<u32>,
     old_clip: Option<Area>,
@@ -671,7 +683,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(scale: f32) -> Ui {
-        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, open: None, old_clip: None }
+        Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, cursor: None, open: None, old_clip: None }
     }
 
     pub fn hear(&mut self, h: Heard) {
@@ -720,6 +732,7 @@ impl Ui {
     pub fn start(&mut self) {
         self.hand = false;
         self.beam = false;
+        self.cursor = None;
         self.clip = None;
         // Tab goes to the next field
         if let Some(i) = self.input.keys.iter().position(|k| *k == VK_TAB.0) {
@@ -734,7 +747,7 @@ impl Ui {
         self.fields.clear();
     }
     pub fn point(&self) {
-        unsafe { SetCursor(LoadCursorW(None, if self.beam { IDC_IBEAM } else if self.hand { IDC_HAND } else { IDC_ARROW }).ok()) };
+        unsafe { SetCursor(LoadCursorW(None, if let Some(c) = self.cursor { c } else if self.beam { IDC_IBEAM } else if self.hand { IDC_HAND } else { IDC_ARROW }).ok()) };
     }
     pub fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let had = self.input.keys.contains(&k.0);
@@ -950,6 +963,36 @@ impl Ui {
         self.clip = self.old_clip.take();
     }
 
+    /// A list in a column, with one marker that glides to the one in use.
+    pub fn column(&mut self, p: &Pen, id: u32, a: (f32, f32, f32), names: &[&str], at: usize, ink: Rgb) -> Option<usize> {
+        let (x, y, w) = a;
+        let row = 40.0;
+        let my = self.flow(id, at as f32 * row, 330.0, 30.0);
+        p.fill(area(x, y + my, w, row - 4.0), 12.0, ink, 0.14);
+        let mut picked = None;
+        for (i, n) in names.iter().enumerate() {
+            let r = area(x, y + i as f32 * row, w, row - 4.0);
+            let (over, _, click) = self.touch(id + 10 + i as u32, r);
+            let g = self.flow(id + 200 + i as u32, (over || i == at) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
+            p.say(n, FALLBACK, 14.5, 600.0, x + 14.0, r.y + 8.5, w - 20.0, false, ink, 0.80 + 0.20 * g);
+            if click && i != at { picked = Some(i); }
+        }
+        picked
+    }
+
+    /// A name, a number and a slider under them. True while it changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn slide(&mut self, p: &Pen, id: u32, a: (f32, f32, f32), name: &str, shown: &str, now: &mut f32, range: (f32, f32, f32), ink: Rgb) -> bool {
+        let (x, y, w) = a;
+        p.say(name, FALLBACK, 13.5, 600.0, x, y, w * 0.7, false, ink, 0.92);
+        let sw = p.wide(shown, 13.5, 500.0);
+        p.say(shown, FALLBACK, 13.5, 500.0, x + w - sw, y, sw + 4.0, false, ink, 0.86);
+        match self.slider(p, id, area(x, y + 19.0, w, 26.0), *now, range.0, range.1, range.2, ink) {
+            Some((v, _)) if v != *now => { *now = v; true }
+            _ => false,
+        }
+    }
+
     pub fn body(&mut self, p: &Pen, t: &str, x: f32, y: f32, w: f32, ink: Rgb) -> f32 {
         p.say(t, FALLBACK, 14.5, 400.0, x, y, w, true, ink, 0.86).1
     }
@@ -993,7 +1036,18 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
         WM_KEYDOWN => hear(Heard::Key(wp.0 as u16)),
         WM_SYSKEYDOWN if wp.0 as u16 != VK_F4.0 => hear(Heard::Key(wp.0 as u16)),
         WM_CHAR => {
-            if let Some(c) = char::from_u32(wp.0 as u32).filter(|c| !c.is_control()) {
+            // an emoji comes in two halves
+            static FIRST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let (now, first) = (wp.0 as u32, FIRST.swap(0, std::sync::atomic::Ordering::Relaxed));
+            let now = match now {
+                0xD800..=0xDBFF => {
+                    FIRST.store(now, std::sync::atomic::Ordering::Relaxed);
+                    return LRESULT(0);
+                }
+                0xDC00..=0xDFFF if first != 0 => 0x10000 + ((first - 0xD800) << 10) + (now - 0xDC00),
+                n => n,
+            };
+            if let Some(c) = char::from_u32(now).filter(|c| !c.is_control()) {
                 hear(Heard::Char(c));
             }
         }

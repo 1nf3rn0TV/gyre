@@ -1367,6 +1367,15 @@ pub fn draw(src: &Path, password: &str, dpi: f32, cx: Cx, each: &mut dyn FnMut(u
     Ok(n)
 }
 
+/// One page for a window, this many pixels on its longest side, and how many pages there are.
+pub fn one(src: &Path, password: &str, page: usize, side: u32) -> Result<(DynamicImage, usize)> {
+    let p = Pages::from_bytes(&std::fs::read(src)?, password).map_err(|e| if open(src, password).is_err_and(|e| e.is::<Locked>()) { anyhow!(Locked) } else { e })?;
+    let n = p.count() as usize;
+    let i = page.min(n.saturating_sub(1)) as u32;
+    let (w, h) = p.size(i)?;
+    Ok((p.draw(i, (side as f32 * (w / h).min(1.0)).round() as u32)?, n))
+}
+
 /// `to png`, `to jpg 300`, `to svg`, `to tiff`, `to cbz`.
 pub fn to_pictures(src: &Path, target: &str, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Vec<PathBuf>> {
     let dpi = st.num(1).unwrap_or_else(|| prefs::num("pdf.dpi")).clamp(20.0, 1200.0) as f32;
