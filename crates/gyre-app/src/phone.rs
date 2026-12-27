@@ -110,7 +110,14 @@ fn serve(l: TcpListener, shop: Arc<Shop>) {
                 std::thread::spawn(move || {
                     let _ = c.set_nonblocking(false);
                     let _ = c.set_read_timeout(Some(Duration::from_secs(20)));
+                    let end = c.try_clone();
                     let _ = answer(c, &s);
+                    // say goodbye and wait for the answer: a plain close can throw away what is still on its way
+                    if let Ok(mut c) = end {
+                        let _ = c.shutdown(std::net::Shutdown::Write);
+                        let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = std::io::copy(&mut (&mut c).take(65_536), &mut std::io::sink());
+                    }
                 });
             }
             Err(_) => std::thread::sleep(Duration::from_millis(60)),
