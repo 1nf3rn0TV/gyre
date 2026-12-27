@@ -97,6 +97,17 @@ impl Recipe {
         }
     }
 
+    /// What the user still has to give: `?password`, `?text`, `?file:cube`.
+    pub fn asks(&self) -> Vec<String> {
+        self.0.iter().flat_map(|s| &s.args).filter(|a| a.len() > 1 && a.starts_with('?') && a[1..].starts_with(|c: char| c.is_ascii_lowercase())).cloned().collect()
+    }
+
+    /// Put an answer where it was asked for. `?text:Title:title` becomes `title=…`.
+    pub fn answer(&mut self, ask: &str, with: &str) {
+        let with = match ask.splitn(3, ':').nth(2) { Some(k) if !k.contains(' ') && !ask.starts_with("?file") => format!("{k}={with}"), _ => with.into() };
+        self.0.iter_mut().flat_map(|s| &mut s.args).filter(|a| *a == ask).for_each(|a| *a = with.clone());
+    }
+
     pub fn first(&self) -> &str {
         self.0.first().map_or("", |s| &s.verb)
     }

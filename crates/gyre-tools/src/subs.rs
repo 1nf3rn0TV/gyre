@@ -248,6 +248,21 @@ pub fn shift(cues: &mut Vec<Cue>, by: f64, stretch: f64) {
 }
 
 /// The strange letters that come from reading UTF-8 as something else, put right.
+/// What was said, as text to read: one paragraph until there is a pause.
+pub fn prose(cues: &[Cue]) -> String {
+    let (mut o, mut long, mut last) = (String::new(), 0, 0.0);
+    for c in cues {
+        let t = c.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if t.is_empty() { continue; }
+        let end = o.ends_with(['.', '?', '!', '…', '。']);
+        if !o.is_empty() { if (c.from - last > 1.8 && end) || (long > 700 && end) { o += "\n\n"; long = 0; } else { o.push(' '); } }
+        long += t.len();
+        o += &t;
+        last = c.to;
+    }
+    o + "\n"
+}
+
 pub fn mend(t: &str) -> Option<String> {
     let odd = ["Ã©", "Ã¨", "Ã ", "Ã§", "Ã¼", "Ã¶", "Ã¤", "Ã±", "â€™", "â€œ", "â€“", "Â "];
     if !odd.iter().any(|o| t.contains(o)) {

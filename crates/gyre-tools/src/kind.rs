@@ -62,7 +62,12 @@ pub fn kind_of(path: &Path) -> Kind {
 }
 
 pub fn kind_of_ext(ext: &str) -> Kind {
-    TABLE.iter().find(|(_, list)| list.split(' ').any(|e| e == ext)).map_or(Other, |t| t.0)
+    TABLE.iter().find(|(_, list)| list.split(' ').any(|e| e == ext)).map_or_else(|| crate::rare::kind(ext), |t| t.0)
+}
+
+/// Whether Gyre knows this extension without the module for rare formats.
+fn own(ext: &str) -> bool {
+    TABLE.iter().any(|(_, list)| list.split(' ').any(|e| e == ext))
 }
 
 pub fn ext_of(path: &Path) -> String {
@@ -104,45 +109,57 @@ pub fn show(ext: &str) -> String {
     }
 }
 
-/// Everything a file of this kind can be turned into, the usual ones first.
+/// Whether Gyre can do this on its own. An empty extension stands for something already open.
+pub fn native(kind: Kind, ext: &str, target: &str) -> bool {
+    (ext.is_empty() || own(ext) || kind == Image) && targets(kind, ext).contains(&target)
+}
+
+/// Everything a file can be turned into: what Gyre does itself, then what the module for rare formats adds.
+pub fn every(kind: Kind, ext: &str) -> Vec<&'static str> {
+    let mut v = if own(ext) || kind == Image { targets(kind, ext) } else { vec![] };
+    for t in crate::rare::targets(ext) {
+        // a table of settings as a picture, or any zip as a game addon, helps nobody
+        let odd = matches!((kind, t), (Data | Code | Subs, "png" | "jpg") | (Archive, "gma" | "vpk" | "pak"));
+        if !odd && !v.contains(&usual(t)) && usual(t) != usual(ext) { v.push(t); }
+    }
+    v
+}
+
+/// Everything Gyre does itself with a file of this kind, the usual ones first.
 pub fn targets(kind: Kind, ext: &str) -> Vec<&'static str> {
     let list: &[&str] = match kind {
         Image => &["jpg", "png", "webp", "avif", "pdf", "gif", "ico", "svg", "heic", "tiff", "bmp", "jxl", "jp2", "tga", "icns", "qoi", "pnm", "exr", "hdr", "txt"],
         Gif => &["mp4", "webp", "apng", "webm", "mov", "avif", "mkv", "png", "jpg", "pdf"],
-        Video => &["mp4", "webm", "gif", "mp3", "mov", "mkv", "wav", "avi", "webp", "apng", "m4a", "flac", "ogg", "opus", "aac", "wmv", "flv", "ts", "mpg", "ogv", "3gp", "m4v", "srt", "jpg", "png"],
+        Video => &["mp4", "webm", "gif", "mp3", "mov", "mkv", "wav", "avi", "webp", "apng", "m4a", "flac", "ogg", "opus", "aac", "wmv", "flv", "ts", "mpg", "ogv", "3gp", "m4v", "srt", "vtt", "txt", "jpg", "png"],
         Audio => &["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "aiff", "wma", "ac3", "m4r", "mp2", "au", "caf", "wv", "amr", "mp4", "txt", "srt"],
-        Midi => &["mp3", "wav", "flac", "ogg", "m4a", "json"],
+        Midi => &["mp3", "wav", "flac", "ogg", "m4a"],
         Pdf => &["docx", "png", "jpg", "txt", "md", "html", "xlsx", "pptx", "epub", "svg", "tiff", "webp", "cbz", "csv", "odt", "rtf"],
         Doc => &["pdf", "docx", "md", "html", "txt", "odt", "rtf", "epub", "pptx", "fb2", "cbz", "png", "jpg", "zip", "xlsx", "csv"],
         Slides => &["pdf", "docx", "md", "html", "txt", "epub", "png", "jpg", "pptx", "odt"],
-        Sheet => &["xlsx", "csv", "json", "html", "pdf", "tsv", "ods", "md", "yaml", "xml", "txt"],
-        Data => &["json", "yaml", "toml", "xml", "csv", "xlsx", "jsonl", "md", "html"],
+        Sheet => &["xlsx", "csv", "pdf", "json", "html", "tsv", "ods", "md", "yaml", "xml", "txt", "docx", "vcf", "ics"],
+        Data => &["json", "yaml", "toml", "xml", "csv", "xlsx", "jsonl", "md", "html", "pdf", "vcf", "ics"],
         Code => &["pdf", "html", "txt", "docx", "md"],
         Subs => &["srt", "vtt", "ass", "lrc", "txt", "sbv", "ttml", "smi", "json"],
-        Archive => &["zip", "7z", "tar.gz", "tar", "tar.xz", "tar.zst", "tar.bz2", "cbz"],
+        Archive => &["zip", "7z", "tar.gz", "tar", "tar.xz", "tar.zst", "tar.bz2", "iso", "cbz"],
         Font => &["ttf", "otf", "woff2", "woff", "eot", "png", "svg"],
-        Model => &["stl", "obj", "glb", "ply", "3mf", "png", "off"],
-        Map => &["geojson", "kml", "gpx", "csv", "svg", "png", "shp"],
-        Cad => &["pdf", "svg", "png", "dxf", "dwg"],
-        Folder | Other => &[],
+        Map => &["png", "svg"],
+        Folder => &["zip", "7z", "tar.gz", "tar", "tar.xz", "tar.zst", "iso"],
+        Model | Cad | Other => &[],
     };
     let own = usual(ext);
     let reads = |t: &str| match (kind, own, t) {
         (_, o, t) if o == t => false,
         // comics are pictures in a zip; everything else in this family is text
-        (Doc, "cbz" | "cbr" | "cb7" | "cbt", t) => matches!(t, "pdf" | "cbz" | "epub" | "zip"),
+        (Doc, "cbz" | "cbr" | "cb7" | "cbt", t) => matches!(t, "pdf" | "cbz" | "epub" | "zip" | "txt"),
         (Doc, _, "cbz") => false,
         (Doc, "pst" | "ost" | "msg" | "eml", "zip") => true,
         (Doc, _, "zip") => false,
         (Doc, "opml" | "html" | "md" | "docx" | "odt" | "mhtml" | "epub", "xlsx" | "csv") => true,
         (Doc, _, "xlsx" | "csv") => false,
         (Doc, "pages" | "wps" | "wpd" | "xps" | "oxps", t) => t == "pdf",
-        (Model, "gcode" | "gco" | "nc" | "ngc", t) => matches!(t, "png"),
-        (Font, _, "otf") => own == "woff" || own == "woff2" || own == "eot",
         (Data, "vcf" | "ics" | "plist" | "ini", "toml") => false,
-        (Cad, "dxf", _) => t != "dxf",
-        (Cad, "dwg", _) => t != "dwg",
-        (Cad, _, t) => matches!(t, "pdf" | "svg" | "png"),
+        (Data, o, "vcf") => matches!(o, "json" | "csv" | "xml"),
+        (Data, o, "ics") => matches!(o, "json" | "csv" | "xml"),
         _ => true,
     };
     list.iter().copied().filter(|t| reads(t)).collect()

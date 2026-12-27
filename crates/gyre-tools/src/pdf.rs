@@ -1444,3 +1444,75 @@ pub fn facts(src: &Path, password: &str) -> Result<Vec<(String, String)>> {
 pub fn blank(w: u32, h: u32) -> DynamicImage {
     DynamicImage::ImageRgba8(RgbaImage::new(w, h))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Temp;
+
+    /// Three pages: red with a white border, green, and blue.
+    fn sample(t: &Temp) -> PathBuf {
+        let f: Vec<PathBuf> = [([200u8, 40, 40], "a.jpg"), ([40, 170, 60], "b.png"), ([40, 60, 200], "c.jpg")].iter().map(|(c, n)| {
+            let p = t.0.join(n);
+            image::RgbImage::from_fn(400, 300, |x, y| if *n == "a.jpg" && !((60..340).contains(&x) && (60..240).contains(&y)) { image::Rgb([255; 3]) } else { image::Rgb(*c) }).save(&p).unwrap();
+            p
+        }).collect();
+        let p = t.0.join("three.pdf");
+        from_pictures(&f, &p, "fit", crate::tests::cx()).unwrap();
+        p
+    }
+
+    fn go(src: &Path, t: &Temp, how: &str, password: &str) -> Result<Vec<PathBuf>> {
+        let r = crate::recipe::Recipe::parse(how)?;
+        Ok(step(src, &r.0[0], &To::new(&t.0, src, "x"), password, crate::tests::cx())?.expect("a PDF step"))
+    }
+
+    /// The colour in the middle of every page.
+    fn middle(p: &Path, password: &str) -> Vec<[u8; 3]> {
+        let mut v = Vec::new();
+        draw(p, password, 50.0, crate::tests::cx(), &mut |_, _, i| { let i = i.to_rgb8(); v.push(i.get_pixel(i.width() / 2, i.height() / 2).0); Ok(()) }).unwrap();
+        v
+    }
+    fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+        a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 14)
+    }
+
+    #[test]
+    fn pages_move_as_asked() {
+        let t = Temp::new().unwrap();
+        let p = sample(&t);
+        let (r, g, b) = ([200, 40, 40], [40, 170, 60], [40, 60, 200]);
+        for (how, want) in [("pages reverse", vec![b, g, r]), ("pages keep 2-3", vec![g, b]), ("pages remove 2", vec![r, b]), ("pages odd", vec![r, b]), ("pages double", vec![r, r, g, g, b, b]), ("pages last", vec![b]), ("pages order 3 1", vec![b, r]), ("pages a4", vec![r, g, b]), ("rotate left", vec![r, g, b]), ("flatten", vec![r, g, b]), ("clean", vec![r, g, b])] {
+            let m = middle(&go(&p, &t, how, "").unwrap()[0], "");
+            assert!(m.len() == want.len() && m.iter().zip(&want).all(|(a, b)| near(*a, *b)), "{how}: {m:?}");
+        }
+        assert_eq!(std::fs::read_dir(&go(&p, &t, "pages split", "").unwrap()[0]).unwrap().count(), 3);
+        assert_eq!(middle(&go(&p, &t, "pages two", "").unwrap()[0], "").len(), 2);
+        assert!(go(&p, &t, "pages keep 9", "").is_err());
+        let j = t.0.join("j.pdf");
+        join(&[p.clone(), p], &j, crate::tests::cx()).unwrap();
+        assert_eq!(middle(&j, "").len(), 6);
+    }
+
+    #[test]
+    fn gray_and_smaller_pages_keep_their_pictures() {
+        let t = Temp::new().unwrap();
+        let p = sample(&t);
+        for how in ["gray", "compress strong", "compress 60kb", "archive", "stamp numbers", "crop trim"] {
+            let Ok(v) = go(&p, &t, how, "") else { panic!("{how}") };
+            let m = middle(&v[0], "");
+            assert!(m.len() == 3 && m.iter().all(|c| c != &[255, 255, 255] && c != &[0, 0, 0]), "{how}: {m:?}");
+            if how == "gray" { assert!(m.iter().all(|c| c[0].abs_diff(c[1]) < 3 && c[1].abs_diff(c[2]) < 3), "{m:?}"); }
+        }
+    }
+
+    #[test]
+    fn a_locked_file_asks_for_its_password() {
+        let t = Temp::new().unwrap();
+        let p = sample(&t);
+        let l = &go(&p, &t, "password set \"pass wörd\"", "").unwrap()[0];
+        assert!(go(l, &t, "rotate", "").unwrap_err().is::<Locked>() && go(l, &t, "rotate", "wrong").unwrap_err().is::<Locked>());
+        let o = go(l, &t, "password remove", "pass wörd").unwrap();
+        assert_eq!(middle(&o[0], "").len(), 3);
+    }
+}

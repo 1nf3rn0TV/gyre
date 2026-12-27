@@ -78,6 +78,11 @@ pub fn can(ext: &str, target: &str) -> bool {
     of(ext).is_some_and(|f| f.to.iter().any(|t| t.0 == theirs(target)))
 }
 
+/// Whether it can do so without fetching yet another program.
+pub fn ready(ext: &str, target: &str) -> bool {
+    of(ext).is_some_and(|f| f.to.iter().any(|t| t.0 == theirs(target) && needs(t.1).into_iter().all(helper::is_ready)))
+}
+
 /// Whether the module can write this at all.
 pub fn writes(target: &str) -> bool {
     of(theirs(target)).is_some_and(|f| f.writes)

@@ -1,0 +1,306 @@
+//! What each wheel offers for the files at hand. The slices themselves are in `menu/menu.txt`.
+
+use crate::kind::{every, ext_of, kind_of, show, usual, Kind};
+use crate::recipe::Recipe;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page { Convert, Tools, Actions, Mine }
+
+impl Page {
+    pub const ALL: [Page; 4] = [Page::Convert, Page::Tools, Page::Actions, Page::Mine];
+    pub fn name(self) -> &'static str {
+        match self { Page::Convert => "Convert", Page::Tools => "Tools", Page::Actions => "Actions", Page::Mine => "Mine" }
+    }
+    fn key(self) -> &'static str {
+        match self { Page::Convert => "convert", Page::Tools => "tools", Page::Actions => "actions", Page::Mine => "mine" }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Slice {
+    pub label: String,
+    /// Second line in the middle while it is picked.
+    pub says: String,
+    pub recipe: String,
+    /// The outer ring.
+    pub subs: Vec<Slice>,
+}
+
+/// Room for slices in a wheel, and for choices in a ring.
+pub const MOST: usize = 12;
+
+struct Line { label: &'static str, says: Option<&'static str>, recipe: &'static str, many: Option<bool>, only: Vec<&'static str>, subs: Vec<Line> }
+
+impl Line {
+    fn read(t: &'static str) -> Line {
+        // the first " = " parts the two halves; recipes use none with spaces
+        let (left, recipe) = t.split_once(" = ").unwrap_or((t, ""));
+        let mut left = left.trim();
+        let mut only = vec![];
+        let mut many = None;
+        if let Some((e, r)) = left.strip_prefix('{').and_then(|l| l.split_once('}')) { only = e.split(' ').collect(); left = r.trim(); }
+        if let Some(r) = left.strip_prefix("+ ") { many = Some(true); left = r; } else if let Some(r) = left.strip_prefix(". ") { many = Some(false); left = r; }
+        let (label, says) = match left.strip_suffix(')').and_then(|l| l.split_once(" (")) { Some((l, s)) => (l, Some(s)), None => (left, None) };
+        Line { label, says, recipe: recipe.trim(), many, only, subs: vec![] }
+    }
+    fn fits(&self, files: &[PathBuf]) -> bool {
+        self.many.is_none_or(|m| m == (files.len() > 1)) && match self.only.first() {
+            None => true,
+            // {! cbz cbr} is for all but these
+            Some(&"!") => files.iter().all(|f| !self.only.contains(&ext_of(f).as_str())),
+            _ => files.iter().all(|f| self.only.contains(&ext_of(f).as_str())),
+        }
+    }
+}
+
+fn table() -> &'static BTreeMap<(&'static str, &'static str), Vec<Line>> {
+    static T: OnceLock<BTreeMap<(&str, &str), Vec<Line>>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut all: BTreeMap<_, Vec<Line>> = BTreeMap::new();
+        let mut at = ("", "");
+        for l in include_str!("../menu/menu.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if let Some(h) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) { at = h.split_once(' ').unwrap_or((h, "")); all.entry(at).or_default(); continue; }
+            let Some(list) = all.get_mut(&at) else { continue };
+            match l.strip_prefix("> ") { Some(s) => if let Some(p) = list.last_mut() { p.subs.push(Line::read(s)) }, None => list.push(Line::read(l)) }
+        }
+        all
+    })
+}
+
+/// The name of a kind in the table and in settings.
+pub fn key(k: Kind) -> &'static str {
+    match k {
+        Kind::Image => "image", Kind::Gif => "gif", Kind::Video => "video", Kind::Audio => "audio", Kind::Midi => "midi", Kind::Pdf => "pdf", Kind::Doc => "doc", Kind::Slides => "slides", Kind::Sheet => "sheet",
+        Kind::Data => "data", Kind::Code => "code", Kind::Subs => "subs", Kind::Archive => "archive", Kind::Font => "font", Kind::Model => "model", Kind::Map => "map", Kind::Cad => "cad", Kind::Folder => "folder", Kind::Other => "other",
+    }
+}
+
+/// Every string of the wheels, for translating.
+pub fn words() -> Vec<&'static str> {
+    let mut v = Vec::new();
+    for l in table().values().flatten() { for l in std::iter::once(l).chain(&l.subs) { v.push(l.label); v.extend(l.says); } }
+    v.sort();
+    v.dedup();
+    v
+}
+
+// ---------- what the user changed ----------
+
+/// A slice someone made.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Own {
+    pub label: String,
+    pub recipe: String,
+    /// `image gif`, or empty for every kind.
+    pub kinds: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Changes {
+    /// `image tools` to the labels in the order they come. Labels that are not in it follow.
+    pub order: BTreeMap<String, Vec<String>>,
+    /// `image tools/Hide`.
+    pub hidden: HashSet<String>,
+    pub own: Vec<Own>,
+}
+
+static CHANGES: RwLock<Option<Changes>> = RwLock::new(None);
+
+pub fn change(c: Changes) {
+    *CHANGES.write().unwrap_or_else(|e| e.into_inner()) = Some(c);
+}
+pub fn changes() -> Changes {
+    CHANGES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+fn arrange(at: &str, mut v: Vec<Slice>, c: &Changes) -> Vec<Slice> {
+    v.retain(|s| !c.hidden.contains(&format!("{at}/{}", s.label)));
+    if let Some(o) = c.order.get(at) { v.sort_by_key(|s| o.iter().position(|l| *l == s.label).unwrap_or(usize::MAX)); }
+    v
+}
+
+// ---------- the wheels ----------
+
+/// Formats every one of these files can become.
+pub fn common(files: &[PathBuf]) -> Vec<&'static str> {
+    let mut sets = files.iter().map(|f| (kind_of(f), ext_of(f))).collect::<HashSet<_>>().into_iter().map(|(k, e)| every(k, &e));
+    let Some(mut v) = files.first().map(|f| every(kind_of(f), &ext_of(f))) else { return vec![] };
+    for s in sets.by_ref() { v.retain(|t| s.iter().any(|x| usual(x) == usual(t))); }
+    v
+}
+
+fn slice(l: &Line, files: &[PathBuf], ok: &dyn Fn(&str) -> bool) -> Option<Slice> {
+    if !l.fits(files) || !ok(l.recipe) { return None; }
+    let mut low = l.label.to_string();
+    // "Rotate" becomes "rotate", but JPG stays JPG
+    if l.label.chars().nth(1).is_some_and(char::is_lowercase) && l.label.chars().filter(|c| c.is_uppercase()).count() == 1 { low = low.to_lowercase(); }
+    let says = l.says.map_or_else(|| if l.recipe.starts_with("to ") { format!("to {}", l.label) } else { low }, String::from);
+    let subs = l.subs.iter().filter(|s| s.fits(files) && ok(s.recipe)).map(|s| Slice { label: s.label.into(), says: s.says.map_or_else(|| format!("{}, {}", says.split(" (").next().unwrap_or(&says), lower(s.label)), String::from), recipe: s.recipe.into(), subs: vec![] }).collect();
+    Some(Slice { label: l.label.into(), says, recipe: l.recipe.into(), subs })
+}
+
+/// "Half turn" in the middle of a sentence; "A4" and "H.265" stay as they are.
+fn lower(t: &str) -> String {
+    let mut c = t.chars();
+    match (c.next(), c.clone().next()) { (Some(a), Some(b)) if a.is_uppercase() && b.is_lowercase() => a.to_lowercase().chain(c).collect(), _ => t.into() }
+}
+
+/// One wheel for these files.
+pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
+    let Some(first) = files.first() else { return vec![] };
+    let c = changes();
+    let mut kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
+    kinds.dedup();
+    let mixed = kinds.iter().any(|k| *k != kinds[0]);
+    let k = key(kinds[0]);
+    let lines = |k: &'static str, p: &'static str| table().get(&(k, p)).map_or(&[][..], Vec::as_slice);
+    match page {
+        Page::Convert => {
+            let to = common(files);
+            let target = |r: &str| r.strip_prefix("to ").map(|r| r.split(' ').next().unwrap_or(r).to_string());
+            let ok = |r: &str| match target(r) { Some(t) => to.iter().any(|x| usual(x) == usual(&t)), None => !mixed || r == "pdf" };
+            let mut v: Vec<Slice> = lines(k, "convert").iter().filter_map(|l| slice(l, files, &ok)).collect();
+            v = arrange(&format!("{k} convert"), v, &c);
+            v.truncate(MOST - 1);
+            let used: HashSet<String> = v.iter().filter_map(|s| target(&s.recipe)).collect();
+            let left: Vec<&str> = to.iter().copied().filter(|t| !used.contains(usual(t)) && !used.contains(*t)).collect();
+            let plain = |t: &str| Slice { label: show(t), says: format!("to {}", show(t)), recipe: format!("to {t}"), subs: vec![] };
+            if v.len() + left.len() <= MOST - 1 { v.extend(left.iter().map(|t| plain(t))); return v; }
+            // the wheel shows what people use, the ring behind More the next ones, a window all of them
+            let room = 6usize.saturating_sub(v.len());
+            v.extend(left.iter().take(room).map(|t| plain(t)));
+            let rest = &left[room.min(left.len())..];
+            let mut subs: Vec<Slice> = rest.iter().take(if rest.len() > MOST { MOST - 1 } else { MOST }).map(|t| plain(t)).collect();
+            if rest.len() > MOST { subs.push(Slice { label: "All".into(), says: format!("all {} formats", to.len()), recipe: "formats".into(), subs: vec![] }); }
+            v.push(Slice { label: "More".into(), says: "more formats".into(), recipe: "formats".into(), subs });
+            v
+        }
+        Page::Tools => {
+            let all = |r: &str| {
+                if !mixed { return true; }
+                // a mix gets what each of its kinds can do in the same words
+                kinds.iter().collect::<HashSet<_>>().into_iter().all(|k| lines(key(*k), "tools").iter().any(|l| l.recipe == r || l.subs.iter().any(|s| s.recipe == r)))
+            };
+            let mut v: Vec<Slice> = lines(k, "tools").iter().filter_map(|l| slice(l, files, &all)).collect();
+            if mixed {
+                v.retain(|s| s.label != "Together" && !s.recipe.starts_with("edit"));
+                let paper = files.iter().all(|f| matches!(kind_of(f), Kind::Pdf | Kind::Image | Kind::Gif) || every(kind_of(f), &ext_of(f)).contains(&"pdf"));
+                if paper && !v.iter().any(|s| s.recipe == "pdf") { v.extend(lines("mixed", "tools").iter().filter_map(|l| slice(l, files, &|_| true))); }
+                if kinds.iter().all(|k| matches!(k, Kind::Video | Kind::Gif)) && !v.iter().any(|s| s.recipe == "join") { v.push(Slice { label: "Join".into(), says: "join".into(), recipe: "join".into(), subs: vec![] }); }
+            }
+            let mut v = arrange(&format!("{k} tools"), v, &c);
+            v.truncate(MOST);
+            v
+        }
+        Page::Actions => {
+            let ok = |r: &str| match r { "copy-picture" => files.len() == 1 && kinds[0] == Kind::Image, "copy-hash" => files.len() == 1 && first.is_file(), "parts 25mb" => files.len() == 1 && first.is_file(), _ => true };
+            let mut v = arrange("any actions", lines("any", "actions").iter().filter_map(|l| slice(l, files, &ok)).collect(), &c);
+            v.truncate(MOST);
+            v
+        }
+        Page::Mine => c.own.iter().filter(|o| kinds.iter().all(|k| o.kinds.is_empty() || o.kinds.split(' ').any(|n| n == key(*k)))).take(MOST).map(|o| Slice { label: o.label.clone(), says: lower(&o.label), recipe: o.recipe.clone(), subs: vec![] }).collect(),
+    }
+}
+
+/// The labels of a wheel as it comes, for the page that arranges them.
+pub fn labels(kind: &str, page: Page) -> Vec<&'static str> {
+    table().iter().find(|t| t.0 .0 == kind && t.0 .1 == page.key()).map(|t| t.1.iter().map(|l| l.label).collect()).unwrap_or_default()
+}
+
+/// Kinds that have a wheel of their own to arrange.
+pub fn kinds() -> Vec<&'static str> {
+    let mut v: Vec<&str> = table().keys().filter(|k| k.1 == "tools" && k.0 != "mixed").map(|k| k.0).collect();
+    v.sort_by_key(|k| ["image", "gif", "video", "audio", "pdf", "doc", "slides", "sheet"].iter().position(|x| x == k).unwrap_or(99));
+    v
+}
+
+/// Ready-made chains to start from.
+pub const PRESETS: &[(&str, &str, &str, &str)] = &[
+    ("Web photo", "At most 1920 pixels, no camera info, WebP", "resize 1920 max | strip | to webp 82", "image"),
+    ("Emoji", "A square of 128 pixels under 256 KB", "crop square | resize 128 | compress 256kb", "image gif"),
+    ("Sticker", "The subject on its own, 512 pixels, WebP", "background remove | crop trim | resize 512 | to webp", "image"),
+    ("Profile picture", "A round picture of 512 pixels", "crop circle | resize 512", "image"),
+    ("Post", "4:5 for a feed, 1350 pixels high, JPG", "crop 4:5 | resize 1350 max | to jpg 90", "image"),
+    ("Screenshot to share", "A soft frame and hidden private data", "hide personal | frame soft", "image"),
+    ("Scan to PDF", "Flat, sharp pages in one A4 file", "scan | pdf a4", "image"),
+    ("Product photo", "White background, square, 2000 pixels", "background white | crop square | resize 2000 max | to jpg 92", "image"),
+    ("Chat video", "720p and under 10 MB", "resize 720p | compress 10mb", "video"),
+    ("Story", "9:16 with even sound", "crop 9:16 | sound even", "video"),
+    ("Smooth GIF", "50 frames a second under 10 MB", "smooth 50 | compress 10mb", "gif"),
+    ("Slowed + reverb", "And a gentle fade at the end", "slowed | fade out 4", "audio"),
+    ("Podcast voice", "Clear voice, no silence, MP3", "sound voice | silence | to mp3 128", "audio"),
+    ("E-mail PDF", "Small and without file info", "clean | compress strong", "pdf"),
+];
+
+/// Is every step known, so a recipe someone typed can be saved?
+pub fn check(recipe: &str) -> anyhow::Result<Recipe> {
+    const VERBS: &str = " to compress resize rotate mirror flip crop straighten frame meme caption sharpen denoise auto gray sepia invert adjust background hide scan round upscale strip shift read info count overlay \
+        trim cut speed reverse boomerang loop smooth slow sound subs lut look steady fade pictures clean slowed nightcore silence channels bleep pages password stamp sign flatten searchable redact archive \
+        split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run copy copy-path copy-name copy-to move-to reveal terminal share shelf float phone facts edit open-with copy-picture copy-hash formats ";
+    let r = Recipe::parse(recipe)?;
+    if r.0.is_empty() { anyhow::bail!("Write at least one step") }
+    if let Some(s) = r.0.iter().find(|s| !VERBS.contains(&format!(" {} ", s.verb))) { anyhow::bail!("Gyre does not know the step \"{}\"", s.verb) }
+    Ok(r)
+}
+
+/// Steps the app does itself, because they need a window or the clipboard.
+pub fn is_app(recipe: &str) -> bool {
+    matches!(recipe.split(' ').next().unwrap_or_default(), "edit" | "formats" | "facts" | "copy" | "copy-path" | "copy-name" | "copy-picture" | "copy-hash" | "copy-to" | "move-to" | "reveal" | "terminal" | "open-with" | "share" | "shelf" | "float" | "phone")
+}
+
+/// A path that need not exist, for asking what a format could become.
+pub fn sample(ext: &str) -> PathBuf {
+    Path::new("a").with_extension(ext)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_slice_is_a_recipe_that_can_be_read() {
+        for ((k, p), list) in table() {
+            assert!(list.len() <= MOST + 2, "{k} {p} has {}", list.len());
+            for l in list.iter().flat_map(|l| std::iter::once(l).chain(&l.subs)) {
+                assert!(l.subs.len() <= MOST, "{k} {p} {}", l.label);
+                let r = check(l.recipe).unwrap_or_else(|e| panic!("{k} {p} {}: {e}", l.label));
+                assert!(l.label.chars().count() <= 20, "{}", l.label);
+                assert_eq!(Recipe::parse(&r.to_string()).unwrap(), r, "{}", l.recipe);
+            }
+        }
+        for p in PRESETS { check(p.2).unwrap(); }
+    }
+
+    #[test]
+    fn wheels_never_overflow() {
+        for (kind, exts) in [("image", "jpg png webp svg psd heic nef ico"), ("other", "gif mp4 mkv mp3 wav mid pdf docx txt html epub cbz pst pptx xlsx csv json xml js srt zip 7z ttf ttc stl geojson dxf gcode bin")] {
+            for e in exts.split(' ') {
+                for n in 1..3 {
+                    let f = vec![sample(e); n];
+                    for p in Page::ALL {
+                        let w = wheel(p, &f);
+                        assert!(w.len() <= MOST && w.iter().all(|s| s.subs.len() <= MOST), "{kind} {e} {p:?} {}", w.len());
+                        let mut seen = HashSet::new();
+                        assert!(w.iter().all(|s| seen.insert(s.label.clone())), "{e} {p:?} has a slice twice");
+                    }
+                    assert!(e == "bin" || !wheel(Page::Convert, &f).is_empty(), "{e}");
+                }
+            }
+        }
+        let w = wheel(Page::Convert, &[sample("jpg")]);
+        assert!(w.iter().all(|s| s.label != "JPG") && w[0].label == "PNG" && w.last().unwrap().label == "More");
+        assert_eq!(wheel(Page::Tools, &[sample("jpg")]).iter().find(|s| s.label == "Rotate").unwrap().subs.len(), 6);
+    }
+
+    #[test]
+    fn a_mix_gets_what_fits_all_of_it() {
+        let w = wheel(Page::Tools, &[sample("jpg"), sample("pdf")]);
+        assert!(w.iter().any(|s| s.recipe == "pdf") && w.iter().any(|s| s.label == "Rotate"));
+        assert!(w.iter().find(|s| s.label == "Rotate").unwrap().subs.iter().all(|s| s.label != "Mirror"));
+        assert!(wheel(Page::Tools, &[sample("mp4"), sample("gif")]).iter().any(|s| s.recipe == "join"));
+        assert!(wheel(Page::Convert, &[sample("jpg"), sample("docx")]).iter().any(|s| s.label == "PDF"));
+    }
+}

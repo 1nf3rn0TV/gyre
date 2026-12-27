@@ -192,11 +192,13 @@ struct Pass<'a> {
     /// How long the result is, compared to the source.
     length: f64,
     dir: Option<&'a Path>,
+    /// Some filters crash FFmpeg inside a larger graph.
+    alone: bool,
 }
 
 impl<'a> Pass<'a> {
     fn new(src: &'a Path, p: &'a Probe, to: &'a To) -> Self {
-        Pass { src, p, to, before: vec![], more: vec![], vf: String::new(), af: String::new(), crf: 19, extra: vec![], length: 1.0, dir: None }
+        Pass { src, p, to, before: vec![], more: vec![], vf: String::new(), af: String::new(), crf: 19, extra: vec![], length: 1.0, dir: None, alone: false }
     }
     fn run(self, cx: Cx) -> Result<PathBuf> {
         let ext = ext_of(self.src);
@@ -221,7 +223,7 @@ impl<'a> Pass<'a> {
             }
             let vf = if self.p.hdr && ext != "gif" { format!("{SDR},{vf}") } else { vf };
             let graph = if vf.starts_with('[') { vf } else { format!("[0:v:0]{vf}") };
-            a.extend([s("-filter_complex"), format!("{graph}[vout]"), s("-map"), s("[vout]")]);
+            a.extend(if self.alone { vec![s("-vf"), graph.trim_start_matches("[0:v:0]").into(), s("-map"), s("0:v:0")] } else { vec![s("-filter_complex"), format!("{graph}[vout]"), s("-map"), s("[vout]")] });
             if sound {
                 a.extend(words("-map 0:a:0"));
             }
@@ -461,7 +463,7 @@ fn steady(src: &Path, p: &Probe, to: &To, cx: Cx) -> Result<PathBuf> {
     cx.go_on()?;
     let f = if t.0.join("t.trf").exists() { "vidstabtransform=input=t.trf:smoothing=20:zoom=2:optzoom=1,unsharp=5:5:0.4:3:3:0.2" } else { drop(first); "deshake" };
     let rest = |f: f32| (cx.say)(0.4 + f * 0.6);
-    Pass { vf: f.into(), dir: Some(&t.0), ..Pass::new(&src, p, &To { dir: full(&to.dir), ..to.clone() }) }.run(Cx { say: &rest, cancel: cx.cancel })
+    Pass { vf: f.into(), dir: Some(&t.0), alone: true, ..Pass::new(&src, p, &To { dir: full(&to.dir), ..to.clone() }) }.run(Cx { say: &rest, cancel: cx.cancel })
 }
 
 // ---------- words, frames and drawings on moving pictures ----------
@@ -882,7 +884,7 @@ fn audio_to(src: &Path, p: &Probe, target: &str, st: &Step, to: &To, cx: Cx) -> 
     if matches!(target, "txt" | "srt" | "vtt") {
         let t = whisper(src, p, st.arg(1), cx)?;
         let dst = to.file(target);
-        std::fs::write(&dst, crate::subs::convert(&t, "srt", target)?)?;
+        std::fs::write(&dst, if target == "txt" { crate::subs::prose(&crate::subs::read(&t, "srt")) } else { crate::subs::convert(&t, "srt", target)? })?;
         return Ok(dst);
     }
     let dst = to.file(target);

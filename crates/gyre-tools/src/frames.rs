@@ -433,7 +433,7 @@ pub fn upscale_film(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result
         let list = (0..n).fold(s("ffconcat version 1.0\n"), |l, i| l + &format!("file '{:06}.png'\noption framerate 100\nduration {:.4}\n", i + 1, film.at[i + 1] - film.at[i])) + &format!("file '{n:06}.png'\noption framerate 100\n");
         std::fs::write(out.join("list.txt"), list)?;
         let dst = to.file("gif");
-        ffmpeg(&[split("-f concat -safe 0 -i list.txt -filter_complex"), vec![format!("scale={w}:{h}:flags=lanczos,{GIF}")], split(&format!("-t {:.4} -loop 0", film.at[n]))].concat(), &std::path::absolute(&dst)?, film.at[n], Some(&out), Cx { say: &|f| (cx.say)(0.9 + f * 0.1), cancel: cx.cancel })?;
+        ffmpeg(&[split("-f concat -safe 0 -i list.txt -filter_complex"), vec![format!("scale={w}:{h}:flags=lanczos,{GIF}")], split(&format!("-t {:.4} -loop 0 -final_delay {:.0}", film.at[n], ((film.at[n] - film.at[n - 1]) * 100.0).max(2.0)))].concat(), &std::path::absolute(&dst)?, film.at[n], Some(&out), Cx { say: &|f| (cx.say)(0.9 + f * 0.1), cancel: cx.cancel })?;
         return Ok(dst);
     }
     let rate = if film.at[n] > 0.0 { n as f64 / film.at[n] } else { p.fps };

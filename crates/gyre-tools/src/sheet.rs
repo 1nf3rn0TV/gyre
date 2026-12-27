@@ -317,6 +317,12 @@ pub fn xlsx(s: &[Sheet], dst: &Path) -> Result<()> {
         }
         if top { sheet.set_freeze_panes(1, 0)?; }
         sheet.set_autofit_max_width(420).autofit();
+        // the measuring does not know how wide a date is once it is written out
+        for x in 0..s.rows.iter().map(Vec::len).max().unwrap_or(0).min(16_384) {
+            let longest = s.rows.iter().filter_map(|r| match r.get(x) { Some(Cell::Date(d)) => Some(if d.fract() == 0.0 { 11.5 } else if *d < 1.0 { 7.0 } else { 17.0 }), _ => None }).fold(0.0, f64::max);
+            let words = s.rows.iter().filter_map(|r| r.get(x)).filter(|c| !matches!(c, Cell::Date(_))).map(|c| c.text().lines().map(|l| l.chars().count()).max().unwrap_or(0)).max().unwrap_or(0) as f64 + 1.0;
+            if longest > words { sheet.set_column_width(x as u16, longest)?; }
+        }
     }
     w.save(dst)?;
     Ok(())

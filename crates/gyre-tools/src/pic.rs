@@ -410,7 +410,8 @@ fn fit_depth(img: &DynamicImage, ext: &str) -> DynamicImage {
 
 pub fn jpg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    let flat = if img.color().has_alpha() { native::flatten(img.clone()) } else { DynamicImage::ImageRgb8(img.to_rgb8()) };
+    // a gray picture stays one number for each pixel, which a gray page in a PDF counts on
+    let flat = if let DynamicImage::ImageLuma8(_) = img { img.clone() } else if img.color().has_alpha() { native::flatten(img.clone()) } else { DynamicImage::ImageRgb8(img.to_rgb8()) };
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100)).encode_image(&flat)?;
     Ok(out)
 }
