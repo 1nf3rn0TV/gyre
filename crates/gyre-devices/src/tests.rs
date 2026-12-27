@@ -35,7 +35,7 @@ fn link(a: &One, b: &One, mine: bool) {
     until("linked", || i.said().is_some_and(|s| s.is_ok()));
     println!("{} and {} linked in {:.1?}", a.d.me().name, b.d.me().name, t.elapsed());
 }
-fn until(what: &str, f: impl Fn() -> bool) {
+fn until(what: &str, mut f: impl FnMut() -> bool) {
     let t = Instant::now();
     while !f() {
         assert!(t.elapsed().as_secs() < 90, "{what} took too long");
@@ -97,7 +97,19 @@ fn files_go_from_one_to_the_other() {
     std::fs::write(src.join("big.bin"), &big).unwrap();
     let t = Instant::now();
     let p = a.d.send(&id(&b), vec![src.clone()], None).unwrap();
-    until("sending", || { if t.elapsed().as_secs() > 12 { let q = b.d.parcels().pop(); panic!("{:?} {:?} {:?}, there {:?}", p.is(), p.why(), p.at(), q.map(|q| (q.is(), q.why(), q.at()))); } p.is().over() });
+    // A busy runner may need longer than 12 seconds to copy 300 MB. Time a stall,
+    // not the total throughput. The shared wait still caps the transfer at 90 seconds.
+    let mut last = (p.at(), Instant::now());
+    until("sending", || {
+        if p.is().over() { return true; }
+        let progress = p.at();
+        if progress > last.0 { last = (progress, Instant::now()); }
+        if last.1.elapsed() > Duration::from_secs(12) {
+            let q = b.d.parcels().pop();
+            panic!("stalled: {:?} {:?} {:?}, there {:?}", p.is(), p.why(), progress, q.map(|q| (q.is(), q.why(), q.at())));
+        }
+        false
+    });
     assert_eq!((p.is(), p.why()), (Is::Done, String::new()));
     println!("{} files, {} MB in {:.2?}, {:.0} MB/s, {:?}", p.count(), p.total() / 1_000_000, t.elapsed(), p.total() as f64 / 1e6 / t.elapsed().as_secs_f64(), a.d.list()[0].way);
     let got = b.home.join("in/Trip");
