@@ -1,19 +1,28 @@
 //! Everything Gyre can do to a file, apart from the wheel itself.
 
 pub mod av;
+pub mod doc;
+pub mod ebook;
 pub mod exif;
 pub mod frames;
 pub mod helper;
 pub mod kind;
+pub mod layout;
+pub mod mail;
 pub mod net;
+pub mod office;
 pub mod paint;
+pub mod pdf;
 pub mod pic;
 pub mod prefs;
+pub mod print;
 pub mod recipe;
+pub mod rtf;
 pub mod subs;
 pub mod svg;
 pub mod text;
 pub mod win;
+pub mod xml;
 
 use anyhow::{anyhow, Result};
 pub use gyre_formats::CancelToken;

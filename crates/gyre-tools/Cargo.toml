@@ -22,6 +22,8 @@ calamine = "0.41"
 rust_xlsxwriter = "0.107"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 lopdf = "0.48"
+hayro-interpret = "0.10"
+hayro-svg = "0.10"
 resvg = "0.51"
 vtracer = "1.1"
 oxipng = { version = "10", default-features = false, features = ["parallel"] }
@@ -42,8 +44,10 @@ ttf2woff2 = "0.14"
 outlook-pst = "1"
 sha2 = "0.10"
 rayon = "1"
+jxl-oxide = { version = "0.12", default-features = false, features = ["rayon", "image"] }
+tiff = "0.11"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Networking_WinHttp", "Win32_Storage_FileSystem",
-    "Win32_System_Variant", "Win32_System_Ole", "Win32_Security",
+    "Win32_System_Variant", "Win32_System_Ole", "Win32_Security", "Win32_Security_Cryptography",
     "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Media_FaceAnalysis", "Storage", "Storage_Streams", "AI_MachineLearning", "Globalization",
 ] }

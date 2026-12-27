@@ -170,7 +170,7 @@ pub fn write(cues: &[Cue], ext: &str) -> Result<String> {
             }
         }
         "sbv" => for c in cues {
-            o += &format!("{},{}\n{}\n\n", stamp(c.from, '.').trim_start_matches('0'), stamp(c.to, '.').trim_start_matches('0'), c.text);
+            o += &format!("{},{}\n{}\n\n", &stamp(c.from, '.')[1..], &stamp(c.to, '.')[1..], c.text);
         },
         "ass" => {
             let t = |t: f64| { let c = (t.max(0.0) * 100.0).round() as u64; format!("{}:{:02}:{:02}.{:02}", c / 360_000, c / 6000 % 60, c / 100 % 60, c % 100) };

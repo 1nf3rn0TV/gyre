@@ -19,6 +19,10 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
         "kra" | "ora" => return in_zip(path, &["mergedimage.png", "preview.png", "Thumbnails/thumbnail.png"]),
         "livp" => return in_zip(path, &[".heic", ".jpg", ".jpeg"]),
         "icns" => return icns(&std::fs::read(path)?),
+        "jxl" => {
+            let d = jxl_oxide::integration::JxlDecoder::new(std::io::BufReader::new(std::fs::File::open(path)?))?;
+            return Ok(DynamicImage::from_decoder(d)?);
+        }
         "clip" => return png_inside(&std::fs::read(path)?).context("There is no preview in this Clip Studio file"),
         "ai" => {
             if let Ok(p) = win::Pages::open(path) {
@@ -44,6 +48,41 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
         .or_else(|_| by_ffmpeg(path))
         .or_else(|_| by_magick(path))
         .map_err(|_| anyhow!("Gyre can not open this picture"))
+}
+
+/// Every page of a scan, or the one picture there is.
+pub fn open_all(path: &Path) -> Result<Vec<DynamicImage>> {
+    if matches!(ext_of(path).as_str(), "tif" | "tiff") {
+        if let Ok(v) = win::open_frames(path) {
+            if v.len() > 1 {
+                return Ok(v);
+            }
+        }
+    }
+    Ok(vec![open(path)?])
+}
+
+pub fn save_tiff(pages: &[DynamicImage], dst: &Path) -> Result<()> {
+    use tiff::encoder::{colortype::RGB8, compression::DeflateLevel, Compression, TiffEncoder};
+    let mut e = TiffEncoder::new(std::io::BufWriter::new(std::fs::File::create(dst)?))?.with_compression(Compression::Deflate(DeflateLevel::Balanced));
+    for p in pages {
+        let p = p.to_rgb8();
+        e.write_image::<RGB8>(p.width(), p.height(), &p)?;
+    }
+    Ok(())
+}
+
+pub fn decode_jp2(b: &[u8]) -> Result<DynamicImage> {
+    let t = Temp::new()?;
+    let p = t.0.join("a.jp2");
+    std::fs::write(&p, b)?;
+    open(&p)
+}
+
+/// The note that says colours are sRGB, as Windows ships it.
+pub fn srgb_profile() -> Vec<u8> {
+    let w = std::env::var_os("SystemRoot").unwrap_or("C:/Windows".into());
+    std::fs::read(Path::new(&w).join("System32/spool/drivers/color/sRGB Color Space Profile.icm")).unwrap_or_default()
 }
 
 fn wide(path: &Path) -> bool {

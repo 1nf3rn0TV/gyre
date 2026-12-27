@@ -11,9 +11,6 @@ pub fn decode(b: &[u8]) -> String {
     if let Some((e, n)) = encoding_rs::Encoding::for_bom(b) {
         return tidy(e.decode_without_bom_handling(&b[n..]).0.into_owned());
     }
-    if let Ok(t) = std::str::from_utf8(b) {
-        return tidy(t.into());
-    }
     // UTF-16 without a mark has a zero in nearly every other byte
     let zeros = |odd: usize| b.iter().skip(odd).step_by(2).take(400).filter(|v| **v == 0).count();
     if b.len() > 8 {
@@ -24,6 +21,9 @@ pub fn decode(b: &[u8]) -> String {
         if zeros(0) > half * 3 / 5 {
             return tidy(encoding_rs::UTF_16BE.decode_without_bom_handling(b).0.into_owned());
         }
+    }
+    if let Ok(t) = std::str::from_utf8(b) {
+        return tidy(t.into());
     }
     tidy(encoding_rs::WINDOWS_1252.decode_without_bom_handling(b).0.into_owned())
 }

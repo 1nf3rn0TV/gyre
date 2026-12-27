@@ -50,6 +50,29 @@ pub fn open_picture(path: &Path) -> Result<DynamicImage> {
     }
 }
 
+/// Every page of a file that holds several pictures.
+pub fn open_frames(path: &Path) -> Result<Vec<DynamicImage>> {
+    unsafe {
+        let f = factory()?;
+        let dec = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let mut out = Vec::new();
+        for i in 0..dec.GetFrameCount()? {
+            let frame = dec.GetFrame(i)?;
+            let (mut w, mut h) = (0, 0);
+            frame.GetSize(&mut w, &mut h)?;
+            if w == 0 || h == 0 || w as u64 * h as u64 > 400_000_000 {
+                return Err(anyhow!("This picture is too large"));
+            }
+            let mut px = vec![0u8; w as usize * h as usize * 4];
+            let c = f.CreateFormatConverter()?;
+            c.Initialize(&frame, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            c.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
+            out.push(DynamicImage::ImageRgba8(RgbaImage::from_raw(w, h, px).context("no picture")?));
+        }
+        Ok(out)
+    }
+}
+
 /// The same colours on any screen: phones save wide colours with a note that other formats lose.
 unsafe fn in_srgb(f: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, stride: u32, px: &mut [u8]) -> Result<()> {
     unsafe {
@@ -308,4 +331,12 @@ pub fn run_model(model: &Path, side: usize, input: &[f32], processor: bool) -> R
         .flatten()
         .filter(|v| v.iter().all(|x| x.is_finite()))
         .map_or_else(|| go(LearningModelDeviceKind::Cpu).map_err(|e| anyhow!("The model did not run: {}", e.message())), Ok)
+}
+
+/// Bytes nobody can guess.
+pub fn random(n: usize) -> Result<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut b = vec![0u8; n];
+    unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok()?;
+    Ok(b)
 }
