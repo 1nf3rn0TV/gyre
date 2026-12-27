@@ -30,7 +30,8 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $version, the tag says $GITHUB_REF_NAME"; exit 1; }
-          test -f ".github/releases/$GITHUB_REF_NAME.md"
+          # SignPath Foundation wants its policy named on every download page
+          grep -q "Code signing policy" ".github/releases/$GITHUB_REF_NAME.md"
       # no cache here: a release is built from the source alone
       - name: Build, prepare the skins, build again with them inside
         run: |
@@ -74,7 +75,7 @@ jobs:
           path: dist
       - name: Have the built files signed
         if: vars.SIGNPATH_ORGANIZATION != ''
-        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION }}

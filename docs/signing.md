@@ -24,9 +24,9 @@ gh attestation verify .\gyre-windows-x64.zip --repo 1nf3rn0TV/gyre
 
 Releases are not signed yet. The project will apply to SignPath Foundation, which signs open source programs for free. It only accepts projects that already have a release.
 
-Once it is approved: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+Once it is approved: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Every release then waits for a person to approve it before it is signed.
 
-- **Authors and reviewers:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
-- **Approver of releases:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
+- **Committers and reviewers:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
+- **Approvers:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
 
 Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The [privacy page](privacy.md) has the details.
