@@ -201,7 +201,8 @@ impl Door {
                 Ok(c.write_all(b)?)
             }
             ("GET", [i, "small"]) => {
-                let f = i.parse().ok().and_then(|i: usize| lock(&self.files).get(i).cloned()).context("no such file")?;
+                let f = i.parse().ok().and_then(|i: usize| lock(&self.files).get(i).cloned());
+                let Some(f) = f else { return say(&mut c, "404 Not Found", "text/plain", "") };
                 // Explorer can return a file icon or a flattened bitmap when thumbnails are disabled.
                 let png = || {
                     if gyre_tools::kind::ext_of(&f.1) != "png" { return None; }
@@ -525,7 +526,9 @@ pub mod tests {
         image::RgbaImage::from_fn(400, 200, |x, _| if x < 200 { image::Rgba([240, 200, 40, 255]) } else { image::Rgba([0, 0, 0, 0]) }).save(&p).unwrap();
         let (l, port) = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); let p = l.local_addr().unwrap().port(); (l, p) };
         let door = Door::open(l, vec![p], d.join("in")).unwrap();
+        while !door.ready() { std::thread::sleep(Duration::from_millis(5)); }
         let get = |p: &str| talk(port, "GET", &format!("/{}/{p}", door.secret), "", b"");
+        assert_eq!(get("7/small").0, 404);
         let small = get("0/small");
         assert_eq!(small.0, 200);
         let px = image::load_from_memory(&small.2).unwrap().to_rgb8();
