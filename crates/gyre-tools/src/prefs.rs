@@ -11,6 +11,10 @@ pub enum How {
     Switch,
     /// A folder on this PC.
     Folder,
+    /// A line to write, with what stands in it while it is empty.
+    Text(&'static str),
+    /// A key or several together. True when it has to work in every app.
+    Key(bool),
 }
 
 pub struct Opt {

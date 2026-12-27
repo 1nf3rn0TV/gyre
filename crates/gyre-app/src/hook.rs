@@ -4,7 +4,8 @@
 //! Dedicated-thread low-level mouse & keyboard hooks (`WH_MOUSE_LL`, `WH_KEYBOARD_LL`).
 //! Prevents UI rendering or modal dialogs from stalling OS input hooks, blocks key auto-repeat,
 //! and forwards live cursor moves while the radial wheel is open.
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicUsize, Ordering::Relaxed};
+use crate::keys::{self, Key};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -24,15 +25,20 @@ static LAST_VK: AtomicU16 = AtomicU16::new(0);
 static DOWN_X: AtomicI32 = AtomicI32::new(0);
 static DOWN_Y: AtomicI32 = AtomicI32::new(0);
 
-/// The keys that open each wheel during a drag: Convert, Tools, Actions, Mine. 0 is no key.
-static KEYS: [AtomicU16; 4] = [AtomicU16::new(VK_SHIFT), AtomicU16::new(VK_CONTROL), AtomicU16::new(VK_MENU), AtomicU16::new(0)];
-static SHAKE: AtomicBool = AtomicBool::new(false);
+/// The keys that open each wheel during a drag: Convert, Tools, Actions, Mine. What has to be held with it is in the
+/// upper half, and 0 is no key.
+static KEYS: [AtomicU32; 4] = [AtomicU32::new(VK_SHIFT as u32), AtomicU32::new(VK_CONTROL as u32), AtomicU32::new(VK_MENU as u32), AtomicU32::new(0)];
+/// The wheel that a shake opens, counted from 1. 0 is none.
+static SHAKE: AtomicU16 = AtomicU16::new(0);
+/// Turning the mouse wheel during a drag opens it too.
+static SCROLL: AtomicBool = AtomicBool::new(false);
 /// The wheel stands open without a drag, so it hears the keyboard.
 static TYPING: AtomicBool = AtomicBool::new(false);
 
-pub fn keys(k: [u16; 4], shake: bool) {
-    KEYS.iter().zip(k).for_each(|(s, k)| s.store(k, Relaxed));
+pub fn keys(k: [Key; 4], shake: u16, scroll: bool) {
+    KEYS.iter().zip(k).for_each(|(s, k)| s.store(k.vk as u32 | (k.mods as u32) << 16, Relaxed));
     SHAKE.store(shake, Relaxed);
+    SCROLL.store(scroll, Relaxed);
 }
 
 pub fn set_typing(on: bool) {
@@ -104,18 +110,23 @@ fn canonical_vk(vk: u16) -> u16 {
     }
 }
 
+fn mode_for(keys: [u32; 4], canon: u16, held: u8) -> Option<usize> {
+    if canon == 0 { return None; }
+    // several keys together say exactly what they want. One key alone also works while Explorer's own keys are held
+    keys.iter().position(|k| *k >> 16 != 0 && *k as u16 == canon && (*k >> 16) as u8 == held).or_else(|| keys.iter().position(|k| *k == canon as u32))
+}
 fn mode_for_vk(canon: u16) -> Option<usize> {
-    KEYS.iter().position(|k| canon != 0 && k.load(Relaxed) == canon)
+    mode_for(std::array::from_fn(|i| KEYS[i].load(Relaxed)), canon, keys::held())
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let ms = &*(lp as *const MSLLHOOKSTRUCT);
         match wp as u32 {
-            WM_MOUSEMOVE if SHAKE.load(Relaxed) && LDOWN.load(Relaxed) && !WHEEL_OPEN.load(Relaxed) => {
+            WM_MOUSEMOVE if SHAKE.load(Relaxed) > 0 && LDOWN.load(Relaxed) && !WHEEL_OPEN.load(Relaxed) => {
                 thread_local!(static FELT: std::cell::RefCell<Shaken> = std::cell::RefCell::default());
                 if FELT.with(|f| f.borrow_mut().feel(ms.pt.x, ms.time)) {
-                    post(WM_APP_WHEEL_KEY, 0, 1);
+                    post(WM_APP_WHEEL_KEY, SHAKE.load(Relaxed).max(1) as usize - 1, 1);
                 }
             }
             WM_LBUTTONDOWN => {
@@ -135,6 +146,15 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
                 if WHEEL_OPEN.load(Relaxed) {
                     post(WM_APP_TURN, 0, (ms.mouseData >> 16) as i16 as isize);
                     return 1; // the window under the wheel must not scroll
+                }
+                if SCROLL.load(Relaxed) && LDOWN.load(Relaxed) {
+                    post(WM_APP_WHEEL_KEY, 0, 1);
+                }
+            }
+            WM_MBUTTONDOWN | WM_XBUTTONDOWN if LDOWN.load(Relaxed) || WHEEL_OPEN.load(Relaxed) => {
+                let vk = if wp as u32 == WM_MBUTTONDOWN { VK_MBUTTON } else { VK_MBUTTON + (ms.mouseData >> 16) as u16 };
+                if let Some(mode) = mode_for_vk(vk) {
+                    post(WM_APP_WHEEL_KEY, mode, 0);
                 }
             }
             WM_LBUTTONUP => {
@@ -156,8 +176,8 @@ fn heard(vk: u16) -> bool {
         return false;
     }
     if !TYPING.load(Relaxed) {
-        // during a drag the keyboard belongs to the drag, except for going to the next wheel
-        return vk == VK_TAB && mode_for_vk(vk).is_none();
+        // during a drag the keyboard belongs to the drag, except for going to the next wheel and looking at the file
+        return matches!(vk, VK_TAB | VK_SPACE) && mode_for_vk(vk).is_none();
     }
     let held = |k: u16| unsafe { GetAsyncKeyState(k as i32) } < 0;
     let free = !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN);
@@ -231,6 +251,18 @@ pub fn install(target: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_together_come_before_one_alone() {
+        let k = |t: &str| { let k = keys::read(t); k.vk as u32 | (k.mods as u32) << 16 };
+        let all = [k("q"), k("ctrl+q"), k("mouse4"), k("none")];
+        assert_eq!(mode_for(all, 0x51, 0), Some(0));
+        assert_eq!(mode_for(all, 0x51, keys::CTRL), Some(1));
+        assert_eq!(mode_for(all, 0x51, keys::SHIFT), Some(0), "Explorer's Shift may be held");
+        assert_eq!(mode_for(all, 5, 0), Some(2));
+        assert_eq!(mode_for(all, 0, 0), None);
+        assert_eq!(mode_for([k("shift"), k("ctrl"), k("alt"), 0], 0x10, keys::SHIFT), Some(0));
+    }
 
     #[test]
     fn a_shake_is_quick_and_goes_both_ways() {

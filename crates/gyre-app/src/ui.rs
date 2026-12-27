@@ -738,6 +738,17 @@ pub struct Ui {
     old_clip: Option<Area>,
 }
 
+/// How far a word from `x`, `w` wide, is under a marker: 0 is not at all.
+pub fn under(x: f32, w: f32, mx: f32, mw: f32) -> f32 {
+    let both = (x + w).min(mx + mw) - x.max(mx);
+    ((both / w.max(1.0)) * 1.6 - 0.3).clamp(0.0, 1.0)
+}
+
+/// A pen for a picture that is no window of its own.
+pub fn pen<'a>(gpu: &'a Gpu, text: &'a Text, s: f32) -> Pen<'a> {
+    Pen { d: &gpu.d2d, text, s }
+}
+
 impl Ui {
     pub fn new(scale: f32) -> Ui {
         Ui { scale, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, fields: vec![], beam: false, cursor: None, open: None, old_clip: None }
@@ -806,6 +817,11 @@ impl Ui {
     pub fn point(&self) {
         unsafe { SetCursor(LoadCursorW(None, if let Some(c) = self.cursor { c } else if self.beam { IDC_IBEAM } else if self.hand { IDC_HAND } else { IDC_ARROW }).ok()) };
     }
+    /// Every key that went down, for whoever listens to them all.
+    pub fn all_keys(&mut self) -> Vec<u16> {
+        self.input.chars.clear();
+        std::mem::take(&mut self.input.keys)
+    }
     pub fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let had = self.input.keys.contains(&k.0);
         self.input.keys.retain(|c| *c != k.0);
@@ -856,8 +872,7 @@ impl Ui {
         for (i, n) in names.iter().enumerate() {
             let (over, _, click) = self.touch(id + 10 + i as u32, area(cx, y, widths[i], h));
             // text turns to the other colour as the marker passes under it
-            let under = 1.0 - ((cx - x - 3.0 - mx).abs() / widths[i].max(1.0)).clamp(0.0, 1.0);
-            p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, paper, (under * 1.6 - 0.3).clamp(0.0, 1.0)), if over || i == at { 1.0 } else { 0.82 });
+            p.mid(n, 13.5, 600.0, cx + widths[i] / 2.0, y + h / 2.0, mix(ink, paper, under(cx - x - 3.0, widths[i], mx, mw)), if over || i == at { 1.0 } else { 0.82 });
             if click && i != at {
                 picked = Some(i);
             }
@@ -1091,6 +1106,8 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_MOUSEWHEEL => hear(Heard::Turn((wp.0 >> 16) as i16 as f32 / 120.0)),
         WM_KEYDOWN => hear(Heard::Key(wp.0 as u16)),
+        WM_MBUTTONDOWN => hear(Heard::Key(VK_MBUTTON.0)),
+        WM_XBUTTONDOWN => hear(Heard::Key(VK_MBUTTON.0 + (wp.0 >> 16) as u16)),
         WM_SYSKEYDOWN if wp.0 as u16 != VK_F4.0 => hear(Heard::Key(wp.0 as u16)),
         WM_CHAR => {
             // an emoji comes in two halves

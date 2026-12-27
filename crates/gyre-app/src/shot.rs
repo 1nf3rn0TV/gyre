@@ -102,6 +102,18 @@ pub fn shot(args: &[String]) -> Result<()> {
         picture: picture.as_ref().map(|p| &p.0),
         only: None,
     })?;
+    // --names "Convert,Tools,Actions:1" draws the row under the wheel
+    if let Some((l, on)) = arg(args, "--names").and_then(|n| n.split_once(':')) {
+        let names: Vec<String> = l.split(',').map(String::from).collect();
+        unsafe {
+            gpu.d2d.SetTarget(&c.bitmap);
+            gpu.d2d.BeginDraw();
+            let p = crate::ui::pen(&gpu, &text, 1.0);
+            crate::look::names(&p, &mut crate::ui::Ui::new(1.0), &dressed.skin.page, &names, on.parse().unwrap_or(0), (far / 2.0, far / 2.0 + num("--radius", far / 2.0 / 1.55) * 1.8), 1.0);
+            gpu.d2d.EndDraw(None, None)?;
+            gpu.d2d.SetTarget(None);
+        }
+    }
     let (mut px, w, h) = gpu.read(&tex)?;
     match &picture {
         // put the wheel over the desktop the way Windows does it

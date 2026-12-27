@@ -7,10 +7,17 @@ pub mod welcome;
 pub mod workshop;
 
 use crate::app::{send, Event};
-use crate::shell;
+use crate::{keys, options, shell};
 use crate::text::FALLBACK;
 use crate::ui::*;
 use gyre_tools::prefs::{self, How, Opt};
+
+thread_local! {
+    /// Lines that are being written.
+    static TYPED: std::cell::RefCell<std::collections::HashMap<&'static str, Field>> = std::cell::RefCell::default();
+    /// The setting that waits for a key.
+    static CATCH: std::cell::RefCell<Option<(&'static str, keys::Catch)>> = const { std::cell::RefCell::new(None) };
+}
 
 /// What a page draws on, and how it looks now.
 pub struct Sheet<'a, 'b> {
@@ -54,7 +61,11 @@ impl Sheet<'_, '_> {
         let now = prefs::get(o.key);
         let keep = |v: &str, done: bool| {
             prefs::set(o.key, v);
-            if done { send(Event::Changed); }
+            if done {
+                options::one_each(o.key, v);
+                if o.key.starts_with("app.sound") || o.key == "app.loud" { crate::sound::sample(); }
+                send(Event::Changed);
+            }
         };
         if let How::Switch = o.how {
             let on = now == "yes";
@@ -65,7 +76,8 @@ impl Sheet<'_, '_> {
         // the control stands on the right when there is room for it
         let side = w > 620.0;
         let cw = if side { (w * 0.46).min(380.0) } else { w };
-        let tall = self.words((x, y, if side { w - cw - 36.0 } else { w }), o.name, o.says);
+        let says = if o.key == "key.hotkey" && options::TAKEN.load(std::sync::atomic::Ordering::Relaxed) { "Another app has this one already. Choose other keys" } else { o.says };
+        let tall = self.words((x, y, if side { w - cw - 36.0 } else { w }), o.name, says);
         let (cx, cy) = if side { (x + w - cw, y) } else { (x, y + tall + 8.0) };
         let h = match &o.how {
             How::Pick(of) => {
@@ -101,6 +113,51 @@ impl Sheet<'_, '_> {
                 }
                 36.0
             }
+            How::Text(hint) => {
+                let me = id + 1;
+                let mut f = TYPED.with(|t| t.borrow_mut().remove(o.key)).unwrap_or_default();
+                if self.ui.focus != Some(me) && f.text != now { f = Field::new(&now); }
+                let had = self.ui.focus == Some(me);
+                if self.ui.field(self.p, me, area(cx, cy, cw, 42.0), &mut f, hint, 14.5, self.ink, self.paper) { prefs::set(o.key, f.text.trim()); }
+                if had && (self.ui.focus != Some(me) || self.ui.key(windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN)) {
+                    self.ui.focus = None;
+                    keep(f.text.trim(), true);
+                }
+                TYPED.with(|t| t.borrow_mut().insert(o.key, f));
+                42.0
+            }
+            How::Key(anywhere) => {
+                let mine = CATCH.with(|c| c.borrow().as_ref().is_some_and(|c| c.0 == o.key));
+                let has = now != "none" && !mine;
+                let a = area(cx, cy, cw - if has { 42.0 } else { 0.0 }, 38.0);
+                let (over, held, click) = self.ui.touch(id, a);
+                let g = self.ui.flow(id + 1, over as i32 as f32, 260.0, 30.0);
+                let on = self.ui.flow(id + 2, mine as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
+                let k = self.ui.flow(id + 3, held as i32 as f32, 700.0, 30.0) * 1.5;
+                self.p.fill(area(a.x + k, a.y + k / 2.0, a.w - k * 2.0, a.h - k), 19.0, self.ink, 0.10 + 0.06 * g + 0.84 * on);
+                let words = if mine { if *anywhere { "Press the keys" } else { "Press a key" }.to_string() } else { keys::show(keys::read(&now)) };
+                self.p.mid(&words, 14.0, 600.0, a.x + a.w / 2.0, a.y + a.h / 2.0, mix(self.ink, self.paper, on), if has || mine { 1.0 } else { 0.84 });
+                if mine {
+                    let pressed = self.ui.all_keys();
+                    let got = CATCH.with(|c| c.borrow_mut().as_mut().and_then(|c| c.1.look(&pressed, keys::held(), *anywhere)));
+                    let end = match got {
+                        Some(k) if k == keys::read("key27") => true,
+                        Some(k) => { keep(&keys::write(k), true); true }
+                        // a click anywhere else means never mind
+                        None => pressed.contains(&27) || (self.ui.input.hit && !over),
+                    };
+                    if end { CATCH.with(|c| *c.borrow_mut() = None); }
+                } else if click {
+                    CATCH.with(|c| *c.borrow_mut() = Some((o.key, keys::Catch::default())));
+                }
+                if has {
+                    let c = area(a.x + a.w + 6.0, cy, 36.0, 38.0);
+                    let over = self.ui.touch(id + 4, c);
+                    self.p.cross(c.x + 18.0, c.y + 19.0, 4.5, self.ink, if over.0 { 1.0 } else { 0.8 });
+                    if over.2 { keep("none", true); }
+                }
+                38.0
+            }
             How::Switch => 0.0,
         };
         if side { tall.max(h) + 24.0 } else { tall + 8.0 + h + 24.0 }
@@ -110,7 +167,7 @@ impl Sheet<'_, '_> {
     pub fn opts(&mut self, id: u32, (x, y, w): (f32, f32, f32), of: &'static [Opt]) -> f32 {
         let mut y = y;
         for (i, o) in of.iter().enumerate() {
-            if o.key == "save.folder" && prefs::get("save.where") != "folder" { continue; }
+            if !options::shown(o.key) { continue; }
             y += self.opt(id + i as u32 * 60, (x, y, w), o);
         }
         y

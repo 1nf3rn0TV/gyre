@@ -2,6 +2,7 @@
 
 use crate::gpu::{Behind, Canvas, Frame, Gpu};
 use crate::text::{rgba, Text};
+use crate::ui::{area, colours, mix, under, Area, Pen, Ui};
 use anyhow::Result;
 use gyre_skin::Skin;
 use gyre_wheel::Wheel;
@@ -15,6 +16,27 @@ use windows_numerics::Vector2;
 pub struct Dressed {
     pub skin: Skin,
     pub ps: ID3D11PixelShader,
+}
+
+/// The names of the other wheels, in a row under the wheel. `at` is the middle of the row. Gives where each one is.
+#[allow(clippy::too_many_arguments)]
+pub fn names(p: &Pen, ui: &mut Ui, page: &gyre_skin::Page, names: &[String], on: usize, at: (f32, f32), solid: f32) -> Vec<Area> {
+    let (ink, paper) = colours(page);
+    let (h, size) = (34.0, 13.5);
+    let wide: Vec<f32> = names.iter().map(|n| p.wide(n, size, 600.0) + 30.0).collect();
+    let all: f32 = wide.iter().sum();
+    let row = area(at.0 - all / 2.0 - 3.0, at.1 - h / 2.0, all + 6.0, h);
+    p.fill(row, h, paper, 0.90 * solid);
+    p.ring(row, h, 1.0, ink, 0.16 * solid);
+    let left: f32 = wide[..on.min(wide.len())].iter().sum();
+    let (mx, mw) = (ui.flow(1, left, 330.0, 30.0), ui.flow(2, wide.get(on).copied().unwrap_or(0.0), 330.0, 30.0));
+    p.fill(area(row.x + 3.0 + mx, row.y + 3.0, mw, h - 6.0), h, ink, solid);
+    let mut x = row.x + 3.0;
+    names.iter().zip(&wide).map(|(n, w)| {
+        p.mid(n, size, 600.0, x + w / 2.0, at.1, mix(ink, paper, under(x - row.x - 3.0, *w, mx, mw)), solid * 0.96);
+        x += w;
+        area(x - w, row.y, *w, h)
+    }).collect()
 }
 
 pub struct Look<'a> {

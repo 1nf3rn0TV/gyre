@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows_numerics::Matrix3x2;
 
 pub struct Surface {
     swap: IDXGISwapChain2,
@@ -17,7 +18,8 @@ pub struct Surface {
     pub size: (u32, u32),
     comp: IDCompositionDevice,
     _target: IDCompositionTarget,
-    _visual: IDCompositionVisual,
+    visual: IDCompositionVisual,
+    veil: Option<IDCompositionEffectGroup>,
 }
 
 impl Surface {
@@ -46,7 +48,7 @@ impl Surface {
             visual.SetContent(&swap)?;
             target.SetRoot(&visual)?;
             comp.Commit()?;
-            Ok(Surface { swap, canvas: None, ready, size: (w, h), comp, _target: target, _visual: visual })
+            Ok(Surface { swap, canvas: None, ready, size: (w, h), comp, _target: target, visual, veil: None })
         }
     }
 
@@ -76,6 +78,25 @@ impl Surface {
 
     pub fn texture(&self) -> Result<ID3D11Texture2D> {
         Ok(unsafe { self.swap.GetBuffer(0)? })
+    }
+
+    /// Show the whole picture smaller, turned, lower or fainter. Takes effect with the next picture.
+    pub fn pose(&mut self, scale: f32, turn: f32, down: f32, solid: f32) -> Result<()> {
+        let (cx, cy) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        let (s, c) = (turn.sin() * scale, turn.cos() * scale);
+        // around its middle
+        let m = Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: cx - cx * c + cy * s, M32: cy - cx * s - cy * c + down };
+        unsafe {
+            self.visual.SetTransform2(&m)?;
+            if self.veil.is_none() {
+                if solid >= 1.0 { return Ok(()); }
+                let g = self.comp.CreateEffectGroup()?;
+                self.visual.SetEffect(&g)?;
+                self.veil = Some(g);
+            }
+            if let Some(g) = &self.veil { g.SetOpacity2(solid.clamp(0.0, 1.0))?; }
+        }
+        Ok(())
     }
 
     pub fn present(&self) -> Result<()> {

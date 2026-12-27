@@ -6,10 +6,12 @@ use crate::look::{draw, Dressed, Look};
 use crate::surface::Surface;
 use crate::text::Text;
 use crate::words::tr;
+use crate::ui::{area, Area, Ui};
 use crate::{desk, hook, sound};
 use anyhow::Result;
 use gyre_tools::kind::kind_of;
 use gyre_tools::menu::{self, Page, Slice};
+use gyre_tools::prefs;
 use gyre_wheel::{Phase, Wheel};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -26,6 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const REACH: f32 = 2.08;
 /// How far the outer ring reaches.
 const EDGE: f32 = 1.64;
+/// How far below the middle the names of the other wheels are.
+const ROW: f32 = 1.80;
+/// Resting this long on a name goes to that wheel.
+const LOOK: Duration = Duration::from_millis(110);
 /// Windows normally reports a drag within a few milliseconds of the pointer moving over a new window.
 const NO_FILES: Duration = Duration::from_millis(180);
 /// Work that takes longer than this moves to a card in the corner.
@@ -82,6 +88,10 @@ pub struct Overlay {
     note: (String, String),
     /// The button went up but no drop has arrived yet.
     up: Option<Instant>,
+    /// The names under the wheel: how they move, where they are, and since when the pointer is on one.
+    ui: Ui,
+    names: Vec<Area>,
+    on_name: Option<(usize, Instant)>,
 }
 
 pub fn cursor() -> (i32, i32) {
@@ -202,6 +212,9 @@ impl Overlay {
             job: None,
             note: Default::default(),
             up: None,
+            ui: Ui::new(1.0),
+            names: vec![],
+            on_name: None,
         })
     }
 
@@ -217,8 +230,9 @@ impl Overlay {
         let half = (radius * REACH).ceil() as i32;
         // the whole wheel stays on this screen, with its outer ring
         let edge = (radius * EDGE) as i32;
-        let keep = |v: i32, lo: i32, hi: i32| if hi - lo < edge * 2 { (lo + hi) / 2 } else { v.clamp(lo + edge, hi - edge) };
-        self.centre = (keep(p.0, area.left, area.right), keep(p.1, area.top, area.bottom));
+        let low = if prefs::on("wheel.pills") { ((radius * ROW) + 24.0 * scale) as i32 } else { edge };
+        let keep = |v: i32, lo: i32, hi: i32, low: i32| if hi - lo < edge + low { (lo + edge + hi - low) / 2 } else { v.clamp(lo + edge, hi - low) };
+        self.centre = (keep(p.0, area.left, area.right, edge), keep(p.1, area.top, area.bottom, low));
         (self.start, self.radius, self.scale, self.page) = (p, radius, scale, page);
         let (x, y) = (self.centre.0 - half, self.centre.1 - half);
         self.surface.resize(gpu, half as u32 * 2, half as u32 * 2)?;
@@ -274,6 +288,9 @@ impl Overlay {
         self.wheel = Wheel::new(0, dress.skin.shape.twist);
         self.wheel.hold = true;
         self.wheel.still = no_motion();
+        self.wheel.quick = (prefs::num("wheel.speed") as f32 / 100.0).clamp(0.3, 3.0);
+        (self.names, self.on_name) = (vec![], None);
+        self.ui = Ui::new(self.scale);
         self.job = None;
         self.note = Default::default();
         let page = (0..4).map(|i| (self.page + i) % 4).find(|p| self.pages.contains(p)).unwrap_or(2);
@@ -325,6 +342,14 @@ impl Overlay {
         }
     }
 
+    /// Which name under the wheel is at this place on the screen.
+    fn name_at(&self, p: (i32, i32)) -> Option<usize> {
+        let half = self.surface.size.0 as i32 / 2;
+        let at = ((p.0 - self.centre.0 + half) as f32 / self.scale, (p.1 - self.centre.1 + half) as f32 / self.scale);
+        // a little room around them, so the way there need not be exact
+        self.names.iter().position(|a| area(a.x, a.y - 8.0, a.w, a.h + 40.0).has(at)).and_then(|i| self.pages.get(i).copied())
+    }
+
     /// The slice, or the choice on its ring, that is picked now.
     fn picked(&self) -> Option<&Slice> {
         let s = self.slices.get(self.wheel.picked?)?;
@@ -335,6 +360,11 @@ impl Overlay {
     pub fn choose(&mut self, p: (i32, i32)) -> Option<(Slice, Vec<PathBuf>)> {
         self.up = None;
         if !self.picking() {
+            return None;
+        }
+        if let Some(page) = self.name_at(p) {
+            // a click on a name goes there. A file that is dropped on one was let go outside
+            if self.click { self.turn_to(page) } else { self.close() }
             return None;
         }
         self.moved(p);
@@ -382,7 +412,7 @@ impl Overlay {
                 let back = unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } < 0;
                 self.turn(if back { 1 } else { -1 });
             }
-            _ if !self.click => {}
+            _ if !self.click && vk != VK_SPACE.0 => {}
             VK_LEFT => self.wheel.walk(-1, 0, x, y),
             VK_RIGHT => self.wheel.walk(1, 0, x, y),
             VK_UP => self.wheel.walk(0, 1, x, y),
@@ -443,6 +473,19 @@ impl Overlay {
         None
     }
 
+    /// A file is held over the open wheel.
+    pub fn dragging(&self) -> bool {
+        !self.click && self.on == On::Open
+    }
+
+    /// A place next to the wheel with room for a window.
+    pub fn beside(&self) -> (i32, i32) {
+        let (s, _) = screen_at(self.centre);
+        let far = (self.radius * 1.7) as i32 + (210.0 * self.scale) as i32;
+        let right = s.right - self.centre.0 >= self.centre.0 - s.left;
+        (if right { (self.centre.0 + far).min(s.right) } else { (self.centre.0 - far).max(s.left) }, self.centre.1)
+    }
+
     pub fn released(&mut self) {
         if !self.click && self.picking() {
             self.up = Some(Instant::now());
@@ -501,7 +544,18 @@ impl Overlay {
         self.time += dt.min(0.1) * dress.skin.number("speed");
         let p = cursor();
         self.moved(p);
-        let (x, y) = self.local(p);
+        let (mut x, mut y) = self.local(p);
+        // on the names nothing of the wheel is meant
+        match self.name_at(p).filter(|_| self.picking()) {
+            Some(page) => {
+                (x, y) = (0.0, 0.0);
+                match self.on_name {
+                    Some((n, t)) if n == page => if t.elapsed() > LOOK { self.turn_to(page) },
+                    _ => self.on_name = Some((page, Instant::now())),
+                }
+            }
+            None => self.on_name = None,
+        }
         if self.up.is_some_and(|t| t.elapsed().as_millis() > 60) {
             self.up = None;
             self.close();
@@ -567,15 +621,29 @@ impl Overlay {
             _ => (tr(&self.note.0).into_owned(), tr(&self.note.1).into_owned()),
         };
         let dots = self.pages.iter().position(|p| *p == self.page).filter(|_| self.wheel.phase == Phase::Open).map(|i| (i, self.pages.len()));
+        let pills = prefs::on("wheel.pills") && self.pages.len() > 1;
+        let style = prefs::get("wheel.opening");
+        // other ways to open show the finished wheel and move the whole picture
+        let t = self.wheel.open.x;
+        let mut whole;
+        let wheel = if style == "own" { &self.wheel } else { whole = self.wheel.clone(); whole.open = gyre_wheel::Spring::at(1.0); &whole };
+        let solid = (t * 1.6).clamp(0.0, 1.0);
+        match style.as_str() {
+            "grow" => self.surface.pose(0.55 + 0.45 * t, 0.0, 0.0, solid)?,
+            "rise" => self.surface.pose(0.92 + 0.08 * t, 0.0, (1.0 - t) * self.radius * 0.55, solid)?,
+            "spin" => self.surface.pose(0.7 + 0.3 * t, (t - 1.0) * 2.4, 0.0, solid)?,
+            "fade" => self.surface.pose(1.0, 0.0, 0.0, t.clamp(0.0, 1.0))?,
+            _ => self.surface.pose(1.0, 0.0, 0.0, 1.0)?,
+        }
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [0.0; 4]);
         let half = c.size.0 as f32 / 2.0;
         draw(gpu, text, c, &Look {
             dress,
-            wheel: &self.wheel,
+            wheel,
             labels: &self.labels,
             ring: &self.ring,
-            page: dots,
+            page: dots.filter(|_| !pills),
             centre: (&bold, &plain),
             at: (half, half),
             radius: self.radius,
@@ -584,6 +652,23 @@ impl Overlay {
             picture: self.picture.as_ref(),
             only: None,
         })?;
+        if pills {
+            self.ui.dt = dt.min(0.05);
+            let open = self.ui.flow(9, (self.wheel.phase == Phase::Open) as i32 as f32, 210.0, 28.0) * ((t - 0.4) / 0.5).clamp(0.0, 1.0);
+            let names: Vec<String> = self.pages.iter().map(|p| tr(Page::ALL[*p].name()).into_owned()).collect();
+            let on = self.pages.iter().position(|p| *p == self.page).unwrap_or(0);
+            let p = crate::ui::pen(gpu, text, self.scale);
+            unsafe {
+                gpu.d2d.SetTarget(&c.bitmap);
+                gpu.d2d.BeginDraw();
+                let at = (half / self.scale, (half + self.radius * ROW) / self.scale + (1.0 - open) * 10.0);
+                let places = crate::look::names(&p, &mut self.ui, &dress.skin.page, &names, on, at, open.clamp(0.0, 1.0));
+                let end = gpu.d2d.EndDraw(None, None);
+                gpu.d2d.SetTarget(None);
+                end?;
+                if self.names.is_empty() && open > 0.5 { self.names = places; }
+            }
+        }
         self.surface.present()?;
         Ok(long)
     }

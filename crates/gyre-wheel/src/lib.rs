@@ -119,6 +119,8 @@ pub struct Wheel {
     pub still: bool,
     /// Nothing can be picked yet, because the pointer has not moved since the wheel opened.
     pub hold: bool,
+    /// How fast it opens and closes. 1 is the usual pace.
+    pub quick: f32,
 }
 
 impl Wheel {
@@ -142,6 +144,7 @@ impl Wheel {
             since: 0.0,
             still: false,
             hold: false,
+            quick: 1.0,
         }
     }
 
@@ -307,7 +310,7 @@ impl Wheel {
 
     /// True once a closing wheel can no longer be seen.
     pub fn gone(&self) -> bool {
-        self.phase == Phase::Closing && (self.open.x < 0.02 || self.since > 0.6)
+        self.phase == Phase::Closing && (self.open.x < 0.02 || self.since > 0.6 / self.quick.min(1.0))
     }
 
     /// Move everything forward. The pointer is read every frame, so the wheel never lags behind a slow message.
@@ -337,10 +340,13 @@ impl Wheel {
         let n = (dt.min(0.05) / 0.004).ceil().max(1.0) as usize;
         let d = dt.min(0.05) / n as f32;
         for _ in 0..n {
-            if self.phase == Phase::Closing {
-                self.open.step(0.0, 260.0, 30.0, d);
-            } else {
-                self.open.step(open, 190.0, 18.5, d);
+            for _ in 0..2 {
+                let d = d * self.quick / 2.0;
+                if self.phase == Phase::Closing {
+                    self.open.step(0.0, 260.0, 30.0, d);
+                } else {
+                    self.open.step(open, 190.0, 18.5, d);
+                }
             }
             self.mouse_on.step(on, 70.0, 16.0, d);
             self.mouse[0].step(x, 320.0, 32.0, d);

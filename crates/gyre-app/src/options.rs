@@ -1,26 +1,37 @@
 //! The app's own settings. They sit in the same table as those of the tools, so every page is drawn the same way.
 
+use crate::keys;
 use gyre_tools::prefs::{self, pick, slide, switch, How, Opt};
 
-const KEYS: &[(&str, &str)] = &[("shift", "Shift"), ("ctrl", "Ctrl"), ("alt", "Alt"), ("space", "Space"), ("tab", "Tab"), ("q", "Q"), ("w", "W"), ("e", "E"), ("none", "None")];
+const fn key(key: &'static str, name: &'static str, says: &'static str, usual: &'static str) -> Opt {
+    Opt { key, name, says, how: How::Key(false), usual }
+}
+const WHEELS: &[(&str, &str)] = &[("no", "Off"), ("yes", "Convert"), ("tools", "Tools"), ("actions", "Actions"), ("mine", "Your own")];
 
 pub static GENERAL: &[Opt] = &[
     pick("app.language", "Language", "", "auto", &[("auto", "Like Windows"), ("en", "English"), ("fr", "Français")]),
     pick("app.updates", "Updates", "Gyre asks GitHub for the newest version. Nothing about you is sent", "auto", &[("auto", "Automatic"), ("ask", "Tell me first"), ("off", "Off")]),
     switch("app.news", "Messages from the maker", "A small card now and then, with news about Gyre", "yes"),
-    switch("app.sounds", "Sounds", "A soft tick on every slice, and a tone when work is done", "no"),
+    switch("app.sounds", "Sounds", "A tick on every slice, and a tone when work is done", "no"),
+    pick("app.sound", "Which sounds", "You hear each one when you choose it", "soft", &[("soft", "Soft"), ("wood", "Wood"), ("glass", "Glass"), ("bubble", "Bubble"), ("click", "Click")]),
+    slide("app.loud", "How loud", "", "60", 10.0, 100.0, 5.0, "%"),
 ];
 pub static OPENING: &[Opt] = &[
-    pick("key.convert", "Convert wheel", "Pressed while you hold a file", "shift", KEYS),
-    pick("key.tools", "Tools wheel", "", "ctrl", KEYS),
-    pick("key.actions", "Actions wheel", "", "alt", KEYS),
-    pick("key.mine", "Your own wheel", "Once you have made a slice of your own", "none", KEYS),
-    switch("wheel.shake", "Shake to open", "Shake a file you are dragging and the wheel opens, no key needed", "no"),
-    switch("wheel.hotkey", "Ctrl + Alt + Space", "Opens the wheel for the files picked in Explorer, or for what you copied", "yes"),
+    key("key.convert", "Convert wheel", "Pressed while you hold a file. Any key, several together, or a side button of the mouse", "shift"),
+    key("key.tools", "Tools wheel", "", "ctrl"),
+    key("key.actions", "Actions wheel", "", "alt"),
+    key("key.mine", "Your own wheel", "Once you have made a slice of your own", "none"),
+    Opt { key: "key.hotkey", name: "Without dragging", says: "Opens the wheel for the files picked in Explorer, or for what you copied", how: How::Key(true), usual: "ctrl+alt+space" },
+    pick("wheel.shake", "Shake to open", "Shake a file you are dragging and this wheel opens, no key needed", "no", WHEELS),
+    switch("wheel.scroll", "Scroll to open", "Turn the mouse wheel while you hold a file", "no"),
+    switch("wheel.pills", "Names under the wheel", "Move a file over a name to change to that wheel", "yes"),
+    pick("wheel.opening", "How it opens", "", "own", &[("own", "As the skin does"), ("grow", "Grow"), ("rise", "Rise"), ("spin", "Spin in"), ("fade", "Fade")]),
+    slide("wheel.speed", "How fast it opens", "", "100", 50.0, 200.0, 10.0, "%"),
 ];
 pub static SAVING: &[Opt] = &[
     pick("save.where", "Save results", "", "beside", &[("beside", "Next to the file"), ("folder", "In one folder"), ("ask", "Ask every time"), ("replace", "Replace the file")]),
     Opt { key: "save.folder", name: "That folder", says: "Used when results go in one folder", how: How::Folder, usual: "" },
+    Opt { key: "save.name", name: "Names of results", says: "{name} is the name of the file and {word} says what was done. {date} and {time} work too", how: How::Text("{name} {word}"), usual: "" },
     switch("save.copy", "Copy the result too", "So you can paste it right away", "no"),
     switch("save.show", "Show it in its folder", "Opens the folder when work is done", "no"),
     Opt { key: "save.found", name: "Things from the web", says: "Pictures and links dragged from a browser are saved here first. Empty means Downloads", how: How::Folder, usual: "" },
@@ -33,21 +44,32 @@ pub fn start() {
     prefs::also(ALL);
 }
 
+/// Settings that mean nothing until another one is turned on.
+pub fn shown(key: &str) -> bool {
+    match key {
+        "save.folder" => prefs::get("save.where") == "folder",
+        "app.sound" | "app.loud" => prefs::on("app.sounds"),
+        _ => true,
+    }
+}
+
+/// Two wheels can not open with the same key: the one that had it before gives it up.
+pub fn one_each(key: &str, value: &str) {
+    if value == "none" || !key.starts_with("key.") { return; }
+    for o in OPENING.iter().filter(|o| matches!(o.how, How::Key(_)) && o.key != key) {
+        if prefs::get(o.key) == value { prefs::set(o.key, "none"); }
+    }
+}
+
+/// Another app has the shortcut for the wheel already.
+pub static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Call after settings were read or changed.
 pub fn apply() {
     crate::words::choose(&prefs::get("app.language"));
-    let k = |n: &str| match prefs::get(n).as_str() {
-        "shift" => 0x10,
-        "ctrl" => 0x11,
-        "alt" => 0x12,
-        "space" => 0x20,
-        "tab" => 0x09,
-        "q" => 0x51,
-        "w" => 0x57,
-        "e" => 0x45,
-        _ => 0,
-    };
-    crate::hook::keys([k("key.convert"), k("key.tools"), k("key.actions"), k("key.mine")], prefs::on("wheel.shake"));
+    let k = |n: &str| keys::read(&prefs::get(n));
+    let shake = WHEELS.iter().position(|w| w.0 == prefs::get("wheel.shake")).unwrap_or(0);
+    crate::hook::keys([k("key.convert"), k("key.tools"), k("key.actions"), k("key.mine")], shake as u16, prefs::on("wheel.scroll"));
 }
 
 #[cfg(test)]

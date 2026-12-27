@@ -25,7 +25,7 @@ use crate::news::News;
 use crate::notes::{self, Note};
 use crate::setup::{self, Plan};
 use crate::shelf::Shelf;
-use crate::{ask, desk, hook, options, shell, update};
+use crate::{ask, desk, hook, keys, options, shell, update};
 use anyhow::{Context, Result};
 use gyre_skin::Skin;
 use gyre_tools::menu::{self, Slice};
@@ -43,7 +43,6 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject, INFINITE};
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MAIN: PCWSTR = w!("GyreMain");
@@ -178,6 +177,8 @@ pub struct App {
     waiting: Vec<PathBuf>,
     waited: Option<Instant>,
     alone: bool,
+    /// The window that shows the file while it is dragged.
+    peek: Option<isize>,
 }
 
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -333,7 +334,7 @@ impl App {
         HOME.store(main.0 as isize, Relaxed);
         let overlay = Overlay::new(&gpu, floating(WHEEL)?)?;
         if alone {
-            return Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone });
+            return Ok(App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone, peek: None });
         }
         drops::register(main.0 as usize, overlay.hwnd.0 as usize).map_err(anyhow::Error::msg)?;
         hook::install(main.0 as usize);
@@ -345,7 +346,7 @@ impl App {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
         });
-        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone };
+        let app = App { gpu, text: Text::new()?, settings, dress, main, overlay, cards: vec![], studio: None, panels: vec![], waiting: vec![], waited: None, alone, peek: None };
         app.apply();
         Ok(app)
     }
@@ -353,12 +354,10 @@ impl App {
     /// Settings that Windows has to know about.
     fn apply(&self) {
         options::apply();
-        unsafe {
-            let _ = UnregisterHotKey(Some(self.main), 1);
-            if prefs::on("wheel.hotkey") && RegisterHotKey(Some(self.main), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
-                log("Ctrl + Alt + Space belongs to another app");
-            }
-        }
+        let k = keys::read(&prefs::get("key.hotkey"));
+        let free = keys::claim(self.main, 1, k);
+        options::TAKEN.store(!free, Relaxed);
+        if !free { log(&format!("{} belongs to another app", keys::show(k))); }
     }
 
     fn handle(&mut self, e: Event) -> Result<()> {
@@ -367,7 +366,7 @@ impl App {
             Event::Key(_) => {}
             Event::Typed(k) => {
                 if let Some((s, f)) = self.overlay.typed(k) {
-                    self.act(&s, f)?;
+                    if self.overlay.dragging() { self.look_at(f)?; } else { self.act(&s, f)?; }
                 }
             }
             Event::Hotkey if self.overlay.on == On::Hidden => self.hotkey()?,
@@ -527,6 +526,24 @@ impl App {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Space during a drag shows the file next to the wheel, and Space again puts it away.
+    fn look_at(&mut self, files: Vec<PathBuf>) -> Result<()> {
+        if let Some(h) = self.peek.take() {
+            send(Event::Closed(h));
+            return Ok(());
+        }
+        let Some(f) = files.into_iter().find(|f| Float::can(f)) else { return Ok(()) };
+        let mut p = Float::new(&self.gpu, f, Some(self.overlay.beside()))?;
+        p.frame(&self.gpu, &self.text, &self.dress)?;
+        let h = p.win().hwnd;
+        // the drag would end if another window came to the front
+        unsafe { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
+        p.win().stir();
+        self.peek = Some(h.0 as isize);
+        self.panels.push(Box::new(p));
         Ok(())
     }
 
@@ -955,6 +972,9 @@ impl App {
 
     fn idle(&mut self) -> Result<()> {
         self.overlay.idle(&self.gpu);
+        if self.overlay.on == On::Hidden {
+            if let Some(h) = self.peek.take() { send(Event::Closed(h)); }
+        }
         if self.waited.is_some_and(|t| t.elapsed() > TOGETHER) {
             self.waited = None;
             let files = std::mem::take(&mut self.waiting);
