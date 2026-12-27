@@ -57,7 +57,7 @@ export function hero() {
     const [x, y, r] = [stage.at[0], stage.at[1] + lenis.scroll, stage.radius * REACH];
     w.subs = list.map((s, i) => {
       const mid = (i / list.length) * TAU - w.twist * 0.42, half = (s.subs.length * TAU) / Math.max(s.subs.length, 8) / 4;
-      for (let a = -half; a <= half; a += 0.1) { const px = x + Math.sin(mid + a) * r, py = y - Math.cos(mid + a) * r; if (px < 4 || px > innerWidth - 4 || py < 80) return 0; }
+      for (let a = -half; a <= half; a += 0.1) { const px = x + Math.sin(mid + a) * r, py = y - Math.cos(mid + a) * r; if (px < 4 || px > innerWidth - 4 || py < 62) return 0; }
       return s.subs.length;
     });
   }

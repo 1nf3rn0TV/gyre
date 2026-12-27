@@ -137,7 +137,7 @@ export function draw(ctx, { skin, wheel, labels = [], ring = [], centre = ['', '
     }
     for (let i = 0; fan && i < fan.count; i++) {
       frame[SLICES + i * 4 + 2] = clamp(fan.heat[i].x, -0.1, 1.25);
-      put(ring[i], small(fan.sides), wheel.fanLabel(i, skin.label_radius, skin.open_turn), 2 * Math.sin(Math.PI / fan.sides / 2) * 1.38, 0.46, 0.6, SLICES + i * 4 + 3);
+      put(ring[i], small(fan.sides), wheel.fanLabel(i, skin.label_radius, skin.open_turn), 2 * Math.sin(Math.PI / fan.sides / 2) * 1.38, 0.43, 0.6, SLICES + i * 4 + 3);
     }
   }
   frame.set(skin.uniforms(), VARS);

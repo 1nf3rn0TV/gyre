@@ -305,10 +305,21 @@ pub struct Win {
     pub lively: bool,
 }
 
+/// A debug build can pretend to be on a screen with larger pixels, for pictures and to see how things hold up there.
+fn pretend() -> Option<f32> {
+    std::env::var("GYRE_SCALE").ok().filter(|_| cfg!(debug_assertions)).and_then(|s| s.parse().ok())
+}
+
+/// How large Windows wants things in this window.
+pub fn scale_of(h: HWND) -> f32 {
+    pretend().unwrap_or_else(|| unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as f32 / 96.0 })
+}
+
 impl Win {
     /// `size` is the inside, in the window's own units. `near` puts it around a point, or else in the middle of the screen.
     pub fn new(gpu: &Gpu, title: &str, size: (f32, f32), least: (f32, f32), near: Option<(i32, i32)>, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE) -> Result<Win> {
-        let (screen, scale) = screen_at(near.unwrap_or_else(cursor));
+        let (mut screen, mut scale) = screen_at(near.unwrap_or_else(cursor));
+        if let Some(s) = pretend() { (screen, scale) = (RECT { left: 0, top: 0, right: 8000, bottom: 8000 }, s); }
         let mut r = RECT { left: 0, top: 0, right: (size.0 * scale) as i32, bottom: (size.1 * scale) as i32 };
         unsafe { windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(&mut r, style, false, ex, (scale * 96.0) as u32)? };
         let (sw, sh) = (screen.right - screen.left, screen.bottom - screen.top);
@@ -372,7 +383,7 @@ impl Win {
         let mut r = RECT::default();
         unsafe {
             GetClientRect(self.hwnd, &mut r)?;
-            self.ui.scale = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+            self.ui.scale = scale_of(self.hwnd);
         }
         if r.right > 0 && r.bottom > 0 {
             self.surface.resize(gpu, r.right as u32, r.bottom as u32)?;
@@ -1096,7 +1107,7 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
         WM_CLOSE => app::send(app::Event::Closed(h.0 as isize)),
         WM_ERASEBKGND => return LRESULT(1),
         WM_GETMINMAXINFO => {
-            let s = windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as f32 / 96.0;
+            let s = scale_of(h);
             let i = &mut *(lp.0 as *mut MINMAXINFO);
             let least = GetWindowLongPtrW(h, GWLP_USERDATA);
             if least != 0 {

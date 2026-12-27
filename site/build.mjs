@@ -10,8 +10,9 @@ import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { home, notFound, shell, skinsPage } from './src/pages.mjs';
+import { falls, home, notFound, shell, skinsPage, workshopPage } from './src/pages.mjs';
 import { docsPages } from './src/docs.mjs';
+import { messages, newsPage, notes } from './src/news.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 process.chdir(here);
@@ -28,6 +29,13 @@ async function make() {
   for (const s of skins) writeFileSync(`dist/data/${s.id}.json`, JSON.stringify(s));
   cpSync('data/prompt.txt', 'dist/data/prompt.txt');
   if (existsSync('data/checker.wasm')) cpSync('data/checker.wasm', 'dist/data/checker.wasm');
+
+  // the app reads these too: the list of the workshop, its skins, and the messages from the maker
+  cpSync('data/workshop', 'dist/workshop', { recursive: true });
+  const shop = JSON.parse(readFileSync('data/workshop/index.json', 'utf8')).skins.sort((a, b) => b.added.localeCompare(a.added) || a.name.localeCompare(b.name));
+  const news = notes();
+  writeFileSync('dist/news.json', JSON.stringify(messages(news)));
+  if (existsSync('../news')) cpSync('../news', 'dist/news', { recursive: true, filter: (f) => !f.endsWith('.md') });
 
   const { metafile } = await build({
     entryPoints: { main: 'src/main.js', style: 'src/style.css' },
@@ -58,8 +66,10 @@ async function make() {
     writeFileSync(join('dist', path), shell({ ...page, path: path.replace(/index\.html$/, ''), root, stamp, css, scripts: scriptsFor(page.kind) }));
     if (!page.hidden) urls.push(path.replace(/index\.html$/, ''));
   };
-  put('index.html', home(skins));
+  put('index.html', home(skins, shop));
   put('skins/index.html', skinsPage(skins));
+  put('workshop/index.html', workshopPage(shop));
+  put('news/index.html', newsPage(news, falls));
   const { pages, search } = await docsPages();
   for (const p of pages) put(p.file, p);
   put('404.html', notFound());
@@ -68,7 +78,7 @@ async function make() {
   const { SITE } = await import('./src/pages.mjs');
   writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
   writeFileSync('dist/.nojekyll', '');
-  links(pages.length + 3);
+  links(pages.length + 5);
 }
 
 /** Every link and file a page names has to exist. */
@@ -78,12 +88,12 @@ function links(count) {
   for (const f of files.filter((f) => f.endsWith('.html') && f !== '404.html')) {
     const html = readFileSync(join('dist', f), 'utf8');
     for (const [, to] of html.matchAll(/[\s-](?:href|src|poster)="([^"]+)"/g)) {
-      if (/^(https?:|mailto:|data:)/.test(to)) continue;
+      if (/^(https?:|mailto:|data:|gyre:)/.test(to)) continue;
       const [path, hash] = to.split('?')[0].split('#');
       const file = path ? join('dist', dirname(f), path) : join('dist', f);
       const real = existsSync(file) && statSync(file).isDirectory() ? join(file, 'index.html') : file;
       if (!existsSync(real)) wrong.push(`${f}: ${to}`);
-      else if (hash && real.endsWith('.html') && !new RegExp(`\\sid="${hash}"`).test(readFileSync(real, 'utf8'))) wrong.push(`${f}: ${to} (no such heading)`);
+      else if (hash && real.endsWith('.html') && !new RegExp(`\\s(?:data-)?id="${hash}"`).test(readFileSync(real, 'utf8'))) wrong.push(`${f}: ${to} (no such heading)`);
     }
   }
   if (wrong.length) throw new Error(`links that lead nowhere:\n${[...new Set(wrong)].join('\n')}`);
@@ -112,5 +122,5 @@ if (process.argv.includes('--serve')) {
   }).listen(4190, '127.0.0.1', () => console.log('http://localhost:4190/gyre/'));
   let wait = 0;
   const again = () => { clearTimeout(wait); wait = setTimeout(() => spawn(process.execPath, ['build.mjs'], { stdio: 'inherit' }), 200); };
-  for (const dir of ['src', '../docs', 'media']) watch(dir, again);
+  for (const dir of ['src', '../docs', 'media', '../.github/releases']) watch(dir, again);
 }

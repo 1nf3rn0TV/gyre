@@ -51,7 +51,9 @@ impl News {
 fn picture(pictures: &mut Pictures, gpu: &Gpu, url: &str) -> Option<(windows::Win32::Graphics::Direct2D::ID2D1Bitmap1, (f32, f32))> {
     let from = url.to_string();
     pictures.get(gpu, url, move || {
-        let b = gyre_tools::net::get(&from, "", 12 << 20).ok()?;
+        // while a note is being written its picture is only here yet
+        let here = std::path::Path::new("news").join(from.rsplit('/').next()?);
+        let b = if cfg!(debug_assertions) && here.is_file() { std::fs::read(here).ok()? } else { gyre_tools::net::get(&from, "", 12 << 20).ok()? };
         let i = image::load_from_memory(&b).ok()?;
         Some(if i.width() > 1400 { i.thumbnail(1400, 4000) } else { i }.to_rgba8())
     })

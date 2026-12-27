@@ -15,7 +15,9 @@ float body(vec2 p) {
   float ring = 0.70 * o;
   float sz = count < 7.0 ? 0.225 : (count < 9.0 ? 0.192 : 0.150);
   float x = length(p) - ring;
-  float d = sqrt(x * x + 0.0022) - 0.058 * o;
+  // on the outer ring the drops sit closer and flatter, so they get a thicker band to carry the words
+  if (on_ring) { sz = 0.236; }
+  float d = sqrt(x * x + 0.0022) - (on_ring ? 0.178 : 0.058) * o;
   for (int i = 0; i < 12; i++) {
     if (float(i) < count) {
       float h = heat(float(i));

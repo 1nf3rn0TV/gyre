@@ -15,6 +15,7 @@ GYRE = os.environ.get("GYRE_EXE", GYRE)
 TMP = tempfile.mkdtemp(prefix="gyre-previews-")
 ENV = dict(os.environ, GYRE_HOME=TMP + "/home")
 W, H, FPS = 1280, 720, 60
+HD = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
 def noise(x, seed, octaves=6):
@@ -226,6 +227,28 @@ def studio(paper):
     def paint(t, im): x, y = path(pts, t); im.alpha_composite(arr, (int(x - 3), int(y - 2)))
     m = record("--film-studio", size, s, frames, paint, "studio", real=True)
     export(m, webp(f"{ROOT}/docs/images/studio.webp", (760, 472), 54, 25), mp4(f"{ROOT}/site/media/studio.mp4", 1224, 21))
+
+
+def smooth(paper):
+    """For the website's comparison: a clip with 12 pictures a second above what Gyre makes of it, in one file so both
+    always show the same moment. Needs the tool for smooth motion: cargo build -p gyre-tools --examples"""
+    size = (1080, 720); cx, cy, R = 540, 360, 236; frames = 4 * FPS
+    s = ["skin spiral-glass", f"desktop {TMP}/paper.png", f"at {cx} {cy}", f"radius {R}"]; names = "GIF,MP4,WebM,WebP,APNG,MOV,AVIF,PNG".split(",")
+    at = lambda t: (cx + math.sin(t * math.pi) * R * 1.02, cy - math.cos(t * math.pi) * R * 1.02)
+    for i in range(-FPS, frames):
+        t = i / FPS; x, y = at(t); dx, dy = (x - cx) / R, (cy - y) / R
+        if i == -FPS: s.append("open " + ",".join(names))
+        k = round((math.atan2(dx, dy) + 1.15 * 0.3) / math.tau * 8) % 8
+        s += [f"centre Skate|to {names[k]}", f"point {x:.2f} {y:.2f}", "frame"]
+    card, arr = file_card(paper), arrow()
+    def paint(t, im): x, y = at(t - 1); im.alpha_composite(card, (int(x - 60), int(y - 40))); im.alpha_composite(arr, (int(x - 3), int(y - 2)))
+    m = record("--film", size, s, frames + FPS, paint, "smooth"); few = f"{TMP}/few.mp4"
+    # one turn more than is kept, so the pictures between the end and the start are made too
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", m, "-vf", "fps=12:round=down,scale=out_color_matrix=bt709,format=yuv420p", *HD, "-c:v", "libx264", "-crf", "8", few], check=True)
+    subprocess.run([f"{ROOT}/target/debug/examples/do.exe", "smooth 60", f"{TMP}/smooth", few], check=True, stderr=subprocess.DEVNULL)
+    out = next(os.scandir(f"{TMP}/smooth")).path
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", few, "-i", out, "-filter_complex", "[0:v]fps=60:round=down,scale=900:600:flags=lanczos[a];[1:v]fps=60,scale=900:600:flags=lanczos[b];[a][b]vstack=shortest=1,trim=0:2,format=yuv420p", *HD,
+                    "-c:v", "libx264", "-preset", "slow", "-crf", "23", "-movflags", "+faststart", f"{ROOT}/site/media/smooth.mp4"], check=True)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import { background, stage } from './stage.js';
 const pages = {
   home: () => import('./home.js'),
   skins: () => import('./skins.js'),
+  workshop: () => import('./workshop.js'),
   docs: () => import('./docs.js'),
   plain: async () => ({ enter() { stage.rest(0.6); } }),
 };
@@ -44,7 +45,7 @@ if (phone) {
   };
   // before the page's own link handling, which would otherwise follow it
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('a[href$="/releases/latest"]')) return;
+    if (!e.target.closest('a[href*="/releases/latest/"], a[href^="gyre:"]')) return;
     e.preventDefault();
     sheetOpen(false);
     lenis.stop();
@@ -57,6 +58,13 @@ if (phone) {
     if (navigator.share) navigator.share({ title: 'Gyre', url: root }).catch(() => {}); else copy(root, send);
   });
 }
+
+// ----- a PC with an ARM chip gets the setup made for it -----
+navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then(({ architecture }) => {
+  if (architecture !== 'arm') return;
+  const mine = (e) => { const a = e.target.closest?.('a.get'); if (a) a.href = a.href.replace('-x64.', '-arm64.'); };
+  for (const on of ['pointerdown', 'click']) document.addEventListener(on, mine, true);
+}).catch(() => {});
 
 // ----- pages -----
 const kept = new Map();

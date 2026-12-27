@@ -38,6 +38,7 @@ export function enter() {
   addEventListener('blur', () => keys.forEach((k) => delete k.dataset.down), { signal });
 
   slab($('.slab'));
+  compare($('.compare-box'));
   card($('.job'));
 
   // the skins load when they come near
@@ -52,6 +53,50 @@ export function enter() {
   send.addEventListener('pointerenter', guide);
   send.addEventListener('click', async () => copy(`${(await guide()).trimEnd()}\n\n${idea.value.trim() || idea.placeholder}\n`, send, 'Copied'));
   idea.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+}
+
+/** Before and after, one on top of the other. The line sways by itself until someone takes it. */
+function compare(box) {
+  const tabs = $('.compare-tabs'), keys = $$('button', tabs), pairs = $$('.compare-pair', box), says = $$('.compare-says p');
+  const line = new Spring(0.5), pen = $('canvas', box).getContext('2d'), film = $('video', box);
+  let to = 0.5, now = 0, taken = false, looking = false, t = 0;
+  const rest = glider(tabs, { items: () => keys, chosen: () => keys[now], hover: false });
+  const roll = () => { if (looking && film.closest('[data-show]')) { film.src ||= film.dataset.src; film.play().catch(() => {}); } else film.pause(); };
+  const open = (i) => {
+    now = i;
+    keys.forEach((k, n) => { k.ariaSelected = String(n === i); k.tabIndex = n === i ? 0 : -1; });
+    for (const list of [pairs, says]) list.forEach((e, n) => { e.toggleAttribute('data-show', n === i); });
+    taken = false;
+    t = 0;
+    rest();
+    roll();
+  };
+  keys.forEach((k, i) => {
+    k.addEventListener('click', () => open(i));
+    k.addEventListener('keydown', (e) => { const by = { ArrowRight: 1, ArrowLeft: 2 }[e.key]; if (by) { open((i + by) % 3); keys[now].focus(); } });
+  });
+  open(0);
+  near(box, (is) => { looking = is; roll(); }, '60px');
+
+  const take = (x) => { taken = true; to = Math.min(Math.max(x, 0.02), 0.98); box.ariaValueNow = String(Math.round(to * 100)); };
+  const follow = (e) => { const b = box.getBoundingClientRect(); take((e.clientX - b.left) / b.width); };
+  box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); follow(e); });
+  box.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || box.hasPointerCapture(e.pointerId)) follow(e); });
+  box.addEventListener('keydown', (e) => { const by = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05 }[e.key]; if (by) { e.preventDefault(); take(to + by); } });
+
+  everyFrame((dt) => {
+    if (!looking) return;
+    t += dt;
+    if (!taken) to = 0.5 - Math.sin(t * 0.8) * 0.26;
+    const x = line.run(to, 190, 26, dt);
+    box.style.setProperty('--x', x.toFixed(4));
+    if (film.closest('[data-show]') && film.readyState > 1) {
+      // the film holds both versions, one above the other, so they always show the same moment
+      const w = Math.min(Math.max(x, 0), 1) * 900;
+      if (w > 0) pen.drawImage(film, 0, 0, w, 600, 0, 0, w, 600);
+      if (w < 900) pen.drawImage(film, w, 600, 900 - w, 600, w, 0, 900 - w, 600);
+    }
+  });
 }
 
 /** The card for long jobs, drawn like in the app: the wheel, small, with its progress ring. */

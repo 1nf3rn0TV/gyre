@@ -27,6 +27,8 @@ pub struct Probe {
     pub subs: Vec<(String, String)>,
     pub cover: bool,
     pub hdr: bool,
+    /// The file says itself how its colours are stored.
+    pub matrix: bool,
     pub alpha: bool,
     pub tags: Vec<(String, String)>,
     pub bits: u64,
@@ -50,6 +52,7 @@ pub fn probe(src: &Path) -> Result<Probe> {
                 p.height = num(&s["height"]) as u32;
                 p.fps = match (rate(&s["avg_frame_rate"]), rate(&s["r_frame_rate"])) { (a, _) if a > 0.5 && a < 1000.0 => a, (_, r) => r };
                 p.hdr = matches!(s["color_transfer"].as_str(), Some("smpte2084" | "arib-std-b67"));
+                p.matrix = s["color_space"].as_str().is_some_and(|c| c != "unknown");
                 p.alpha = s["pix_fmt"].as_str().is_some_and(|f| f.contains("bgra") || f.contains("rgba") || f.contains("yuva") || f == "pal8" || f == "ya8") || s["tags"]["alpha_mode"] == "1";
                 let turn = s["side_data_list"].as_array().into_iter().flatten().map(|d| num(&d["rotation"])).find(|r| *r != 0.0).unwrap_or(0.0);
                 if (turn.abs() as i64 / 90) % 2 == 1 {

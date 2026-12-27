@@ -63,7 +63,7 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         for (i, l) in k.ring.iter().take(w.fan.count).enumerate() {
             let line = text.line(l, font, size * small(w.fan.sides()), weight, r * 2.0, false)?;
             let (x, y, show, heat) = w.fan_label(i, skin.shape.label_radius, skin.shape.open_turn);
-            let fit = (room(x, y, chord * 0.84, 0.46).clamp(0.2, 0.6) * r / line.w).min(1.0);
+            let fit = (room(x, y, chord * 0.84, 0.43).clamp(0.2, 0.6) * r / line.w).min(1.0);
             frame.slice[i][3] = line.w * fit * 0.5 / r;
             lines.push((line, x, y, show, heat, fit));
         }

@@ -478,7 +478,7 @@ impl Studio {
         let mut r = RECT::default();
         unsafe {
             GetClientRect(self.hwnd, &mut r)?;
-            self.ui.scale = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+            self.ui.scale = crate::ui::scale_of(self.hwnd);
         }
         if (r.right as u32, r.bottom as u32) != self.surface.size && r.right > 0 && r.bottom > 0 {
             self.surface.resize(gpu, r.right as u32, r.bottom as u32)?;

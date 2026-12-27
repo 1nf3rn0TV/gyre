@@ -38,8 +38,9 @@ fn s(v: impl ToString) -> String {
     v.to_string()
 }
 
+/// Large videos that do not say how their colours are stored are read the way players do it.
 fn colours(p: &Probe) -> &'static str {
-    if p.height.min(p.width) >= 720 && !p.hdr { ":in_color_matrix=bt709" } else { "" }
+    if p.height.min(p.width) >= 720 && !p.hdr && !p.matrix { ":in_color_matrix=bt709" } else { "" }
 }
 
 fn unpack(src: &Path, p: &Probe, gif: bool, dir: &Path, cx: Cx) -> Result<Film> {

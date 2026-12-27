@@ -1,4 +1,4 @@
-// The skins, live: pick one, change its settings, or edit its code. Used on the home page and on the skins page.
+// The skins, live: pick one, change its settings, or edit its code. Used on the home page, the skins page and in the workshop.
 
 import { Pace, draw, forgetFonts, release, start, state } from './gl.js';
 import { Spring, Wheel, TAU } from './wheel.js';
@@ -119,19 +119,23 @@ function choice(v, changed) {
 }
 const CONTROL = { color: colour, number, toggle, choice };
 
-export async function play(box) {
+/**
+ * Brings a box to life. It shows the skins on its shelf, or without a shelf the one from `get`, and then others through
+ * `wear`. `changed` hears whether the settings are still the skin's own.
+ */
+export async function play(box, { get = null, changed: tell = null } = {}) {
   if (!start()) {
     // no graphics card: say so in place of controls that would do nothing
     box.dataset.still = '';
-    $('.play-about', box).textContent = 'Live skins need a graphics card, and this browser is running without one. This is a still picture.';
-    return;
+    if (!get) $('.play-about', box).textContent = 'Live skins need a graphics card, and this browser is running without one. This is a still picture.';
+    return null;
   }
   const signal = page.signal;
   const canvas = $('.play-view', box), ctx = canvas.getContext('2d');
   const shelf = $$('.shelf button', box), ids = shelf.map((b) => b.dataset.id);
-  const skins = await Promise.all(ids.map(load));
-  if (signal.aborted) return;
-  const minis = skins.map((s) => { const w = new Wheel(6, s.twist); w.open.x = 1; w.picked = 1; return w; });
+  const skins = get ? [await get()] : await Promise.all(ids.map(load));
+  if (signal.aborted) return null;
+  const minis = (get ? [] : skins).map((s) => { const w = new Wheel(6, s.twist); w.open.x = 1; w.picked = 1; return w; });
   let at = 0, skin = skins[0], old = null, reveal = 99, wheel = new Wheel(LABELS.length, skin.twist), time = 8, orbit = 0, alone = 2, lit = -1;
   const pace = new Pace(0.95, 0.5);
   let W = 0, H = 0, dpr = 1, visible = false;
@@ -150,9 +154,14 @@ export async function play(box) {
   document.fonts?.addEventListener('loadingdone', forgetFonts, { signal });
 
   const vars = $('.play-vars', box);
-  const changed = (name, value) => { skin.set(name, value); minis[at].drawn = 0; reset(); code?.stale(); };
+  const redo = () => { if (minis[at]) minis[at].drawn = 0; };
+  const changed = (name, value) => { skin.set(name, value); redo(); reset(); code?.stale(); };
   const again = $('.play-reset', box);
-  const reset = () => { again.toggleAttribute('data-show', Object.keys(skin.changes()).length > 0 || !!code?.edited()); };
+  const reset = () => {
+    const mine = Object.keys(skin.changes()).length > 0;
+    again.toggleAttribute('data-show', mine || !!code?.edited());
+    tell?.(mine);
+  };
   const dress = () => {
     box.style.setProperty('--ink', skin.ink);
     box.style.setProperty('--paper', skin.paper);
@@ -187,7 +196,7 @@ export async function play(box) {
     if (code?.edited()) { code.forget(); return; }
     skin.reset();
     dress();
-    minis[at].drawn = 0;
+    redo();
     code?.stale();
   });
 
@@ -245,7 +254,7 @@ export async function play(box) {
       draw(ctx, { ...view, skin, reveal: was ? reveal : 1e6 });
       if (reveal > far) old = null;
     }
-    let busy = now !== 'ready';
+    let busy = now !== 'ready' || !shelf.length;
     skins.forEach((m, i) => {
       // one new shader at a time, so the skin on show is never kept waiting
       if (busy) return;
@@ -262,6 +271,16 @@ export async function play(box) {
       if (w.drawn) shelf[i].dataset.on = '';
     });
   });
+
+  return {
+    /** Another skin takes the place of this one. The old shader goes once the new one covers it. */
+    wear(next) {
+      const before = skin;
+      skins[0] = next;
+      wear(next);
+      setTimeout(() => { if (skin.shader !== before.shader && old?.shader !== before.shader) release(before); }, 6000);
+    },
+  };
 }
 
 /** The code side of the skins page: the same checker as in the app, on every change. */

@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 
 export const REPO = 'https://github.com/1nf3rn0TV/gyre';
 export const SITE = 'https://1nf3rn0tv.github.io/gyre/';
-const DOWNLOAD = `${REPO}/releases/latest`;
+const FILE = `${REPO}/releases/latest/download/`;
+/** `get` tells the script that this is the setup: on a PC with an ARM chip it hands out the other one. */
+const DOWNLOAD = `${FILE}Gyre-Setup-x64.exe`;
 
 const icons = new Map();
 export function icon(name, size = 20) {
@@ -16,7 +18,7 @@ export function icon(name, size = 20) {
 }
 export const safe = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-const MENU = [['Home', '', 'home'], ['Skins', 'skins/', 'skins'], ['Docs', 'docs/', 'docs']];
+const MENU = [['Home', '', 'home'], ['Skins', 'skins/', 'skins'], ['Workshop', 'workshop/', 'workshop'], ['Docs', 'docs/', 'docs'], ['News', 'news/', 'news']];
 
 export function shell({ title, about, body, kind, menu = kind, path, root, stamp, hidden, css, scripts }) {
   const links = MENU.map(([name, to, k]) => `<a href="${root}${to}"${k === menu ? ' aria-current="page"' : ''}>${name}</a>`).join('');
@@ -47,7 +49,7 @@ ${scripts.map((f) => `<link rel="modulepreload" href="${root}${f}">`).join('')}<
 <header class="bar">
 <a class="brand" href="${root}"><img src="${root}media/icon.webp" width="30" height="30" alt="">Gyre</a>
 <nav class="nav-links" aria-label="Main">${links}${github}</nav>
-<div class="nav-end"><a class="push push-sm" href="${DOWNLOAD}">${icon('download', 17)}Download</a>
+<div class="nav-end"><a class="push push-sm get" href="${DOWNLOAD}">${icon('download', 17)}Download</a>
 <button class="menu-key" type="button" aria-expanded="false" aria-label="Menu">${icon('menu-2', 22)}${icon('x', 22)}</button></div>
 </header>
 <div class="sheet" data-lenis-prevent><nav aria-label="Menu">${links}${github}</nav></div>
@@ -56,7 +58,7 @@ ${body.replaceAll('{root}', root)}
 </main>
 <footer class="foot wrap">
 <div><a class="brand" href="${root}">Gyre</a><p>Free and open source for Windows. Apache-2.0.</p></div>
-<nav aria-label="Footer"><a href="${root}docs/">Docs</a><a href="${root}skins/">Skins</a><a href="${root}docs/signing/">Code signing policy</a><a href="${root}docs/privacy/">Privacy</a><a href="${root}docs/uninstall/">Uninstall</a><a href="${root}docs/credits/">Credits</a><a href="${REPO}">Source code</a></nav>
+<nav aria-label="Footer"><a href="${root}docs/">Docs</a><a href="${root}skins/">Skins</a><a href="${root}workshop/">Workshop</a><a href="${root}news/">What's new</a><a href="${root}docs/signing/">Code signing policy</a><a href="${root}docs/privacy/">Privacy</a><a href="${root}docs/uninstall/">Uninstall</a><a href="${root}docs/credits/">Credits</a><a href="${REPO}">Source code</a></nav>
 </footer>
 <dialog class="on-pc" aria-labelledby="on-pc-name" data-lenis-prevent>
 <button class="on-pc-close" type="button" aria-label="Close">${icon('x', 22)}</button>
@@ -70,7 +72,7 @@ ${body.replaceAll('{root}', root)}
 }
 
 /** Words that fall in one after another. A word in *stars* is marbled and underlined by hand. */
-function falls(text) {
+export function falls(text) {
   return text.split(' ').map((w, i) => {
     const m = /^\*(.+)\*$/.exec(w);
     return `<span class="w" style="--i:${i}">${m ? `<span class="marked"><span class="marble">${m[1]}</span><svg class="scribble" aria-hidden="true" style="--i:${i}"><path pathLength="1"/><path pathLength="1"/></svg></span>` : w}</span>`;
@@ -100,7 +102,13 @@ const slab = (name, words) => `<div class="slab rise"><div class="slab-in"><vide
 const chips = (list) => `<ul class="chips">${list.map((l) => `<li>${l}</li>`).join('')}</ul>`;
 const tool = (i, name, what) => `<li>${icon(i, 24)}<strong>${name}</strong><span>${what}</span></li>`;
 
-export const home = (skins) => ({
+const COMPARE = [
+  { name: 'Background', before: 'cup.webp', after: 'cup-cut.webp', clear: true, says: 'A cup of coffee on a wooden table, and the same cup cut out', was: 'The photo', is: 'Cut out, with nothing behind it' },
+  { name: 'Upscale', before: 'cat.webp', after: 'cat-large.webp', says: 'A small photo of a cat, and the same photo four times larger', was: '300 x 200 pixels', is: '1200 x 800 pixels' },
+  { name: 'Smooth motion', film: 'smooth.mp4', says: 'A film with 12 pictures a second, and the same film with 60', was: '12 pictures a second', is: '60 pictures a second' },
+];
+
+export const home = (skins, shop) => ({
   kind: 'home',
   title: 'Gyre | A wheel for your files',
   about: 'Drag a file, press Shift and drop it on the wheel. Gyre converts, shrinks and moves files on Windows. Free, open source, with skins you can change.',
@@ -108,8 +116,8 @@ export const home = (skins) => ({
 <section class="hero wrap">
 <div class="hero-words">
 <h1 class="falls">${falls('Drop a file on the *wheel.*')}</h1>
-<p class="lead rise" style="--d:.7s">Drag any file, press a key, let go on a slice. Gyre converts it, shrinks it or moves it right there.</p>
-<p class="keys-row rise" style="--d:.85s"><a class="push push-lg" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
+<p class="lead rise" style="--d:.7s">Drag any file, press a key, let go on a slice. Gyre converts it, edits it or moves it right there.</p>
+<p class="keys-row rise" style="--d:.85s"><a class="push push-lg get" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
 <div class="files rise" style="--d:1.05s">
 ${file('image', 'Sunset.jpg', '<img src="{root}media/thumb.webp" width="44" height="44" alt="" draggable="false">')}
 ${file('video', 'Surfing.mov', `<span class="file-icon">${icon('movie', 24)}</span>`)}
@@ -130,30 +138,37 @@ ${file('audio', 'Demo take.wav', `<span class="file-icon">${icon('music', 24)}</
 </div>
 <div class="what-sides">
 <div class="what-side what-formats" role="tabpanel" data-show>
-<div>${icon('photo', 28)}<h3>Pictures</h3>${chips(['JPG', 'PNG', 'WebP', 'AVIF', 'PDF', 'GIF', 'ICO', 'TIFF', 'BMP'])}</div>
-<div>${icon('movie', 28)}<h3>Video</h3>${chips(['MP4', 'WebM', 'GIF', 'MP3', 'MOV', 'MKV', 'WAV', 'AVI', 'M4A'])}</div>
-<div>${icon('music', 28)}<h3>Sound</h3>${chips(['MP3', 'WAV', 'FLAC', 'M4A', 'OGG', 'Opus', 'AAC', 'AIFF'])}</div>
+<div>${icon('photo', 28)}<h3>Pictures</h3>${chips(['JPG', 'PNG', 'WebP', 'AVIF', 'HEIC', 'SVG', 'PDF', 'ICO', 'RAW'])}</div>
+<div>${icon('movie', 28)}<h3>Video</h3>${chips(['MP4', 'MOV', 'MKV', 'WebM', 'GIF', 'ProRes', 'AV1', 'MP3'])}</div>
+<div>${icon('music', 28)}<h3>Sound</h3>${chips(['MP3', 'WAV', 'FLAC', 'M4A', 'Opus', 'OGG', 'MIDI'])}</div>
+<div>${icon('file-text', 28)}<h3>Papers</h3>${chips(['PDF', 'Word', 'Excel', 'PowerPoint', 'Markdown', 'EPUB', 'HTML'])}</div>
+<div>${icon('package', 28)}<h3>The rest</h3>${chips(['ZIP', '7Z', 'RAR', 'SRT', 'JSON', 'YAML', 'CSV', 'WOFF2'])}</div>
 </div>
 <div class="what-side" role="tabpanel" inert><ul class="what-tools">
-${tool('arrows-minimize', 'Compress', 'Smaller, still good')}
-${tool('message-circle', 'Under 10 MB', 'A video that fits in a chat')}
-${tool('text-scan-2', 'Read text', 'Out of a picture, onto the clipboard')}
-${tool('files', 'One PDF', 'From several pictures')}
-${tool('player-track-next', '2x faster', 'Video, sound and GIFs')}
-${tool('volume-off', 'Mute', 'A video without its sound')}
-${tool('waveform', 'Even volume', 'No more quiet parts')}
-${tool('map-pin-off', 'Strip info', 'No location, no camera')}
+${tool('background', 'Remove the background', 'Cut out, even around hair')}
+${tool('maximize', 'Upscale', 'Four times the size, still sharp')}
+${tool('wave-sine', 'Smooth', '60 fps and slow motion')}
+${tool('arrows-minimize', 'Compress', 'Down to the size a chat allows')}
+${tool('frame', 'Frame', 'Soft edges around a screenshot')}
+${tool('mood-smile', 'Meme', 'Text on pictures, GIFs and films')}
+${tool('subtitles', 'Subtitles', 'Written from what is said')}
+${tool('text-scan-2', 'Read text', 'Out of a picture, ready to paste')}
+${tool('eye-off', 'Hide', 'Faces, names, card numbers')}
+${tool('file-type-pdf', 'PDF pages', 'Split, join, sign and lock')}
 </ul></div>
 <div class="what-side" role="tabpanel" inert><ul class="what-tools what-actions">
-${tool('link', 'Copy path', 'The full path, as text')}
-${tool('clipboard', 'Copy', 'Ready to paste in a chat')}
-${tool('copy', 'Copy to', 'Any folder you pick')}
-${tool('folder-share', 'Move to', 'With undo in Explorer')}
-${tool('file-zip', 'Zip', 'Everything in one file')}
-${tool('terminal-2', 'Terminal', 'Opened in that folder')}
+${tool('clipboard', 'Copy', 'The file, its path or its picture')}
+${tool('folder-share', 'Move to', 'Any folder, with undo')}
+${tool('file-zip', 'Zip', 'Or 7Z, with a password')}
+${tool('device-mobile-share', 'Phone', 'Scan a code and it is there')}
+${tool('stack-2', 'Shelf', 'Collect files, drop them together')}
+${tool('pinned', 'Float', 'A picture or film that stays on top')}
+${tool('share', 'Share', 'With the apps Windows knows')}
+${tool('folder-open', 'Open', 'Its folder, a terminal, another app')}
 </ul></div>
 </div>
 </div>
+<p class="what-all rise"><a href="{root}docs/slices/">Every slice of every wheel</a></p>
 </section>
 
 <section class="film wrap">
@@ -162,10 +177,28 @@ ${tool('terminal-2', 'Terminal', 'Opened in that folder')}
 ${slab('gyre', 'A photo is dragged across the desktop. The wheel opens and the photo is dropped on WebP.')}
 </section>
 
+<section class="compare wrap">
+<div class="compare-head"><div><h2 class="rise">Heavy work, on your own PC</h2>
+<p class="under rise">Tick these modules in the setup. They run on your graphics card, with CUDA on NVIDIA.</p></div>
+<div class="segments compare-tabs rise" role="tablist" aria-label="Examples">${COMPARE.map((c, i) => `<button type="button" role="tab" aria-selected="${!i}">${c.name}</button>`).join('')}</div></div>
+<div class="compare-box rise" tabindex="0" role="slider" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.film ? `<canvas width="900" height="600" role="img" aria-label="${c.says}"></canvas><video muted loop playsinline preload="none" data-src="{root}media/${c.film}"></video>` : `<img src="{root}media/${c.before}" width="1080" height="720" alt="${c.says}" loading="lazy" draggable="false"><img class="compare-after${c.clear ? ' compare-clear' : ''}" src="{root}media/${c.after}" width="1080" height="720" alt="" loading="lazy" draggable="false">`}</div>`).join('\n')}
+<span class="compare-line" aria-hidden="true"><i>${icon('arrows-horizontal', 24)}</i></span>
+</div>
+<div class="compare-says" aria-live="polite">${COMPARE.map((c, i) => `<p${i ? '' : ' data-show'}><span>${c.was}</span><span>${c.is}</span></p>`).join('')}</div>
+</section>
+
 <section class="skins-part">
 <div class="wrap"><h2 class="rise">Change how it looks</h2>
 <p class="under rise">Pick a skin and move the sliders. These are the app's own shaders, running in your browser.</p></div>
 <div class="wrap wide rise">${play(skins)}</div>
+</section>
+
+<section class="shop wrap wide">
+<h2 class="rise">Skins from everyone</h2>
+<p class="under rise">All free, in the workshop. One click adds a skin to Gyre.</p>
+<div class="mosaic rise">${shop.slice(0, 7).map((s) => `<a href="{root}workshop/#${s.id}" aria-label="${safe(s.name)} by ${safe(s.author)}"><img src="{root}workshop/${s.id}/preview.jpg" width="960" height="600" alt="" loading="lazy"></a>`).join('')}</div>
+<p class="keys-row rise"><a class="push push-lg push-dark" href="{root}workshop/">Open the workshop</a></p>
 </section>
 
 <section class="idea wrap">
@@ -176,18 +209,20 @@ ${slab('gyre', 'A photo is dragged across the desktop. The wheel opens and the p
 </section>
 
 <section class="more wrap">
-<h2 class="rise">Your files stay yours</h2>
+<h2 class="rise">Good to know</h2>
 <div class="cells">
-<article class="cell cell-pc rise">${icon('cloud-off', 190)}<h3>Nothing leaves your PC</h3><p>No account, no upload, no tracking. Gyre works without the internet.</p></article>
-<article class="cell cell-names rise" style="--d:.08s"><h3>Your originals stay</h3><p>Every result is a new file beside the old one.</p><ul><li>Sunset.jpg</li><li>Sunset.webp</li><li>Sunset small.jpg</li></ul></article>
+<article class="cell cell-pc rise">${icon('cloud-off', 190)}<h3>Your files stay on your PC</h3><p>No account, no upload, no tracking. Gyre only goes online for updates, modules and the workshop.</p></article>
+<article class="cell cell-names rise" style="--d:.08s"><h3>Your originals stay</h3><p>Every result is a new file beside the old one, unless you choose otherwise.</p><ul><li>Sunset.jpg</li><li>Sunset.webp</li><li>Sunset small.jpg</li></ul></article>
 <article class="cell cell-menu rise"><img src="{root}media/mark.webp" width="148" height="148" alt="" loading="lazy"><h3>Right click works too</h3><p>Open in Gyre brings up the same wheel, without dragging.</p></article>
 <article class="cell cell-job rise" style="--d:.08s"><h3>Long jobs step aside</h3><p>They move to a card in the corner, so you can keep working.</p><div class="job"><canvas width="160" height="160" aria-hidden="true"></canvas><span><strong>Surfing</strong><em>to MP4, 0%</em></span></div></article>
+<article class="cell cell-update rise"><div><h3>New versions arrive by themselves</h3><p>Gyre fetches them from GitHub, starts again when you are not using it and shows you what changed. If you prefer, it asks first.</p></div><img src="{root}media/new.webp" width="1160" height="800" alt="The window in Gyre that says what is new" loading="lazy"></article>
 </div>
 </section>
 
 <section class="last wrap">
 <h2 class="rise">Free, open source and yours to change</h2>
-<p class="keys-row rise"><a class="push push-lg" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
+<p class="keys-row rise"><a class="push push-lg get" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
+<p class="last-more rise">For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.</p>
 </section>`,
 });
 
@@ -204,8 +239,29 @@ ${slab('studio', 'The skin studio in Gyre. All five skins are tried and the acce
 <section class="ways wrap">
 <a class="way rise" href="{root}docs/ai/">${icon('message-circle', 30)}<h3>Let an AI write one</h3><p>One button copies everything an AI chat needs to know.</p></a>
 <a class="way rise" style="--d:.07s" href="{root}docs/make-a-skin/">${icon('code', 30)}<h3>Write one yourself</h3><p>A few settings and one GLSL function. The guide has an example that works.</p></a>
-<a class="way rise" style="--d:.14s" href="{root}docs/share/">${icon('users', 30)}<h3>Share it</h3><p>A skin is one piece of text. A free community workshop is in development.</p></a>
+<a class="way rise" style="--d:.14s" href="{root}docs/share/">${icon('users', 30)}<h3>Share it</h3><p>Put it in the workshop, where everyone can get it for free.</p></a>
 </section>`,
+});
+
+export const workshopPage = (shop) => ({
+  kind: 'workshop',
+  title: 'Workshop | Gyre',
+  about: 'Free wheel skins made by the community. Try each one live in your browser and add it to Gyre with one click.',
+  body: `
+<section class="page-head wrap wide"><h1 class="falls">${falls('Skins from everyone')}</h1><p class="lead rise" style="--d:.4s">All free. Try one here, then add it to Gyre with one click.</p></section>
+<section class="wrap wide rise" style="--d:.5s"><div class="play play-one">
+<img class="play-still" src="{root}workshop/${shop[0].id}/preview.jpg" width="960" height="600" alt="" fetchpriority="high">
+<canvas class="play-view" aria-hidden="true"></canvas>
+<div class="play-wheel" aria-hidden="true"></div>
+<div class="play-side">
+<div class="play-head"><h2 class="play-name">${safe(shop[0].name)}</h2><p class="play-by">by ${safe(shop[0].author)}</p><p class="play-about">${safe(shop[0].about)}</p></div>
+<div class="play-tab" data-show><div class="play-vars" data-lenis-prevent></div></div>
+<div class="play-foot"><p class="play-note" role="status"></p><div class="play-keys"><a class="solid add-skin" href="gyre://skin/${shop[0].id}">Add to Gyre</a><button type="button" class="soft copy-skin"><span class="word">Copy skin</span></button><button type="button" class="soft play-reset"><span class="word">Reset</span></button></div></div>
+</div></div></section>
+<section class="wrap wide"><div class="gallery rise" role="group" aria-label="All skins">
+${shop.map((s, i) => `<button type="button" data-id="${s.id}" data-name="${safe(s.name)}" data-author="${safe(s.author)}" data-about="${safe(s.about)}" aria-pressed="${!i}"><img src="{root}workshop/${s.id}/preview.jpg" width="960" height="600" alt="" loading="lazy"><strong>${safe(s.name)}</strong><span>by ${safe(s.author)}</span></button>`).join('\n')}
+<a href="{root}docs/share/">${icon('upload', 40)}<strong>Your skin here</strong><span>How to publish one</span></a>
+</div></section>`,
 });
 
 export const notFound = () => ({
