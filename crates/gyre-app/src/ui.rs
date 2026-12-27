@@ -183,6 +183,16 @@ impl Pen<'_> {
             }
         }
     }
+    /// A picture that lies at `at`, seen through a rounded window `a`.
+    pub fn placed(&self, b: &ID2D1Bitmap1, a: Area, r: f32, at: Area, o: f32) {
+        let size = unsafe { b.GetSize() };
+        let (kx, ky) = (at.w * self.s / size.width.max(1.0), at.h * self.s / size.height.max(1.0));
+        let how = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
+        let place = D2D1_BRUSH_PROPERTIES { opacity: o, transform: Matrix3x2 { M11: kx, M12: 0.0, M21: 0.0, M22: ky, M31: at.x * self.s, M32: at.y * self.s } };
+        unsafe {
+            if let Ok(brush) = self.d.CreateBitmapBrush(b, Some(&how), Some(&place)) { self.d.FillRoundedRectangle(&self.shape(a, r), &brush); }
+        }
+    }
     pub fn line(&self, a: (f32, f32), b: (f32, f32), width: f32, c: Rgb, o: f32) {
         let s = self.s;
         unsafe {
@@ -453,6 +463,12 @@ pub fn bar(hwnd: HWND, now: &mut Option<Rgb>, paper: Rgb, ink: Rgb) {
 pub trait Panel {
     fn win(&mut self) -> &mut Win;
     fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()>;
+    /// The menu that a right click opens.
+    fn menu(&mut self, _gpu: &Gpu) -> Result<Option<Box<dyn Panel>>> {
+        Ok(None)
+    }
+    /// The person closes it, and not Gyre.
+    fn leave(&mut self) {}
     /// Files were dropped on it.
     fn files(&mut self, _files: Vec<std::path::PathBuf>) {}
     /// The shelf takes more files while it is open.

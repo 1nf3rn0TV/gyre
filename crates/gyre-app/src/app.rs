@@ -16,7 +16,7 @@ use crate::editor::Editor;
 use crate::pages::Pages;
 use crate::timeline::Timeline;
 use crate::facts::Facts;
-use crate::float::Float;
+use crate::float::{Float, Source};
 use crate::formats::Formats;
 use crate::phone::Phone;
 use crate::rename::{self, Rename};
@@ -96,7 +96,9 @@ pub enum Event {
     Tell(String, String),
     /// Open the wheel for these files, without a drag.
     Wheel(Vec<PathBuf>),
-    Float(PathBuf),
+    Float(Source),
+    /// Open the menu of this window.
+    Menu(isize),
     /// Settings were changed.
     Changed,
     /// Settings came from a file: read everything again.
@@ -105,7 +107,7 @@ pub enum Event {
     Room(Room),
     /// Files from the right click menu, and what to do with them.
     Outside(String, Vec<PathBuf>),
-    /// `copied`, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
+    /// `copied`, `float`, `play` and a link, `note`, `qr`, `shelf` or `gyre`, from the menu of the desktop.
     Go(String),
     /// Open this sticky note, or a new one.
     Note(Option<PathBuf>),
@@ -420,6 +422,11 @@ impl App {
             Event::Outside(r, f) => self.wait_for(r, f)?,
             Event::Go(w) => match w.as_str() {
                 "copied" => self.hotkey()?,
+                "float" => self.float_copied()?,
+                w if w.starts_with("play ") => {
+                    let w = &w[5..];
+                    self.float(if gyre_tools::link::is_link(w) { Source::Link(w.into()) } else { Source::of(w.into()) }, crate::overlay::cursor())?;
+                }
                 "qr" => codes::look(),
                 "shelf" => self.shelf(vec![])?,
                 "note" => self.note(None)?,
@@ -454,6 +461,7 @@ impl App {
                 Some(shell::Pick::Shelf) => self.shelf(vec![])?,
                 Some(shell::Pick::Note) => send(Event::Go("note".into())),
                 Some(shell::Pick::Codes) => codes::look(),
+                Some(shell::Pick::Float) => self.float_copied()?,
                 Some(shell::Pick::Undo) => match jobs::undo_last() {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
@@ -477,6 +485,7 @@ impl App {
                     }
                 }
                 if self.alone { send(Event::Quit); }
+                if let Some(p) = self.panel(h) { p.leave(); }
                 self.panels.retain_mut(|p| p.win().hwnd.0 as isize != h);
             }
             Event::Dropped(h, files) => match self.panel(h) {
@@ -494,10 +503,15 @@ impl App {
                 let p = ask::Ask::password(&self.gpu, job)?;
                 self.open(p)?;
             }
-            Event::Float(f) if f.starts_with(crate::sticky::dir()) && f.extension().is_some_and(|e| e == "md") => self.note(Some(f))?,
-            Event::Float(f) => {
-                let p = Float::new(&self.gpu, f, Some(crate::overlay::cursor()))?;
-                self.open(p)?;
+            Event::Float(s) => self.float(s, crate::overlay::cursor())?,
+            Event::Menu(h) => {
+                let menu = self.panels.iter_mut().filter_map(|p| (p.win().hwnd.0 as isize == h).then(|| p.menu(&self.gpu))).next();
+                if let Some(mut m) = menu.transpose()?.flatten() {
+                    m.frame(&self.gpu, &self.text, &self.dress)?;
+                    m.win().show();
+                    m.win().stir();
+                    self.panels.push(m);
+                }
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
             Event::Changed => {
@@ -623,8 +637,8 @@ impl App {
             send(Event::Closed(h));
             return Ok(());
         }
-        let Some(f) = files.into_iter().find(|f| Float::can(f)) else { return Ok(()) };
-        let mut p = Float::new(&self.gpu, f, Some(self.overlay.beside()))?;
+        let Some(f) = files.into_iter().next() else { return Ok(()) };
+        let mut p = Float::peek(&self.gpu, f, self.overlay.beside())?;
         p.frame(&self.gpu, &self.text, &self.dress)?;
         let h = p.win().hwnd;
         // the drag would end if another window came to the front
@@ -633,6 +647,45 @@ impl App {
         self.peek = Some(h.0 as isize);
         self.panels.push(Box::new(p));
         Ok(())
+    }
+
+    fn float(&mut self, s: Source, at: (i32, i32)) -> Result<()> {
+        if let Source::File(f) = &s {
+            if f.starts_with(crate::sticky::dir()) && f.extension().is_some_and(|e| e == "md") { return self.note(Some(f.clone())); }
+        }
+        let p = Float::new(&self.gpu, s, Some(at))?;
+        self.open(p)
+    }
+
+    fn floats(&mut self, files: Vec<PathBuf>) -> Result<()> {
+        let at = crate::overlay::cursor();
+        for (i, f) in files.into_iter().take(12).enumerate() {
+            self.float(Source::of(f), (at.0 + i as i32 * 36, at.1 + i as i32 * 36))?;
+        }
+        Ok(())
+    }
+
+    /// Files, a picture, a link or words from the clipboard, on top of everything.
+    fn float_copied(&mut self) -> Result<()> {
+        match desk::clipboard() {
+            Some(desk::Clip::Files(f)) => self.floats(f),
+            Some(desk::Clip::Picture(p)) => { let f = desk::keep_picture(&p)?; self.floats(vec![f]) }
+            Some(desk::Clip::Text(t)) if gyre_tools::link::is_link(&t) => self.float(Source::Link(t.trim().into()), crate::overlay::cursor()),
+            Some(desk::Clip::Text(t)) => { let f = desk::keep_text(&t)?; self.floats(vec![f]) }
+            None => self.tell("Nothing was copied", "Copy a file, a picture or the link of a film first"),
+        }
+    }
+
+    /// Floating windows that were open last time.
+    fn bring_floats(&mut self) {
+        if !prefs::on("float.back") { return; }
+        for s in crate::float::saved() {
+            let Some(mut p) = Float::again(&self.gpu, &s) else { continue };
+            if let Err(e) = p.frame(&self.gpu, &self.text, &self.dress) { log(&format!("A floating window: {e:#}")); continue; }
+            unsafe { let _ = ShowWindow(p.win().hwnd, SW_SHOWNOACTIVATE); }
+            p.win().stir();
+            self.panels.push(Box::new(p));
+        }
     }
 
     fn panel(&mut self, h: isize) -> Option<&mut Box<dyn Panel>> {
@@ -863,17 +916,7 @@ impl App {
             }
             "float" => {
                 self.overlay.close();
-                let (yes, no): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| Float::can(f));
-                if yes.is_empty() {
-                    if let Some(f) = no.first() {
-                        shell::open(&f.display().to_string());
-                    }
-                }
-                let at = crate::overlay::cursor();
-                for (i, f) in yes.into_iter().take(12).enumerate() {
-                    let p = Float::new(&self.gpu, f, Some((at.0 + i as i32 * 36, at.1 + i as i32 * 36)))?;
-                    self.open(p)?;
-                }
+                self.floats(files)?;
             }
             "edit" => {
                 self.overlay.close();
@@ -1104,6 +1147,7 @@ fn start_with(first: Event, text: String) -> Result<()> {
         log(&format!("{e:#}"));
     }
     app.bring_notes();
+    app.bring_floats();
     // starting with Windows shows nothing
     if !matches!(first, Event::Changed) { send(first); }
     app.turn()?;

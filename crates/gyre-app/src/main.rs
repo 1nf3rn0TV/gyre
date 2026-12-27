@@ -27,6 +27,7 @@ mod overlay;
 mod page;
 mod pages;
 mod paper;
+mod remote;
 mod rename;
 mod tagger;
 mod phone;

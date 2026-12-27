@@ -27,6 +27,8 @@ pub enum Helper {
     Cuda,
     /// Speech on NVIDIA cards.
     CudaSpeech,
+    /// Films behind links.
+    Links,
 }
 
 /// Something is missing that Gyre can fetch. The app turns this into a question.
@@ -396,6 +398,33 @@ static SEVENZIP: Info = Info {
     models: &[],
     opts: &[],
 };
+static LINKS: Info = Info {
+    name: "yt-dlp",
+    does: "Plays YouTube and more than a thousand other sites in a small window on top of everything. It plays and does not save",
+    mb: 68,
+    home: "https://github.com/yt-dlp/yt-dlp",
+    licence: "Unlicense, with parts under GPL-3.0",
+    folder: "links",
+    main: "yt-dlp.exe",
+    parts: &[
+        Part::File(
+            if X64 { "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe" } else { "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_arm64.exe" },
+            if X64 { "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" } else { "3d672ebda85418e572033f6239c9f93f1c93b0db4f85460a84e62333e3e2a229" },
+            "yt-dlp.exe",
+        ),
+        // some sites hide the address behind a script; Deno runs it without letting it near any file
+        Part::Whole(
+            if X64 { "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip" } else { "https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-pc-windows-msvc.zip" },
+            if X64 { "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d" } else { "e596785f62cff5b634258f31b09bb13dc4ed5d545e8a6daad387d48821ca009f" },
+            &[("deno.exe", "deno.exe")],
+        ),
+        Part::File("https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/LICENSE", "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c", "LICENSE.txt"),
+        Part::File("https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/THIRD_PARTY_LICENSES.txt", "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584", "THIRD_PARTY_LICENSES.txt"),
+        Part::File("https://raw.githubusercontent.com/denoland/deno/v2.9.10/LICENSE.md", "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588", "Deno LICENSE.txt"),
+    ],
+    models: &[],
+    opts: prefs::LINKS,
+};
 const SEVEN_FILES: &[(&str, &str)] = &[("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), ("License.txt", "License.txt")];
 
 static CUDA: Info = Info {
@@ -456,7 +485,7 @@ static CUDA_SPEECH: Info = Info {
 };
 
 impl Helper {
-    pub const ALL: [Helper; 14] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Cuda, Helper::CudaSpeech];
+    pub const ALL: [Helper; 15] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Cuda, Helper::CudaSpeech];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -474,6 +503,7 @@ impl Helper {
             Helper::SevenZip => &SEVENZIP,
             Helper::Cuda => &CUDA,
             Helper::CudaSpeech => &CUDA_SPEECH,
+            Helper::Links => &LINKS,
         }
     }
     /// What it is for, in the words of the pages.
@@ -493,6 +523,7 @@ impl Helper {
             Helper::SevenZip => "Rare archives",
             Helper::Cuda => "NVIDIA for pictures and films",
             Helper::CudaSpeech => "NVIDIA for speech",
+            Helper::Links => "Films from links",
         }
     }
     /// Those that make sense on this PC.

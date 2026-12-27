@@ -28,6 +28,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre modules add <name>                fetch one, such as ffmpeg or upscale
   gyre modules remove <name>
   gyre wheel <files>                     open the wheel for these files
+  gyre play <link or file>               a film in a window on top of everything
   gyre --version
 
 Files can be written as *.png, and a folder stands for the files in it.
@@ -51,7 +52,7 @@ How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -366,6 +367,13 @@ pub fn main(args: &[String]) -> i32 {
             "wheel" => {
                 let f = files(&w.files, false, true)?;
                 std::process::Command::new(std::env::current_exe()?).arg("--open").args(f).spawn()?;
+                Ok(true)
+            }
+            "play" => {
+                let what = w.files.first().context("Say what to play: gyre play https://…")?;
+                let what = if gyre_tools::link::is_link(what) { what.clone() } else { std::path::absolute(what)?.display().to_string() };
+                if !gyre_tools::link::is_link(&what) && !Path::new(&what).exists() { bail!("{what} is not there"); }
+                std::process::Command::new(std::env::current_exe()?).arg("--go").arg(format!("play {what}")).spawn()?;
                 Ok(true)
             }
             "--version" | "version" => { line(&format!("Gyre {}", crate::update::HERE)); Ok(true) }

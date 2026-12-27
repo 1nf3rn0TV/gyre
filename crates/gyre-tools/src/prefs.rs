@@ -79,6 +79,7 @@ pub static VIDEO: &[Opt] = &[
     pick("gif.width", "GIF size", "Longest side of a GIF made from a video", "560", &[("360", "360"), ("480", "480"), ("560", "560"), ("800", "800"), ("1200", "1200"), ("0", "Same as the video")]),
     pick("gif.fps", "GIF frames", "Frames per second of a GIF made from a video", "20", &[("10", "10"), ("15", "15"), ("20", "20"), ("25", "25"), ("33", "33"), ("50", "50")]),
 ];
+pub static LINKS: &[Opt] = &[pick("link.sharp", "Sharpness", "The most a film from a link may have. Less is easier on a slow connection", "1080", &[("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p")])];
 pub static PICTURES: &[Opt] = &[
     slide("jpg.quality", "JPG quality", "88 looks the same as the original to most eyes", "88", 40.0, 100.0, 1.0, ""),
     slide("webp.quality", "WebP quality", "", "82", 40.0, 100.0, 1.0, ""),
@@ -89,7 +90,7 @@ pub static PICTURES: &[Opt] = &[
 ];
 
 /// Every group, with its title.
-pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH)];
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH), ("Films from links", LINKS)];
 
 type Group = (&'static str, &'static [Opt]);
 static MORE: OnceLock<&'static [Group]> = OnceLock::new();
@@ -149,6 +150,7 @@ mod tests {
                 How::Slide { min, max, .. } => assert!((min..=max).contains(&(number(o.usual).unwrap() as f32)), "{}", o.key),
                 How::Switch => assert!(matches!(o.usual, "yes" | "no"), "{}", o.key),
                 How::Folder => assert_eq!(o.usual, ""),
+                How::Text(_) | How::Key(_) => {}
             }
         }
     }

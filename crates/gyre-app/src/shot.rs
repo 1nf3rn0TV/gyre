@@ -299,7 +299,8 @@ pub fn panel(args: &[String]) -> Result<()> {
         "edit" => Box::new(crate::editor::Editor::new(&gpu, files, arg(args, "--tool").unwrap_or("crop"), &slice, Default::default())?),
         "note" => Box::new(crate::sticky::Sticky::new(&gpu, files.into_iter().next())?),
         "codes" => Box::new(crate::codes::Codes::new(&gpu, args[2..].iter().take_while(|a| !a.starts_with("--")).map(|a| a.replace("|", "\n")).collect())?),
-        "float" => Box::new(crate::float::Float::new(&gpu, files.into_iter().next().context("which file?")?, None)?),
+        "float" => Box::new(crate::float::Float::new(&gpu, crate::float::Source::of(files.into_iter().next().context("which file?")?), None)?),
+        "floatmenu" => Box::new(crate::float::Menu::sample(&gpu)?),
         "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),
         "phone" => Box::new(crate::phone::Phone::new(&gpu, files)?),
         "shelf" => { let mut s = crate::shelf::Shelf::new(&gpu, false)?; s.add(files); Box::new(s) }

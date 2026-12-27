@@ -101,7 +101,7 @@ fn plan(exe: &str, full: bool) -> (Writes, Vec<String>) {
 }
 
 /// What the menu of the desktop has. The words after are for `gyre --go`.
-pub const GO: &[(&str, &str)] = &[("Wheel for what I copied", "copied"), ("New sticky note", "note"), ("Read a QR code on the screen", "qr"), ("Shelf", "shelf"), ("Open Gyre", "gyre")];
+pub const GO: &[(&str, &str)] = &[("Wheel for what I copied", "copied"), ("New sticky note", "note"), ("Float what I copied", "float"), ("Read a QR code on the screen", "qr"), ("Shelf", "shelf"), ("Open Gyre", "gyre")];
 
 /// Everything the entries depend on. While it is the same, there is nothing to write.
 fn mark(exe: &str, full: bool) -> String {

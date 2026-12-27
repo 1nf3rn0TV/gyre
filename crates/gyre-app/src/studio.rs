@@ -1264,7 +1264,7 @@ fn mini(skin: &Skin) -> Wheel {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -1482,7 +1482,7 @@ mod tests {
         std::fs::remove_dir_all(home()).unwrap();
     }
 
-    fn gpu_code() -> Vec<u8> {
+    pub fn gpu_code() -> Vec<u8> {
         crate::gpu::compile("float4 main(float4 p : SV_Position) : SV_Target { return float4(0.2, 0.0, 0.0, 1.0); }", "main", "ps_5_0").unwrap()
     }
 }

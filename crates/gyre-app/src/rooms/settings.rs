@@ -25,7 +25,7 @@ pub struct Page {
     watch: super::arrange::Watched,
 }
 
-const GROUPS: [&str; 9] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Watched folders", "Sticky notes", "Backup", "About"];
+const GROUPS: [&str; 10] = ["General", "Opening the wheel", "Saving", "Pictures and PDF", "Video and sound", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
 
 impl Page {
     pub fn new() -> Page {
@@ -116,6 +116,14 @@ impl Page {
                 }
             }
             7 => {
+                y += s.body("Pictures, films, PDFs, songs and links that stay on top of everything. A right click on the window shows all it can do.", x, y, w) + 16.0;
+                let bw = s.wide("Float what I copied");
+                if s.button(id, area(x, y, bw, 42.0), "Float what I copied", 1.0) { send(Event::Go("float".into())); }
+                y += 62.0;
+                y = s.opts(id + 100, (x, y, w), options::FLOATS) + 6.0;
+                y = s.opts(id + 300, (x, y, w), prefs::LINKS);
+            }
+            8 => {
                 y += s.body("Your skins, wheels and settings in one file. Bring them to another PC, or keep them safe.", x, y, w) + 16.0;
                 let bw = s.wide("Save to a file");
                 if s.button(id, area(x, y, bw, 42.0), "Save to a file", 1.0) {

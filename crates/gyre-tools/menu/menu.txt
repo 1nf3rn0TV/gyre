@@ -830,6 +830,7 @@ Slideshow = film mp4
 + One PDF = pdf
 
 [other tools]
+{url} Play (play it on top of everything) = float
 {001} Glue = glue
 Parts = parts 25mb
 > 8 MB = parts 8mb

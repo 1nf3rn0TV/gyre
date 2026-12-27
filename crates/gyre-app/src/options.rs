@@ -44,10 +44,15 @@ pub static NOTES: &[Opt] = &[
     slide("note.size", "Size of the letters", "", "15", 11.0, 30.0, 1.0, ""),
     Opt { key: "note.folder", name: "Folder", says: "Each note is a Markdown file. Empty means Gyre notes in your documents", how: How::Folder, usual: "" },
 ];
+pub static FLOATS: &[Opt] = &[
+    switch("float.back", "Bring them back", "Windows that were open come back when Gyre starts. Films wait where they were", "yes"),
+    switch("float.bar", "Show in the taskbar", "New windows get a button there", "no"),
+    slide("float.loud", "Sound", "How loud a film starts", "80", 0.0, 100.0, 5.0, "%"),
+];
 /// How the next note looks. The notes change these themselves.
 static NOTE: &[Opt] = &[pick("note.paper", "", "", "yellow", &[]), switch("note.top", "", "", "yes")];
 
-pub static ALL: &[(&str, &[Opt])] = &[("Sticky notes", NOTES), ("", NOTE), ("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
+pub static ALL: &[(&str, &[Opt])] = &[("Sticky notes", NOTES), ("Floating windows", FLOATS), ("", NOTE), ("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
 
 pub fn start() {
     prefs::also(ALL);

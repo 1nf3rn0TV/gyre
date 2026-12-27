@@ -128,7 +128,7 @@ impl Timeline {
     fn seek(&mut self, t: f64) {
         self.at = t.clamp(0.0, self.long);
         self.hold = 0.12;
-        if let Source::Film(f) = &self.source { f.seek(self.at); }
+        if let Source::Film(f) = &mut self.source { f.seek(self.at); }
     }
     fn play(&mut self, on: bool) {
         if on {
@@ -136,7 +136,7 @@ impl Timeline {
             if self.at < a || self.at >= b - 0.05 { self.seek(a); }
         }
         self.playing = on && !matches!(self.source, Source::Still { .. });
-        if let Source::Film(f) = &self.source { f.play(self.playing); }
+        if let Source::Film(f) = &mut self.source { f.play(self.playing); }
     }
 
     /// The picture for this moment.
