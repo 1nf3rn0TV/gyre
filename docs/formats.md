@@ -1,6 +1,6 @@
 # Formats and tools
 
-What the wheel offers depends on the file. Everything runs on your own PC.
+What the wheel offers depends on the file. The tables below give examples. See [Every slice](slices.md) for documents, archives, fonts, subtitles and more. Some tools need [modules](modules.md).
 
 ## Convert
 

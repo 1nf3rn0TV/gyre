@@ -54,7 +54,7 @@ Drag many files at once and Gyre shows what works for all of them.
 <br>
 
 <details>
-<summary><strong>Every format and tool</strong></summary>
+<summary><strong>Examples from the wheel</strong></summary>
 <br>
 
 | You drag | Shift turns it into |
@@ -68,7 +68,7 @@ Drag many files at once and Gyre shows what works for all of them.
 | Compress | JPG, PNG, WebP, video, sound | A smaller file |
 | Under 10 MB | Video | Small enough for most chats and mail |
 | Half size | Pictures, GIF, video | Half the width and height |
-| Rotate | Pictures, video | A quarter turn to the right |
+| Rotate | Pictures, video | Turn left, right or halfway around |
 | Mirror | Pictures | Left and right swapped |
 | Square | Pictures | Cut to a square from the middle |
 | Strip info | JPG, PNG, video, sound | No location, camera or other hidden details |
@@ -101,20 +101,15 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
 <h3>Get it</h3>
 </div>
 
-1. Download `gyre-windows-x64.zip` from the [latest release](https://github.com/1nf3rn0TV/gyre/releases/latest).
-2. Unpack it to a folder you want to keep.
-3. Start `gyre.exe`, drag any photo and press Shift.
+Choose the x64 or ARM64 files on the [release page](https://github.com/1nf3rn0TV/gyre/releases). Setup lets you choose modules. For a portable copy, unpack the zip and start `gyre.exe`. The MSI installs for everyone.
 
-Pictures work right away. For video and sound, Gyre uses FFmpeg, which you install once:
+This guide covers 0.2.0. If GitHub still lists 0.1.0, the website preview is a separate unsigned x64 build. [Check your download](docs/signing.md). Gyre needs 64-bit Windows 10 version 1903 or later and Direct3D 11.
 
-```powershell
-winget install Gyan.FFmpeg
-```
+### Try it
 
-> [!NOTE]
-> Releases are not signed yet, so Windows may show a blue "Windows protected your PC" window. [Check your download](https://1nf3rn0tv.github.io/gyre/docs/signing/), then choose *More info* and *Run anyway*.
-
-You need Windows 10 version 1903 or newer, 64 bit, and a graphics card with Direct3D 11. There is no installer and Gyre never asks for admin rights to run.
+- Resize a photo, add a frame or join PDFs. Save a [recipe](docs/recipes.md) and use it in a [watched folder](docs/watched-folders.md).
+- Add [modules](docs/modules.md) for smooth motion, speech and translation. Paste a media link into [Downloads](docs/downloads.md).
+- Connect [another PC or a phone](docs/devices.md). Use the [keyboard](docs/keyboard.md) or switch [languages](docs/languages.md).
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -155,7 +150,7 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 - [Change a skin](https://1nf3rn0tv.github.io/gyre/docs/change-a-skin/)
 - [Let an AI write a skin](https://1nf3rn0tv.github.io/gyre/docs/ai/)
 - [Making a Gyre skin](https://1nf3rn0tv.github.io/gyre/docs/make-a-skin/), the full manual
-- [Share skins](https://1nf3rn0tv.github.io/gyre/docs/share/) in Discussions. A free workshop inside the app is in development.
+- [Share skins](https://1nf3rn0tv.github.io/gyre/docs/share/) in the free workshop.
 
 <p align="right"><a href="#top">Back to top</a></p>
 
@@ -165,8 +160,8 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 <h3>Your files stay yours</h3>
 
 <table>
-  <tr><td><strong>Originals stay</strong></td><td>Every result is a new file beside the old one. Nothing is replaced.</td></tr>
-  <tr><td><strong>Nothing leaves your PC</strong></td><td>No account, no upload, no tracking. Gyre works without the internet.</td></tr>
+  <tr><td><strong>Saving</strong></td><td>Conversions normally make a copy. Watched folders can also move or replace originals.</td></tr>
+  <tr><td><strong>Local conversion</strong></td><td>No account needed to convert. See <a href="docs/privacy.md">what goes online</a> for updates, downloads and sharing.</td></tr>
   <tr><td><strong>Long jobs step aside</strong></td><td>They move to a card in the corner with a Cancel button, so you can keep working.</td></tr>
   <tr><td><strong>Right click too</strong></td><td>Turn on <em>Open in Gyre</em> in Settings and the wheel opens without dragging.</td></tr>
   <tr><td><strong>Ready when you are</strong></td><td>Gyre can start with Windows. This is off until you turn it on.</td></tr>
@@ -182,7 +177,7 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 <h3>Build it</h3>
 </div>
 
-You need [Rust](https://rustup.rs) 1.87 or newer and the Visual Studio Build Tools with *Desktop development with C++*.
+You need [Rust](https://rustup.rs) 1.91 or newer and the Visual Studio Build Tools with *Desktop development with C++*.
 
 ```powershell
 git clone https://github.com/1nf3rn0TV/gyre
@@ -247,7 +242,21 @@ Gyre was planned after studying these projects. None of their code is inside, bu
 
 Those bring smaller packages with them. Every release has a file called `LICENCES.txt` that names all of them with their licence texts.
 
-[FFmpeg](https://ffmpeg.org) does the work for video and sound. It is a separate program that you install yourself, and it is not part of Gyre.
+<h4>Accessibility, devices and modules</h4>
+
+| Project | What it does here |
+|---|---|
+| [AccessKit](https://accesskit.dev/) | Windows UI Automation |
+| [iroh](https://www.iroh.computer/) | Device connections |
+| [FFmpeg](https://ffmpeg.org) | Video and sound |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com/) | Reading media links |
+| [cloudflared](https://github.com/cloudflare/cloudflared) | Temporary phone tunnels |
+| [RIFE](https://github.com/hzwer/ECCV2022-RIFE) | Motion interpolation |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | Upscaling |
+| [Whisper](https://github.com/openai/whisper) | Speech recognition |
+| [Tencent Hunyuan](https://huggingface.co/tencent) | Local translation |
+
+Optional programs and models download separately under their own terms. The download queue also draws on ideas from cobalt and Stacher. Blip inspired the Devices page.
 
 <h4>This website</h4>
 

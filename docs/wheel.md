@@ -1,39 +1,39 @@
 # Using the wheel
 
-Drag a file, keep holding the mouse button, then press a key. Drop the file on what you want.
+Drag a file first, then press Shift, Ctrl or Alt. You can let go of the key while you aim.
 
-## Keys
+## Choose a wheel
 
-| Key | What it does |
-|---|---|
-| Shift | Opens **Convert**: change the file to another format |
-| Ctrl | Opens **Tools**: compress, rotate, mute and more |
-| Alt | Opens **Actions**: copy, move, zip and more |
-| Scroll wheel | Goes to the next wheel while one is open |
-| Esc or right mouse button | Closes the wheel and does nothing |
+| Key | Wheel | Try it with a photo |
+|---|---|---|
+| Shift | Convert | Change a JPG into WebP |
+| Ctrl | Tools | Rotate it, crop it or put it in a frame |
+| Alt | Actions | Copy its path or send it to a phone |
 
-Press the key after you start dragging. You can let go of it again: the wheel stays until you drop the file or press Esc.
+Turn the scroll wheel, press Tab or move over a name below the wheel to switch. **Your own** appears for files that match one of [your slices](recipes.md). **Settings > Opening the wheel** lets you change the keys, turn on **Scroll to open** or choose a wheel for **Shake to open**.
 
-## Pick a slice
+## Use the outer ring
 
-Point at a slice and it lights up. The middle of the wheel says what will happen, such as *to WebP*. Let go of the mouse button to do it. Let go in the middle and nothing happens.
+The centre tells you what the highlighted slice does. A small arrow means there are more choices. For example, drag a picture, press Ctrl, point at **Rotate** and move farther out to **Left**. Release there to turn it a quarter turn to the left.
 
-You do not have to hit the slice exactly. Only the direction counts, so a quick flick is enough once you know where things are.
+To cancel, press Esc or let go in the centre. Press Space to preview the first file. To work without dragging, [open the wheel from the keyboard](keyboard.md) or use the [right click menu](windows.md).
 
-## Several files at once
+## Set an exact size
 
-Drag as many files as you like. The wheel only offers what works for all of them: three photos can all become PNG, but a photo and a song have nothing to convert to in common. The Actions wheel works for any mix of files and folders.
+On a picture, GIF or film, choose **Tools > Resize > By hand**. Enter the width and height. Keep the proportions to avoid stretching faces. With several files you can go through them one at a time.
 
-## Long jobs
+## Work on several files
 
-Short jobs finish inside the wheel. Anything that takes longer moves to a card in the corner of your screen, so you can keep working. The card shows the progress and has a **Cancel** button. When it is done, **Show** opens the folder with the new file selected.
+Select them together before you drag. The formats offered depend on what the files have in common. If a format disappears, try one file on its own.
 
-## Where files go
+For a PDF from photos, use **Tools > Together > PDF in your order**. Move the pages into place before saving. For a series of clips, use **Tools > Join > In your order**.
 
-New files are saved beside the original, with a word that says what changed, such as `Sunset small.jpg`. If that name is taken, Gyre adds a number. It never replaces a file.
+## Follow a job
 
-In a protected folder, such as Program Files, Windows asks for admin rights when the file is saved. Say no and nothing is written there.
+Longer jobs get a card in the corner. You can cancel work there or use **Show** to find a finished file. Ordinary conversions save a copy beside the original. Check [Saving](settings.md#saving) if you want another folder or a different name.
 
-## Without dragging
+**Move to**, **Rename** and **Shred** act on the files themselves. Shredding is permanent. Check the selection before confirming.
 
-Right click a file and choose **Open in Gyre**. The same wheel opens under your pointer, and you click a slice instead of dropping on it. Turn this on in Settings first.
+## Change the order
+
+Open **Wheel** in the main window, choose a wheel and, where offered, a kind of file. Drag a row to move it. Switch a slice off to hide it. **As it was** restores the order and hidden slices for that list. See [Every slice](slices.md) for the choices that come with Gyre.

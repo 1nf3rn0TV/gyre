@@ -41,7 +41,21 @@ Gyre was planned after studying these projects. None of their code is inside, bu
 
 Those bring smaller packages with them. Every release has a file called `LICENCES.txt` that names all of them with their licence texts.
 
-[FFmpeg](https://ffmpeg.org) does the work for video and sound. It is a separate program that you install yourself, and it is not part of Gyre.
+## Accessibility, devices and modules
+
+| Project | What it does here |
+|---|---|
+| [AccessKit](https://accesskit.dev/) | Windows UI Automation |
+| [iroh](https://www.iroh.computer/) | Device connections |
+| [FFmpeg](https://ffmpeg.org) | Video and sound |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com/) | Reading media links |
+| [cloudflared](https://github.com/cloudflare/cloudflared) | Temporary phone tunnels |
+| [RIFE](https://github.com/hzwer/ECCV2022-RIFE) | Motion interpolation |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | Upscaling |
+| [Whisper](https://github.com/openai/whisper) | Speech recognition |
+| [Tencent Hunyuan](https://huggingface.co/tencent) | Local translation |
+
+Optional programs and models download separately under their own terms. The download queue also draws on ideas from cobalt and Stacher. Blip inspired the Devices page.
 
 ## This website
 

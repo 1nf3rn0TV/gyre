@@ -4,7 +4,7 @@ This page says who makes the releases, how they are built, and how you can check
 
 ## Where releases come from
 
-Every release is built by GitHub Actions from the public source code, never on someone's own PC. The build is described in [`.github/workflows/release.yml`](https://github.com/1nf3rn0TV/gyre/blob/main/.github/workflows/release.yml).
+The portable 0.2.0 preview offered directly on the website is a local unsigned build. The checks below apply to official GitHub releases built by GitHub Actions. The build is described in [`.github/workflows/release.yml`](https://github.com/1nf3rn0TV/gyre/blob/main/.github/workflows/release.yml).
 
 ## Check a download
 
@@ -29,4 +29,4 @@ Once it is approved: free code signing provided by [SignPath.io](https://about.s
 - **Committers and reviewers:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
 - **Approvers:** [1nf3rn0TV](https://github.com/1nf3rn0TV)
 
-Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The [privacy page](privacy.md) has the details.
+See [Privacy](privacy.md) for automatic update checks, messages and the services used by optional features.

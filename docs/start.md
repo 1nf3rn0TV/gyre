@@ -1,40 +1,39 @@
 # Getting started
 
-Gyre is a small Windows app. While you drag a file, press a key and a wheel opens under your pointer. Drop the file on a slice and it is converted, shrunk, moved or copied right there.
+Pick up a file, press a key and drop the file on a slice. Try it with a photo first.
 
-## Install it
+## Choose a download
 
-1. Download the zip from the [latest release](https://github.com/1nf3rn0TV/gyre/releases/latest).
-2. Unpack it to a folder you want to keep, such as `C:\Users\you\Apps\Gyre`.
-3. Start `gyre.exe`.
+Gyre needs 64-bit Windows 10 version 1903 or later and Direct3D 11. Choose **x64** for an Intel or AMD PC, **arm64** for a Windows on Arm PC. If you're unsure, check **System type** in Windows Settings under **System > About**.
 
-There is no installer and Gyre never asks for admin rights to run. It needs Windows 10 version 1903 or newer, 64 bit, and a graphics card that supports Direct3D 11.
+The [GitHub releases](https://github.com/1nf3rn0TV/gyre/releases) list the files available for each version. This guide covers 0.2.0.
 
-> **Windows may show a blue "Windows protected your PC" window.** New releases are not signed yet, and Windows shows this for any program it has not seen often. You can check your download with the steps in [Code signing](signing.md), then choose *More info* and *Run anyway*.
+| File | How to start |
+|---|---|
+| `Gyre-Setup-x64.exe` | Run it to install Gyre just for you. It adds a Start menu shortcut. |
+| `gyre-windows-x64.zip` | Extract the whole zip to a folder you can keep. Open `gyre.exe` there. |
+| `Gyre-x64.msi` | Installs for everyone on the PC. See [Gyre at work](companies.md). |
 
-## Open your first wheel
+The Arm files have `arm64` in place of `x64`. If the website offers only a zip, follow the second row.
 
-1. Pick up any photo on your desktop with the mouse and keep holding the button.
-2. Press Shift. The wheel opens.
-3. Move to **PNG**, or any other slice, and let go.
+> Builds are currently unsigned. If Windows warns you, [check the download](signing.md) before you decide whether to run it.
 
-The new file appears beside the old one. The original is never changed.
+## First start
 
-## Turn on what you like
+Choose a language and a skin. The next page shows the download size of each optional [module](modules.md). Keep **FFmpeg** for films and sound, or skip it and add it later. The arrow beside a module opens its settings.
 
-Open Gyre from its icon in the tray, then go to **Settings**:
+On the last page, check **Start with Windows**, **Right click menu** and **Updates**. You can change them later in **Settings > General**. Gyre stays in the tray by the clock when you close its main window.
 
-- **Right click menu** adds *Open in Gyre* to every file.
-- **Start with Windows** keeps Gyre ready in the tray.
+## Make your first copy
 
-Both are off until you turn them on. [Right click and auto start](windows.md) says what each one changes.
+1. Drag a JPG from Explorer and keep holding the mouse button.
+2. Press Shift and move over **PNG**.
+3. Release the mouse button. With the usual settings, you'll find a PNG next to the JPG.
 
-## Video and sound
+You can also select the file in Explorer and press **Ctrl + Alt + Space**. Use Left and Right to find PNG, then press Enter. See [Keyboard controls](keyboard.md) for the other keys.
 
-Images work right away. To convert video and sound, Gyre uses FFmpeg, a free program that is not included. Install it with one line:
+## What to try next
 
-```powershell
-winget install Gyan.FFmpeg
-```
-
-Then quit Gyre from the tray and start it again. You can also put `ffmpeg.exe` and `ffprobe.exe` in the same folder as `gyre.exe`.
+- Press Ctrl during a drag to [resize a photo or trim a film](wheel.md).
+- [Make a slice](recipes.md) that resizes a picture and converts it to WebP in one go.
+- Open [Devices](devices.md) to send it to another PC or a phone.

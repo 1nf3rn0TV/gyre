@@ -4,7 +4,7 @@ Gyre is written in Rust and uses Direct3D, Direct2D and DirectComposition. It on
 
 ## What you need
 
-- [Rust](https://rustup.rs) 1.87 or newer
+- [Rust](https://rustup.rs) 1.91 or newer
 - Visual Studio Build Tools with *Desktop development with C++*
 
 ## Build and run
@@ -22,9 +22,10 @@ The first start takes a few seconds longer, because the skins are prepared for y
 A release has the built-in skins already prepared inside, so it is built twice:
 
 ```powershell
-cargo build --release
-Start-Process -Wait target/release/gyre.exe "--bake", "crates/gyre-app/baked.bin"
-cargo build --release
+cargo build -p gyre-app
+Start-Process -Wait target/debug/gyre.exe "--bake", "crates/gyre-app/baked.bin"
+cargo build --release -p gyre-app
+python tools/licences.py
 ```
 
 ## Tests

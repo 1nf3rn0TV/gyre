@@ -14,6 +14,6 @@ You can also put a folder with `skin.toml` and `wheel.glsl` into the [skins fold
 
 ## The community workshop
 
-A gallery where anyone can publish skins for free is in development. There will be no paid skins. Until it opens, you can show yours in the project's [discussions](https://github.com/1nf3rn0TV/gyre/discussions).
+Open **Workshop** to browse community skins. Use the share form to submit your own through GitHub. Review the files before posting. All skins are free.
 
 Add your name in `author` and choose a `license` in the `[skin]` part, so others know what they may do with it. `CC0-1.0` lets everyone use and change it.

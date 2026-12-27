@@ -25,13 +25,13 @@ INSTALL = f"""## Install
 | [Gyre-x64.msi](https://github.com/{REPO}/releases/download/v%V/Gyre-x64.msi), [Gyre-arm64.msi](https://github.com/{REPO}/releases/download/v%V/Gyre-arm64.msi) | For everyone who uses a PC, in Program Files. |
 | [gyre-windows-x64.zip](https://github.com/{REPO}/releases/download/v%V/gyre-windows-x64.zip), [gyre-windows-arm64.zip](https://github.com/{REPO}/releases/download/v%V/gyre-windows-arm64.zip) | Nothing to install: unpack and start. |
 
-If you already have Gyre, it fetches this version by itself.
+From 0.1.0, install once by hand. Later versions follow your update settings.
 
 %S
 
 ## Code signing policy
 
-%P The [code signing policy]({SITE}/docs/signing/) names who approves a release, and the [privacy page]({SITE}/docs/privacy/) says what Gyre does with your files: nothing leaves your PC."""
+%P The [code signing policy]({SITE}/docs/signing/) names who approves a release, and the [privacy page]({SITE}/docs/privacy/) explains local processing, automatic checks and optional online services."""
 UNSIGNED = (f'This release is not signed yet, so Windows may show a blue "Windows protected your PC" window. [Check your download]({SITE}/docs/signing/), then choose *More info* and *Run anyway*.',
             "Gyre will apply to SignPath Foundation. Once it is approved, releases get free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).")
 SIGNED = ("You need Windows 10 version 1903 or newer.",

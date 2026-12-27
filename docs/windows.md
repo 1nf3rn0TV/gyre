@@ -1,6 +1,6 @@
 # Right click and auto start
 
-Gyre changes nothing in Windows until you ask it to. Both switches are in **Settings**, and in the menu of the tray icon.
+Open **Settings** to choose which Explorer commands to add and whether Gyre starts when you sign in. Setup also offers these choices.
 
 ## Open in Gyre
 

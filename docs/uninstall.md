@@ -1,19 +1,11 @@
 # Uninstall
 
-Gyre is one folder. Take its entries out of Windows, then delete it.
+For setup or MSI installations, open Windows **Settings > Apps**, find Gyre and choose **Uninstall**. An all-users installation may need an administrator.
 
-1. Open a terminal in Gyre's folder and run this. It removes the right click entry and auto start:
+## Portable copy
 
-```powershell
-.\gyre.exe --remove
-```
+Run `.\gyre.exe --remove` from its folder to remove Explorer integration and auto start. Quit Gyre from the tray. Save any notes, skins and settings you want to keep before removing the program folder.
 
-2. Right click the tray icon and choose **Quit**.
-3. Delete the folder with `gyre.exe`.
-4. Delete your settings and skins, if you do not want to keep them:
+## Personal files
 
-```powershell
-Remove-Item -Recurse "$env:APPDATA\Gyre", "$env:LOCALAPPDATA\Gyre"
-```
-
-Nothing else is left behind. Files you made with Gyre stay where they are.
+Check `%APPDATA%\Gyre`, `%LOCALAPPDATA%\Gyre` and, for portable mode, the data folder beside the program. Keep a backup before deleting settings or device keys. Files you created elsewhere remain in their destination folders.

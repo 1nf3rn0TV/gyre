@@ -1,17 +1,21 @@
 # Privacy
 
-Gyre has no account, no ads and no tracking, and it sends nothing. Your files never leave your PC.
+Ordinary conversions, editing, text recognition and built-in AI inference run on your PC. You can use them without an account once the tools are installed.
 
-## The app
+## Connections to expect
 
-- **Files** are read and written on your own PC. Reading text from a picture is done by Windows itself, also on your PC.
-- **The internet** is not used. The only button that leads there is *Get FFmpeg*, which opens a web page in your browser when you press it. Gyre does not look for updates by itself.
-- **The mouse and keyboard:** Gyre has to notice when you press Shift, Ctrl, Alt or Esc while you hold a file. It looks only at those keys and the mouse, and it writes none of it down.
-- **The screen:** while the wheel opens, Gyre takes a picture of the part of the screen behind it so the glass can bend it. It stays in memory and is gone when the wheel closes.
-- **The problems file** (`%APPDATA%\Gyre\problems.txt`) holds error messages for bug reports. It is never sent. Read it before you attach it to a report.
+- **Updates and news.** Gyre can check GitHub for versions and fetch news and pictures from the Gyre site automatically. In Settings turn Updates to Off and disable Messages from the maker to stop these checks.
+- **Modules and workshop.** Gyre fetches lists, previews, skins, tools and models from the project and their providers. Sharing through a GitHub form makes what you submit public.
+- **Downloads and floating links.** The source site and its media hosts receive requests for the link and media. Optional browser cookies may identify your account. SponsorBlock uses an external service when enabled.
+- **Translation.** If you configure a translation server, it receives the text. A server outside your PC can retain it.
+- **Devices.** Everywhere can contact discovery and relay servers. File transfers between PCs are encrypted, including when relayed. Near restricts discovery to the local network. See [Devices](devices.md).
+- **Mail sign-in.** The sign-in service uses the address to send a code through a mail provider. It stores a keyed hash of the address, device names, kinds and public keys. It does not carry the files. Inactive accounts expire after two years.
+- **Phone.** Same Wi-Fi serves a page from your PC. Anywhere routes traffic through Cloudflare. A file host receives the file you choose. A cloud folder syncs through your cloud provider. Anyone with a sharing link may be able to open it.
 
-## This website
+## On your PC
 
-The site is a set of plain files on GitHub Pages. It has no cookies, no analytics and loads nothing from other companies. If you edit a skin here, your draft is kept in your own browser.
+Settings, download history, device information, cached pictures, notes and logs can contain personal details. Review logs before attaching them to a report. A watched folder can move or replace files according to your rule. See [Settings and files](settings.md) and [Uninstall](uninstall.md).
 
-GitHub, which hosts the site and the downloads, sees your IP address like any web host. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+## Website
+
+The site serves static files through Cloudflare or GitHub Pages. Hosts receive normal web requests including your IP address. Skin drafts stay in the browser until you share them.

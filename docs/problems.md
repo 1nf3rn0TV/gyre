@@ -10,7 +10,7 @@ Most problems have a short answer. If yours is not here, [open an issue](https:/
 
 ## Video and sound are missing
 
-Gyre needs FFmpeg for those. [Getting started](start.md) shows how to install it. Quit Gyre from the tray and start it again afterwards.
+Open [Modules](modules.md) and check that FFmpeg is ready. Try a short clip and check the log if the job fails.
 
 ## A format I want is not on the wheel
 

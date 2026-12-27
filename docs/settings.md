@@ -1,6 +1,10 @@
 # Settings and files
 
-Gyre keeps everything it remembers in one folder of plain text files.
+Settings and skins live in your profile. Downloaded tools and pictures normally stay on this PC.
+
+## Saving
+
+Open **Settings > Saving** to choose a destination and a file name pattern. Try `{name} web` to add a suffix. Check [watched folders](watched-folders.md) separately, especially rules that replace originals.
 
 ## Where things are
 
@@ -15,7 +19,7 @@ Gyre keeps everything it remembers in one folder of plain text files.
 
 ## Keep everything in one folder
 
-Put an empty file called `portable.txt` beside `gyre.exe`. Gyre then keeps its settings and skins in a `data` folder beside it and writes nothing to your user folder. This is handy on a USB stick.
+Put an empty file called `portable.txt` beside `gyre.exe`. Gyre then keeps its settings and skins in a `data` folder beside it and keeps modules there too. This is handy on a USB stick.
 
 ## The tray icon
 

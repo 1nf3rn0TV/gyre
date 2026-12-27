@@ -1,0 +1,17 @@
+# Devices
+
+Give each PC a name you will recognise. For two computers on the same network choose **Settings > Devices > Find my devices > Near**. **Everywhere** can use internet relays. **Off** disables device discovery.
+
+## Send to another PC
+
+1. Open **Devices** on both PCs. Show a pairing code on one and enter it on the other.
+2. Compare the names and approve only the device you expect. Your own paired devices can receive files without another prompt.
+3. Choose **Send to** and the destination. Check Downloads on the receiving PC. Keep both computers awake during the transfer.
+
+Mail sign-in requires the Gyre sign-in service. Until it is available, use a code. A new device on an existing account also needs approval from an existing device.
+
+## Connect a phone
+
+Choose **Phone** on the Devices page. On the same Wi-Fi, scan the code with the phone camera and open the page. You can send files in either direction. Words sent to the PC go to the clipboard.
+
+Keep the window open while the phone is connected. If the page will not open, check whether guest Wi-Fi isolates devices. **Anywhere** uses a temporary tunnel. A file host or a cloud link puts a copy with another provider. Keep the link private. See [Privacy](privacy.md).

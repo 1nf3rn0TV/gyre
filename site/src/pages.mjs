@@ -219,7 +219,7 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 <section class="more wrap">
 <h2 class="rise">Good to know</h2>
 <div class="cells">
-<article class="cell cell-pc rise">${icon('cloud-off', 190)}<h3>Your files stay on your PC</h3><p>No account, no upload, no tracking. Gyre only goes online for updates, modules and the workshop.</p></article>
+<article class="cell cell-pc rise">${icon('cloud-off', 190)}<h3>Convert on your PC</h3><p>No account needed for conversion. See <a href="{root}docs/privacy/">what goes online</a> for updates, downloads and sharing.</p></article>
 <article class="cell cell-names rise" style="--d:.08s"><h3>Your originals stay</h3><p>Every result is a new file beside the old one, unless you choose otherwise.</p><ul><li>Sunset.jpg</li><li>Sunset.webp</li><li>Sunset small.jpg</li></ul></article>
 <article class="cell cell-menu rise"><img src="{root}media/mark.webp" width="148" height="148" alt="" loading="lazy"><h3>Right click works too</h3><p>Open in Gyre brings up the same wheel, without dragging.</p></article>
 <article class="cell cell-job rise" style="--d:.08s"><h3>Long jobs step aside</h3><p>They move to a card in the corner, so you can keep working.</p><div class="job"><canvas width="160" height="160" aria-hidden="true"></canvas><span><strong>Surfing</strong><em>to MP4, 0%</em></span></div></article>
@@ -230,7 +230,7 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 <section class="last wrap">
 <h2 class="rise">Free, open source and yours to change</h2>
 <p class="keys-row rise"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
-<p class="last-more rise">${ZIP ? 'For Windows 10 and 11. Unpack the zip and start gyre.exe, there is nothing to install.' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
+<p class="last-more rise">${ZIP ? 'Unsigned x64 preview for Windows 10 and 11. Unpack the zip and start gyre.exe.' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
 </section>`,
 });
 
