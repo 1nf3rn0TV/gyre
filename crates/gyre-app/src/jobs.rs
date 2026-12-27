@@ -95,6 +95,12 @@ pub fn start_then(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &st
     begin(job, work)
 }
 
+/// For the command line: the folder and what becomes of the originals are said with it.
+pub fn start_as(recipe: Recipe, files: Vec<PathBuf>, password: &str, to: Option<&Path>, over: bool) -> Arc<Job> {
+    let job = Job { title: title(&files), says: String::new(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: to.map(Path::to_path_buf), over };
+    begin(job, work)
+}
+
 /// The same, with results that take the place of their originals.
 pub fn start_over(recipe: Recipe, says: &str, files: Vec<PathBuf>, over: bool) -> Arc<Job> {
     let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None, over };
@@ -277,6 +283,9 @@ impl Place {
 
 // ---------- one after the other ----------
 
+/// Words that were read are written out instead of copied.
+pub static PRINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Work that has not ended, whatever shows it.
 static OPEN: Mutex<Vec<std::sync::Weak<Job>>> = Mutex::new(Vec::new());
 
@@ -348,6 +357,10 @@ fn work(job: &Job) -> Result<Finished> {
             return Err(anyhow!("Nothing was made"));
         }
         let words = text.split_whitespace().count();
+        if PRINT.load(std::sync::atomic::Ordering::Relaxed) {
+            println!("{text}");
+            return Ok(Finished::default());
+        }
         shell::copy_text(&text)?;
         return Ok(Finished { title: "Copied".into(), note: if words == 1 { "1 word".into() } else { format!("{words} words") }, files: vec![] });
     }

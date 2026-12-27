@@ -14,7 +14,7 @@ impl Page {
     pub fn name(self) -> &'static str {
         match self { Page::Convert => "Convert", Page::Tools => "Tools", Page::Actions => "Actions", Page::Mine => "Mine" }
     }
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self { Page::Convert => "convert", Page::Tools => "tools", Page::Actions => "actions", Page::Mine => "mine" }
     }
 }

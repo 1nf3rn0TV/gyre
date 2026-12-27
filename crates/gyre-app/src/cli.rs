@@ -1,0 +1,463 @@
+//! Gyre without a window: `gyre convert *.heic --to jpg`, for scripts and other programs.
+
+use crate::jobs::{self, Finished, Job, Why};
+use crate::{desk, rename, shell, store, watch};
+use anyhow::{bail, Context, Result};
+use gyre_tools::helper::{self, Helper};
+use gyre_tools::kind::{ext_of, kind_of, native, show, usual};
+use gyre_tools::menu::{self, Page};
+use gyre_tools::recipe::{quote, Step};
+use gyre_tools::{names, prefs, rare, run, safe};
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use windows::core::w;
+use windows::Win32::Foundation::*;
+use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Console::*;
+
+const HELP: &str = r#"Gyre works on files from the command line too.
+
+  gyre convert <files> --to jpg          change the format
+  gyre do "<steps>" <files>              any steps of the wheel, one after the other
+  gyre list <file>                       every slice for this file, with its steps
+  gyre formats <file or ending>          every format it can become
+  gyre watch <folder> --do "<steps>"     work on every file that arrives there
+  gyre modules                           what is on this PC
+  gyre modules add <name>                fetch one, such as ffmpeg or upscale
+  gyre modules remove <name>
+  gyre wheel <files>                     open the wheel for these files
+  gyre --version
+
+Files can be written as *.png, and a folder stands for the files in it.
+
+  --out <folder>       where results go. Without it they land next to the file
+  --replace            results take the place of the files, which go to the bin
+  --password <word>    for PDFs and archives that are locked
+  --deep               folders with everything inside them
+  --set <name>=<value> a setting for this time, such as jpg.quality=95
+  --json               one line of JSON for every file
+  --quiet              only say what went wrong
+
+Examples
+
+  gyre convert photos\*.heic --to jpg --out D:\Web
+  gyre do "resize 1920 max | strip | to webp 82" holiday.jpg
+  gyre do "compress 10mb" film.mp4
+  gyre do "pdf a4" scans\*.jpg
+
+How to write steps: https://1nf3rn0tv.github.io/gyre/docs/recipes/
+"#;
+
+pub fn knows(word: &str) -> bool {
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+}
+
+/// Gyre has no console of its own. Write into the one it was started from.
+fn console() {
+    unsafe {
+        let has = |k| GetStdHandle(k).is_ok_and(|h| !h.is_invalid() && !h.0.is_null() && GetFileType(h) != FILE_TYPE_UNKNOWN);
+        let (out, err) = (has(STD_OUTPUT_HANDLE), has(STD_ERROR_HANDLE));
+        if out && err { return; }
+        if AttachConsole(ATTACH_PARENT_PROCESS).is_err() { return; }
+        for (k, there) in [(STD_OUTPUT_HANDLE, out), (STD_ERROR_HANDLE, err)] {
+            // what was sent into a file or to another program stays there
+            if there { continue; }
+            if let Ok(h) = CreateFileW(w!("CONOUT$"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None) { let _ = SetStdHandle(k, h); }
+        }
+    }
+}
+
+/// A line for whoever reads it. A closed pipe is no reason to stop.
+fn line(t: &str) {
+    let _ = writeln!(std::io::stdout(), "{t}");
+}
+
+#[derive(Default, Debug, PartialEq)]
+struct Wish {
+    files: Vec<String>,
+    to: Option<String>,
+    steps: Option<String>,
+    out: Option<PathBuf>,
+    replace: bool,
+    password: String,
+    deep: bool,
+    json: bool,
+    quiet: bool,
+    set: Vec<(String, String)>,
+}
+
+fn read(args: &[String]) -> Result<Wish> {
+    let mut w = Wish::default();
+    let mut it = args.iter();
+    let mut plain = false;
+    while let Some(a) = it.next() {
+        if plain || !a.starts_with("--") || a.len() == 2 {
+            if a == "--" && !plain { plain = true } else { w.files.push(a.clone()) }
+            continue;
+        }
+        let (k, own) = a[2..].split_once('=').map_or((&a[2..], None), |(k, v)| (k, Some(v.to_string())));
+        let mut value = || own.clone().or_else(|| it.next().cloned()).with_context(|| format!("--{k} needs something after it"));
+        match k {
+            "to" => w.to = Some(value()?.trim_start_matches('.').to_lowercase()),
+            "do" => w.steps = Some(value()?),
+            "out" => w.out = Some(PathBuf::from(value()?)),
+            "password" => w.password = value()?,
+            "set" => {
+                let v = value()?;
+                let (k, v) = v.split_once('=').context("--set is written as --set jpg.quality=95")?;
+                prefs::opt(k).with_context(|| format!("There is no setting {k}"))?;
+                w.set.push((k.into(), v.into()));
+            }
+            "replace" => w.replace = true,
+            "deep" => w.deep = true,
+            "json" => w.json = true,
+            "quiet" => w.quiet = true,
+            o => bail!("Gyre does not know --{o}. Try: gyre help"),
+        }
+    }
+    Ok(w)
+}
+
+/// `a*b?.png` against a name, letters large or small.
+fn like(name: &str, pattern: &str) -> bool {
+    let (n, p): (Vec<char>, Vec<char>) = (name.to_lowercase().chars().collect(), pattern.to_lowercase().chars().collect());
+    let (mut i, mut j, mut star) = (0, 0, None);
+    while i < n.len() {
+        if j < p.len() && p[j] == '*' {
+            star = Some((j, i));
+            j += 1;
+        } else if j < p.len() && (p[j] == '?' || p[j] == n[i]) {
+            i += 1;
+            j += 1;
+        } else if let Some((sj, si)) = star {
+            star = Some((sj, si + 1));
+            (i, j) = (si + 1, sj + 1);
+        } else {
+            return false;
+        }
+    }
+    p[j..].iter().all(|c| *c == '*')
+}
+
+fn inside(d: &Path, deep: bool, out: &mut Vec<PathBuf>) -> Result<()> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(d).with_context(|| format!("There is no folder {}", d.display()))?.flatten().map(|e| e.path()).collect();
+    v.sort();
+    for p in v {
+        // a link could lead in a circle
+        let link = p.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        if p.is_file() { out.push(p) } else if deep && !link { inside(&p, deep, out)? }
+    }
+    Ok(())
+}
+
+/// The files that were meant. Folders stay folders when `folders`.
+fn files(names: &[String], deep: bool, folders: bool) -> Result<Vec<PathBuf>> {
+    let mut out = vec![];
+    for n in names {
+        let p = std::path::absolute(n.trim_end_matches('"'))?;
+        let last = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if last.contains(['*', '?']) {
+            let before = out.len();
+            let mut all = vec![];
+            inside(p.parent().context("no folder")?, deep, &mut all)?;
+            out.extend(all.into_iter().filter(|f| like(&f.file_name().unwrap_or_default().to_string_lossy(), &last)));
+            if out.len() == before { bail!("No file is called {n}") }
+        } else if p.is_dir() && !folders {
+            inside(&p, deep, &mut out)?;
+        } else if p.exists() {
+            out.push(p);
+        } else {
+            bail!("There is no file {n}");
+        }
+    }
+    if out.is_empty() { bail!("Say which files. Try: gyre help") }
+    Ok(out)
+}
+
+/// Follow this work until it ends, with its progress when somebody looks.
+fn follow(job: &Arc<Job>, name: &str, quiet: bool) -> Result<Finished, Why> {
+    let shows = !quiet && std::io::stderr().is_terminal();
+    let mut last = -1;
+    loop {
+        let (f, end) = job.look(|s| ((s.fraction * 100.0) as i32, s.end.clone()));
+        if let Some(e) = end {
+            if shows { eprint!("\r{:79}\r", ""); }
+            return e;
+        }
+        if shows && f != last {
+            let short: String = name.chars().take(60).collect();
+            eprint!("\r{short} {f:3} %");
+            last = f;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+/// The few steps of the app that need no window.
+fn own(s: &Step, files: Vec<PathBuf>) -> Result<Arc<Job>> {
+    let name = jobs::title(&files);
+    let arg = s.arg(0).to_string();
+    Ok(match s.verb.as_str() {
+        "rename" => {
+            let p = rename::read(s).context("Say how, such as rename \"{n:3} {name}\"")?;
+            jobs::quick(&name, "", files, move |j| rename::go(&j.files, &names::plan(&j.files, &p)))
+        }
+        "copy-hash" => jobs::quick(&name, "", files, move |j| {
+            for f in &j.files { line(&format!("{}  {}", safe::sum(f, &arg, j.cx(&|f| j.at(f)))?, f.display())); }
+            Ok(Finished::default())
+        }),
+        "unblock" => jobs::quick(&name, "", files, |j| safe::unblock(&j.files, j.cx(&|_| {})).map(|_| Finished::default())),
+        "install" => jobs::quick(&name, "", files, |j| desk::install_fonts(&j.files).map(|_| Finished::default())),
+        o => bail!("\"{o}\" needs the wheel. Try: gyre wheel <files>"),
+    })
+}
+
+fn tell(w: &Wish, from: &str, end: &Result<Finished, Why>) -> bool {
+    if w.json {
+        let made: Vec<String> = end.as_ref().map(|d| d.files.iter().map(|f| f.display().to_string()).collect()).unwrap_or_default();
+        line(&serde_json::json!({ "file": from, "made": made, "error": end.as_ref().err().map(Why::words) }).to_string());
+        return end.is_ok();
+    }
+    match end {
+        Ok(d) if !w.quiet => for f in &d.files { line(&format!("{}", f.display())); },
+        Ok(_) => {}
+        Err(Why::Missing(h)) => eprintln!("{from}: this needs a module. Fetch it with: gyre modules add {}", h.iter().map(|h| h.id()).collect::<Vec<_>>().join(" ")),
+        Err(e) => eprintln!("{from}: {}", e.words()),
+    }
+    end.is_ok()
+}
+
+/// Work through the files. True when everything went well.
+fn go(w: &Wish, steps: &str, all: Vec<PathBuf>) -> Result<bool> {
+    let r = menu::check(steps)?;
+    if let Some(a) = r.asks().first() { bail!("Write the answer in place of {a}") }
+    if w.out.is_some() && w.replace { bail!("--out and --replace do not go together") }
+    if let Some(d) = &w.out { std::fs::create_dir_all(d).with_context(|| format!("Gyre cannot make {}", d.display()))?; }
+    let out = w.out.as_ref().map(std::path::absolute).transpose()?;
+    let together = r.0.iter().any(|s| run::is_group(&s.verb)) || r.0[0].verb == "rename";
+    let parts: Vec<Vec<PathBuf>> = if together { vec![all] } else { all.into_iter().map(|f| vec![f]).collect() };
+    let mut good = true;
+    for f in parts {
+        let from = if let [one] = &f[..] { one.display().to_string() } else { format!("{} files", f.len()) };
+        let name = jobs::title(&f);
+        let job = if menu::is_app(steps.trim_start()) {
+            if r.0.len() > 1 { bail!("\"{}\" stands alone here", r.0[0].verb) }
+            own(&r.0[0], f)?
+        } else {
+            if let Some(s) = r.0.iter().find(|s| menu::is_app(&s.verb)) { bail!("\"{}\" needs the wheel", s.verb) }
+            jobs::start_as(r.clone(), f, &w.password, out.as_deref(), w.replace)
+        };
+        good &= tell(w, &from, &follow(&job, &name, w.quiet || w.json));
+    }
+    Ok(good)
+}
+
+fn list(w: &Wish) -> Result<()> {
+    let f = match files(&w.files, false, true) {
+        Ok(f) => f,
+        // an ending is enough: gyre list png
+        Err(e) => match &w.files[..] { [one] if !one.contains(['\\', '/', '.', '*']) => vec![menu::sample(one)], _ => return Err(e) },
+    };
+    for p in [Page::Convert, Page::Tools, Page::Actions, Page::Mine] {
+        let v = menu::wheel(p, &f);
+        if v.is_empty() { continue; }
+        if !w.json { line(&format!("\n{}", match p { Page::Convert => "Convert", Page::Tools => "Tools", Page::Actions => "Actions", Page::Mine => "Your own" })); }
+        for (deep, s) in v.iter().flat_map(|s| std::iter::once((false, s)).chain(s.subs.iter().map(|x| (true, x)))) {
+            if w.json { line(&serde_json::json!({ "wheel": p.key(), "name": s.label, "steps": s.recipe }).to_string()); } else { line(&format!("  {:26}{}", format!("{}{}", if deep { "    " } else { "" }, s.label), s.recipe)); }
+        }
+    }
+    Ok(())
+}
+
+fn formats(w: &Wish) -> Result<()> {
+    let one = w.files.first().context("Say which file, or an ending such as heic")?;
+    let ext = if one.contains('.') { ext_of(Path::new(one)) } else { one.to_lowercase() };
+    let f = menu::sample(&ext);
+    let v = menu::common(std::slice::from_ref(&f));
+    if v.is_empty() { bail!("Gyre does not turn {} files into anything else", ext.to_uppercase()) }
+    for t in v {
+        let now = native(kind_of(&f), &ext, t) || rare::ready(&ext, t);
+        if w.json { line(&serde_json::json!({ "format": t, "ready": now }).to_string()); } else { line(&format!("  {:8} {}{}", t, show(t), if now { "" } else { "  (with a free module)" })); }
+    }
+    Ok(())
+}
+
+fn modules(args: &[String]) -> Result<bool> {
+    let which = |n: &String| Helper::by_id(n).with_context(|| format!("There is no module {n}. See them all with: gyre modules"));
+    match args.first().map(String::as_str) {
+        None | Some("list") => {
+            for h in Helper::offered() {
+                let i = h.info();
+                line(&format!("  {:14}{:12}{}", h.id(), if helper::is_ready(h) { "ready".into() } else { format!("{} MB", h.left()) }, i.does));
+            }
+            Ok(true)
+        }
+        Some("add") => {
+            let mut good = true;
+            if args.len() < 2 { bail!("Say which one: gyre modules add ffmpeg") }
+            for h in args[1..].iter().map(which).collect::<Result<Vec<_>>>()? {
+                let end = follow(&jobs::fetch(h, None), h.id(), false);
+                match end { Ok(_) => line(&format!("{} is ready", h.id())), Err(e) => { eprintln!("{}: {}", h.id(), e.words()); good = false; } }
+            }
+            Ok(good)
+        }
+        Some("remove") => {
+            for h in args[1..].iter().map(which).collect::<Result<Vec<_>>>()? {
+                helper::remove(h)?;
+                line(&format!("{} is gone", h.id()));
+            }
+            Ok(true)
+        }
+        Some(o) => bail!("Gyre does not know \"modules {o}\". Try: gyre modules add ffmpeg"),
+    }
+}
+
+fn keep_watch(w: &Wish) -> Result<()> {
+    let folder = std::path::absolute(w.files.first().context("Say which folder")?)?;
+    if !folder.is_dir() { bail!("There is no folder {}", folder.display()) }
+    let steps = match (&w.steps, &w.to) { (Some(s), _) => s.clone(), (_, Some(t)) => format!("to {}", quote(t)), _ => bail!("Say what to do: --do \"to jpg\"") };
+    menu::check(&steps)?;
+    let rule = watch::Rule { folder: folder.clone(), name: "watch".into(), recipe: steps.clone(), on: true, ..Default::default() };
+    let mut eye = watch::Watcher::default();
+    let here = Wish { out: w.out.clone().or_else(|| (!w.replace).then(|| folder.join(watch::DONE))), replace: w.replace, password: w.password.clone(), json: w.json, quiet: w.quiet, ..Default::default() };
+    eye.look(std::slice::from_ref(&rule));
+    if !w.quiet && !w.json { eprintln!("Watching {}. Stop with Ctrl + C.", folder.display()); }
+    loop {
+        std::thread::sleep(Duration::from_millis(900));
+        for (_, f) in eye.look(std::slice::from_ref(&rule)) { go(&here, &steps, vec![f])?; }
+    }
+}
+
+/// Everything a person can type. Gives the number that says how it went.
+pub fn main(args: &[String]) -> i32 {
+    console();
+    let _com = shell::Com::new();
+    store::Settings::load();
+    jobs::PRINT.store(true, std::sync::atomic::Ordering::Relaxed);
+    // a script wants no sounds, no questions and no windows
+    for (k, v) in [("app.sounds", "no"), ("save.copy", "no"), ("save.show", "no")] { prefs::set(k, v); }
+    if prefs::get("save.where") == "ask" { prefs::set("save.where", "beside"); }
+    let r = (|| -> Result<bool> {
+        let word = args.first().map(String::as_str).unwrap_or("help");
+        if word == "modules" { return modules(&args[1..]); }
+        let mut w = read(&args[1..])?;
+        for (k, v) in &w.set { prefs::set(k, v); }
+        match word {
+            "convert" => {
+                let to = w.to.clone().context("Say the format: --to jpg")?;
+                let all = files(&w.files, w.deep, false)?;
+                // from a folder, take what can become it; a file that was named has to work
+                let named = |f: &PathBuf| w.files.iter().any(|n| std::path::absolute(n).is_ok_and(|p| p == *f));
+                let some: Vec<PathBuf> = all.into_iter().filter(|f| named(f) || (usual(&ext_of(f)) != usual(&to) && menu::common(std::slice::from_ref(f)).iter().any(|t| usual(t) == usual(&to)))).collect();
+                if some.is_empty() { bail!("None of these files can become {}", to.to_uppercase()) }
+                go(&w, &format!("to {}", quote(&to)), some)
+            }
+            "do" => {
+                let steps = match w.steps.take() { Some(s) => s, None if w.files.is_empty() => bail!("Say what to do: gyre do \"resize 50%\" photo.jpg"), None => w.files.remove(0) };
+                let r = menu::check(&steps)?;
+                let all = files(&w.files, w.deep, matches!(r.first(), "zip" | "pack" | "tidy" | "rename" | "to"))?;
+                go(&w, &steps, all)
+            }
+            "list" => list(&w).map(|_| true),
+            "formats" => formats(&w).map(|_| true),
+            "watch" => keep_watch(&w).map(|_| true),
+            "wheel" => {
+                let f = files(&w.files, false, true)?;
+                std::process::Command::new(std::env::current_exe()?).arg("--open").args(f).spawn()?;
+                Ok(true)
+            }
+            "--version" | "version" => { line(&format!("Gyre {}", crate::update::HERE)); Ok(true) }
+            _ => { line(HELP); Ok(true) }
+        }
+    })();
+    match r {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(e) => { eprintln!("{}", jobs::plain(&e)); 2 }
+    }
+}
+
+// ---------- "gyre" in every console ----------
+
+const PLACE: &str = "Environment";
+
+fn dir() -> PathBuf {
+    store::home().join("cli")
+}
+
+/// The list of folders with this one in it, or without it. Everything else stays as it was, letter by letter.
+fn list_with(old: &str, dir: &str, on: bool) -> String {
+    let same = |p: &str| p.trim().trim_end_matches('\\').eq_ignore_ascii_case(dir.trim_end_matches('\\'));
+    let has = old.split(';').any(same);
+    match (on, has) {
+        (true, false) if old.is_empty() => dir.into(),
+        (true, false) => format!("{}{}{dir}", old, if old.ends_with(';') { "" } else { ";" }),
+        (false, true) => old.split(';').filter(|p| !same(p)).collect::<Vec<_>>().join(";"),
+        _ => old.into(),
+    }
+}
+
+pub fn everywhere() -> bool {
+    let d = dir().display().to_string();
+    dir().join("gyre.cmd").exists() && shell::reg_raw(PLACE, "Path").ok().flatten().is_some_and(|(v, _)| list_with(&v, &d, true) == v)
+}
+
+/// The console waits for this small file; it would not wait for a program with windows.
+pub fn set_everywhere_of(exe: &str, on: bool) -> Result<()> {
+    let d = dir();
+    if on {
+        // a % in a folder name means something to the console
+        store::write(&d.join("gyre.cmd"), &format!("@\"{}\" %*\r\n", exe.replace('%', "%%")))?;
+    }
+    let old = shell::reg_raw(PLACE, "Path")?;
+    let (list, kind) = old.clone().unwrap_or((String::new(), true));
+    let new = list_with(&list, &d.display().to_string(), on);
+    if new != list { shell::reg_set_raw(PLACE, "Path", &new, kind)?; shell::environment_changed(); }
+    if !on { let _ = std::fs::remove_dir_all(&d); }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(t: &str) -> Vec<String> {
+        t.split('|').map(String::from).collect()
+    }
+
+    #[test]
+    fn wishes_are_read() {
+        let w = read(&a("a.png|--to|.JPG|--out=C:\\x|b c.png|--json|--|--odd.png")).unwrap();
+        assert_eq!((w.files, w.to.as_deref(), w.out, w.json), (a("a.png|b c.png|--odd.png"), Some("jpg"), Some("C:\\x".into()), true));
+        for bad in ["--to", "--wrong", "--set|nothing=1", "--set|jpg.quality"] { assert!(read(&a(bad)).is_err(), "{bad}"); }
+    }
+
+    #[test]
+    fn names_with_stars() {
+        for (n, p, yes) in [("Photo 1.PNG", "*.png", true), ("a.jpeg", "a.jp?g", true), ("abcabd", "*abd", true), ("a.png", "*.jpg", false), ("a", "a*", true), ("", "*", true), ("ab", "a", false)] { assert_eq!(like(n, p), yes, "{n} {p}"); }
+    }
+
+    #[test]
+    fn the_list_of_folders_keeps_everything_else() {
+        let old = r"C:\A;%USERPROFILE%\bin; C:\Odd ;;D:\Z";
+        let new = list_with(old, r"C:\Gyre\cli", true);
+        assert_eq!(new, format!(r"{old};C:\Gyre\cli"));
+        assert_eq!(list_with(&new, r"c:\gyre\CLI\", true), new);
+        assert_eq!(list_with(&new, r"C:\Gyre\cli", false), old);
+        assert_eq!(list_with(old, r"C:\Gyre\cli", false), old);
+        assert_eq!(list_with("", "X", true), "X");
+    }
+
+    #[test]
+    fn a_value_is_kept_with_its_kind() {
+        let key = format!("Software\\Gyre test {}", std::process::id());
+        assert_eq!(shell::reg_raw(&key, "Path").unwrap(), None);
+        for (v, kind) in [(r"%USERPROFILE%\bin;".repeat(400), true), ("plain".to_string(), false)] {
+            shell::reg_set_raw(&key, "Path", &v, kind).unwrap();
+            assert_eq!(shell::reg_raw(&key, "Path").unwrap(), Some((v, kind)));
+        }
+        shell::reg_remove(&key).unwrap();
+    }
+}

@@ -196,6 +196,34 @@ pub fn reg_get(path: &str, name: &str) -> Option<String> {
     reg_read(HKEY_CURRENT_USER, path, name)
 }
 
+/// A text of any length exactly as it stands there, and whether Windows fills in names such as %USERPROFILE%.
+/// `None` when there is no such value; anything else that goes wrong is an error, so nobody writes over what they could not read.
+pub fn reg_raw(path: &str, name: &str) -> Result<Option<(String, bool)>> {
+    let (p, n) = (Wide::new(path), Wide::new(name));
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    let (mut size, mut kind) = (0u32, REG_VALUE_TYPE(0));
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, p.ptr(), n.ptr(), flags, Some(&mut kind), None, Some(&mut size)) };
+    if r == ERROR_FILE_NOT_FOUND { return Ok(None); }
+    r.ok()?;
+    let mut buf = vec![0u16; size as usize / 2 + 2];
+    size = (buf.len() * 2) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, p.ptr(), n.ptr(), flags, Some(&mut kind), Some(buf.as_mut_ptr() as _), Some(&mut size)).ok()? };
+    let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    Ok(Some((String::from_utf16(&buf[..end])?, kind == REG_EXPAND_SZ)))
+}
+
+pub fn reg_set_raw(path: &str, name: &str, value: &str, fills_in: bool) -> Result<()> {
+    let data = utf16(value);
+    let kind = if fills_in { REG_EXPAND_SZ } else { REG_SZ };
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, Wide::new(path).ptr(), Wide::new(name).ptr(), kind.0, Some(data.as_ptr() as _), (data.len()) as u32).ok()? };
+    Ok(())
+}
+
+/// Tell running programs, so a new console knows the change at once.
+pub fn environment_changed() {
+    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("Environment").0 as isize), SMTO_ABORTIFHUNG, 2000, None) };
+}
+
 pub fn reg_machine(path: &str, name: &str) -> Option<String> {
     reg_read(HKEY_LOCAL_MACHINE, path, name)
 }
@@ -299,6 +327,7 @@ pub fn set_links_of(e: &str) -> Result<()> {
 pub fn remove() -> Result<()> {
     set_menu(false)?;
     set_at_start(false)?;
+    crate::cli::set_everywhere_of("", false)?;
     reg_remove(LINKS)
 }
 

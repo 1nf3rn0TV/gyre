@@ -3,6 +3,7 @@
 mod app;
 mod ask;
 mod card;
+mod cli;
 mod collage;
 mod compile;
 mod desk;
@@ -54,12 +55,11 @@ fn main() {
         }
         return;
     }
-    if args.first().is_some_and(|a| a == "--version") {
-        println!("Gyre {}", update::HERE);
-        return;
-    }
     options::start();
     gyre_tools::helper::set_dir(store::modules_dir());
+    if args.first().is_some_and(|a| cli::knows(a)) {
+        std::process::exit(cli::main(&args));
+    }
     let r = match args.first().map(String::as_str) {
         // the setup is this same program under another name
         None if setup::is_setup() => app::run_alone(app::Alone::Setup),
