@@ -16,7 +16,13 @@ pub enum Helper {
     Upscale,
     Cutout,
     Whisper,
+    Rare,
     Pandoc,
+    Office,
+    Calibre,
+    Ghostscript,
+    Tesseract,
+    SevenZip,
 }
 
 /// Something is missing that Gyre can fetch. The app turns this into a question.
@@ -65,6 +71,8 @@ enum Part {
     Whole(&'static str, &'static str, &'static [(&'static str, &'static str)]),
     /// A zip of which only a few files are fetched: name inside, name here, fingerprint.
     Some(&'static str, &'static [(&'static str, &'static str, &'static str)]),
+    /// A program the module for rare formats fetches and checks itself.
+    Engine(&'static str),
 }
 
 const X64: bool = cfg!(target_arch = "x86_64");
@@ -335,8 +343,53 @@ static PANDOC: Info = Info {
     opts: &[],
 };
 
+static RARE: Info = Info {
+    name: "Rare formats",
+    does: "More than 300 further kinds of files: 3D models, maps, CAD, embroidery, game archives, old office files",
+    mb: if X64 { 171 } else { 155 },
+    home: "https://github.com/KnifeLemon/Filee",
+    licence: "MIT",
+    folder: "filee",
+    main: "filee-cli.exe",
+    parts: &[if X64 {
+        Part::Whole("https://github.com/KnifeLemon/Filee/releases/download/v2.8.0/Filee-2.8.0-win-Portable.zip", "e065718e82a939eb547234567bcb9ded4016a3e9204d7c801c553403f8d625f4", EVERYTHING)
+    } else {
+        Part::Whole("https://github.com/KnifeLemon/Filee/releases/download/v2.8.0/Filee-2.8.0-win-arm64-Portable.zip", "27a14ab0b398068ac3ef118398e4d9e2560f3cd01f3937c1b9507f7b3dcb5782", EVERYTHING)
+    }],
+    models: &[],
+    opts: &[],
+};
+const EVERYTHING: &[(&str, &str)] = &[("**", "")];
+/// Programs that come through the module for rare formats.
+macro_rules! engine {
+    ($name:ident, $id:literal, $folder:literal, $title:literal, $does:literal, $mb:literal, $home:literal, $licence:literal) => {
+        static $name: Info = Info { name: $title, does: $does, mb: $mb, home: $home, licence: $licence, folder: $folder, main: "", parts: &[Part::Engine($id)], models: &[], opts: &[] };
+    };
+}
+engine!(OFFICE, "libreoffice", "filee/data/engines/libreoffice", "LibreOffice", "Old Word, Excel and PowerPoint files, Pages, Numbers, Keynote, Visio and Publisher, without Microsoft Office", 422, "https://www.libreoffice.org", "MPL-2.0");
+engine!(CALIBRE, "calibre", "filee/data/engines/calibre", "Calibre", "Books for Kindle and other readers", 296, "https://calibre-ebook.com", "GPL-3.0");
+engine!(GHOSTSCRIPT, "ghostscript", "filee/data/engines/ghostscript", "Ghostscript", "EPS and PostScript drawings", 19, "https://www.ghostscript.com", "AGPL-3.0");
+engine!(TESSERACT, "tesseract", "filee/data/engines/tesseract", "Tesseract", "Reads subtitles that are pictures, from Blu-ray and DVD", 50, "https://github.com/tesseract-ocr/tesseract", "Apache-2.0");
+static SEVENZIP: Info = Info {
+    name: "7-Zip",
+    does: "Rare archives: DMG, WIM, MSI, LZH, ARJ, split and locked RAR files",
+    mb: 2,
+    home: "https://www.7-zip.org",
+    licence: "LGPL-2.1, with the unRAR restriction",
+    folder: "7zip",
+    main: "7z.exe",
+    parts: &[if X64 {
+        Part::Whole("https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe", "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec", SEVEN_FILES)
+    } else {
+        Part::Whole("https://github.com/ip7z/7zip/releases/download/26.06/7z2606-arm64.exe", "036a00d478ef81f4b4b85fb37b0f934d558341f3f51aa7d36d2a26454740e625", SEVEN_FILES)
+    }],
+    models: &[],
+    opts: &[],
+};
+const SEVEN_FILES: &[(&str, &str)] = &[("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), ("License.txt", "License.txt")];
+
 impl Helper {
-    pub const ALL: [Helper; 6] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Pandoc];
+    pub const ALL: [Helper; 12] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -345,12 +398,22 @@ impl Helper {
             Helper::Upscale => &UPSCALE,
             Helper::Cutout => &CUTOUT,
             Helper::Whisper => &WHISPER,
+            Helper::Rare => &RARE,
             Helper::Pandoc => &PANDOC,
+            Helper::Office => &OFFICE,
+            Helper::Calibre => &CALIBRE,
+            Helper::Ghostscript => &GHOSTSCRIPT,
+            Helper::Tesseract => &TESSERACT,
+            Helper::SevenZip => &SEVENZIP,
         }
     }
     /// A short name for command lines and settings.
     pub fn id(self) -> &'static str {
-        self.info().folder
+        self.info().folder.rsplit('/').next().unwrap_or_default()
+    }
+    /// Another module this one comes through.
+    pub fn through(self) -> Option<Helper> {
+        matches!(self.info().parts, [Part::Engine(_)]).then_some(Helper::Rare)
     }
     pub fn by_id(id: &str) -> Option<Helper> {
         Helper::ALL.into_iter().find(|h| h.id() == id)
@@ -367,7 +430,7 @@ impl Helper {
     }
     /// What still has to be fetched, in megabytes.
     pub fn left(self) -> u32 {
-        let program = if ready(self) { 0 } else { self.info().mb };
+        let program = if ready(self) { 0 } else { self.info().mb + self.through().map_or(0, Helper::left) };
         program + self.model().filter(|m| !has_model(self, m)).map_or(0, |m| m.mb)
     }
 }
@@ -395,7 +458,12 @@ pub fn folder(h: Helper) -> PathBuf {
 }
 
 fn ready(h: Helper) -> bool {
-    h.info().main.is_empty() || program(h).is_some()
+    h.info().main.is_empty() && h.through().is_none() || program(h).is_some()
+}
+
+/// A program the user has installed, in one of the usual folders.
+fn installed(at: &str) -> Option<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(|r| PathBuf::from(r).join(at)).find(|p| p.exists())
 }
 
 /// The program of a helper, when it is there.
@@ -403,6 +471,10 @@ fn program(h: Helper) -> Option<PathBuf> {
     let own = folder(h).join(h.info().main);
     match h {
         Helper::Ffmpeg => tools::find(Tool::Ffmpeg).filter(|_| tools::find(Tool::Ffprobe).is_some()),
+        Helper::Office => installed("LibreOffice/program/soffice.exe").or_else(|| own.is_dir().then_some(own)),
+        Helper::Calibre => installed("Calibre2/ebook-convert.exe").or_else(|| own.is_dir().then_some(own)),
+        Helper::Ghostscript => installed("gs").or_else(|| own.is_dir().then_some(own)),
+        Helper::Tesseract => installed("Tesseract-OCR/tesseract.exe").or_else(|| own.is_dir().then_some(own)),
         Helper::Pandoc if !own.is_file() => std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join("pandoc.exe")).find(|p| p.is_file()),
         _ => own.is_file().then_some(own),
     }
@@ -467,7 +539,7 @@ fn files(parts: &'static [Part]) -> Vec<&'static str> {
     parts.iter().flat_map(|p| match p {
         Part::File(_, _, n) => vec![*n],
         Part::Some(_, l) => l.iter().map(|f| f.1).collect(),
-        Part::Whole(..) => vec![],
+        Part::Whole(..) | Part::Engine(_) => vec![],
     }).collect()
 }
 
@@ -476,6 +548,14 @@ pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
     let i = h.info();
     let program = !ready(h);
     let model = h.model().filter(|m| !has_model(h, m));
+    if let Some(t) = h.through().filter(|t| program && !ready(*t)) {
+        let own = i.mb as f32 / h.left().max(1) as f32;
+        fetch(t, Cx { say: &|f| (cx.say)(f * (1.0 - own)), cancel: cx.cancel })?;
+        return fetch(h, Cx { say: &|f| (cx.say)(1.0 - own + f * own), cancel: cx.cancel });
+    }
+    if let [Part::Engine(id)] = i.parts {
+        return if program { crate::rare::engine(id, cx) } else { Ok(()) };
+    }
     let all = (if program { i.mb } else { 0 } + model.map_or(0, |m| m.mb)).max(1) as f32;
     let first = if program { i.mb as f32 / all } else { 0.0 };
     if program {
@@ -525,12 +605,13 @@ fn parts(list: &[Part], to: &std::path::Path, cx: Cx) -> Result<()> {
                 }
             }
             Part::Whole(url, sha, pick) => {
-                let pack = to.join(if url.ends_with(".7z") { "pack.7z" } else { "pack.zip" });
+                let pack = to.join(if url.ends_with(".zip") { "pack.zip" } else { "pack.7z" });
                 net::download(url, &pack, sha, cx)?;
                 unpack(&pack, to, pick)?;
                 std::fs::remove_file(&pack)?;
             }
             Part::Some(url, list) => some(url, list, to, cx)?,
+            Part::Engine(id) => crate::rare::engine(id, cx)?,
         }
     }
     Ok(())
@@ -539,6 +620,10 @@ fn parts(list: &[Part], to: &std::path::Path, cx: Cx) -> Result<()> {
 /// Where an entry of an archive goes, if it is wanted.
 fn wanted(name: &str, pick: &[(&str, &str)]) -> Option<String> {
     let name = name.replace('\\', "/");
+    // everything, as it lies in the archive
+    if let [("**", _)] = pick {
+        return (!name.split('/').any(|p| p == "..") && !name.starts_with('/') && !name.contains(':')).then_some(name);
+    }
     pick.iter().find_map(|(from, to)| match from.strip_prefix('*') {
         Some(end) => name.ends_with(end).then(|| name.rsplit('/').next().unwrap_or(&name).to_string()),
         None => (name == *from || name.ends_with(&format!("/{from}"))).then(|| to.to_string()),
@@ -553,7 +638,15 @@ fn unpack(pack: &std::path::Path, dst: &std::path::Path, pick: &[(&str, &str)]) 
         Ok(())
     };
     if pack.extension().is_some_and(|e| e == "7z") {
-        let mut r = sevenz_rust2::ArchiveReader::open(pack, sevenz_rust2::Password::empty())?;
+        // an installer is an archive with a program in front of it, and that program knows the first letters too
+        let b = std::fs::read(pack)?;
+        let whole = |i: &usize| b.get(*i..*i + 32).is_some_and(|h| {
+            let mut c = flate2::Crc::new();
+            c.update(&h[12..32]);
+            h.starts_with(b"7z\xbc\xaf\x27\x1c") && c.sum().to_le_bytes() == h[8..12]
+        });
+        let at = (0..b.len()).find(whole).context("This is not a 7z file")?;
+        let mut r = sevenz_rust2::ArchiveReader::new(std::io::Cursor::new(&b[at..]), sevenz_rust2::Password::empty())?;
         r.for_each_entries(|e, r| {
             match wanted(e.name(), pick).filter(|_| !e.is_directory()) {
                 Some(n) => put(n, r).map_err(|e| std::io::Error::other(e.to_string()))?,
@@ -658,7 +751,7 @@ mod tests {
             let m = h.info().models;
             assert!(m.iter().all(|m| files(m.parts).contains(&m.file) && m.mb > 0), "{}", h.info().name);
             assert_eq!(Helper::by_id(h.id()), Some(h));
-            assert!(h.info().parts.iter().chain(m.iter().flat_map(|m| m.parts)).all(|p| match p { Part::File(_, s, _) | Part::Whole(_, s, _) => s.len() == 64, Part::Some(_, l) => l.iter().all(|f| f.2.len() == 64) }));
+            assert!(h.info().parts.iter().chain(m.iter().flat_map(|m| m.parts)).all(|p| match p { Part::File(_, s, _) | Part::Whole(_, s, _) => s.len() == 64, Part::Some(_, l) => l.iter().all(|f| f.2.len() == 64), Part::Engine(_) => true }));
         }
     }
 

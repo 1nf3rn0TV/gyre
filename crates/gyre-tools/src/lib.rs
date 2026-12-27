@@ -1,14 +1,18 @@
 //! Everything Gyre can do to a file, apart from the wheel itself.
 
+pub mod archive;
 pub mod av;
+pub mod data;
 pub mod doc;
 pub mod ebook;
 pub mod exif;
+pub mod font;
 pub mod frames;
 pub mod helper;
 pub mod kind;
 pub mod layout;
 pub mod mail;
+pub mod minify;
 pub mod net;
 pub mod office;
 pub mod paint;
@@ -16,8 +20,10 @@ pub mod pdf;
 pub mod pic;
 pub mod prefs;
 pub mod print;
+pub mod rare;
 pub mod recipe;
 pub mod rtf;
+pub mod sheet;
 pub mod subs;
 pub mod svg;
 pub mod text;
@@ -111,6 +117,27 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A key that sorts `page 2` before `page 10`.
+pub fn natural(s: &str) -> String {
+    let (mut o, mut n) = (String::new(), String::new());
+    for c in s.to_lowercase().chars().chain(['\0']) {
+        if c.is_ascii_digit() { n.push(c); continue; }
+        if !n.is_empty() { o += &format!("{:0>18}", std::mem::take(&mut n)); }
+        o.push(c);
+    }
+    o
+}
+
+/// A size as people say it.
+pub fn size(n: u64) -> String {
+    match n {
+        0..1000 => format!("{n} bytes"),
+        1000..1_000_000 => format!("{} KB", n / 1000),
+        1_000_000..1_000_000_000 => format!("{:.1} MB", n as f64 / 1e6),
+        _ => format!("{:.2} GB", n as f64 / 1e9),
     }
 }
 

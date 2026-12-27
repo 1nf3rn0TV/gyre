@@ -15,6 +15,7 @@ toml = { version = "1.2.3", features = ["preserve_order"] }
 zip = { version = "9", default-features = false, features = ["deflate", "aes-crypto"] }
 flate2 = "1"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "aes256"] }
+serde = "1"
 serde_yaml_ng = "0.10"
 quick-xml = "0.43"
 csv = "1"
@@ -48,6 +49,11 @@ jxl-oxide = { version = "0.12", default-features = false, features = ["rayon", "
 tiff = "0.11"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Networking_WinHttp", "Win32_Storage_FileSystem",
-    "Win32_System_Variant", "Win32_System_Ole", "Win32_Security", "Win32_Security_Cryptography",
+    "Win32_System_Variant", "Win32_System_Ole", "Win32_Security", "Win32_Security_Cryptography", "Win32_Globalization",
     "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Media_FaceAnalysis", "Storage", "Storage_Streams", "AI_MachineLearning", "Globalization",
 ] }
+bzip2 = "0.6"
+ruzstd = "0.9.1"
+lz4_flex = "1.0.0"
+lzma-rust2 = "0.27"
+ttf-parser = "0.25"
