@@ -177,7 +177,7 @@ def publish():
     run("git", "push", "origin", "--delete", f"workshop/{n}")
     # what a robot pushes starts nothing by itself
     run("gh", "workflow", "run", "site.yml", "--ref", "main")
-    say(repo, n, f"**{name}** is in the workshop. In a few minutes everyone finds it in Gyre and on [its page](https://{repo.split('/')[0].lower()}.github.io/{repo.split('/')[1]}/workshop/#{skin}). Thank you for sharing it.\n\nTo publish a new version, send the form again with the same name.")
+    say(repo, n, f"**{name}** is in the workshop. In a few minutes everyone finds it in Gyre and on [its page](https://gyre.rip/workshop/#{skin}). Thank you for sharing it.\n\nTo publish a new version, send the form again with the same name.")
     run("gh", "issue", "close", str(n), "--repo", repo, "--reason", "completed")
 
 
