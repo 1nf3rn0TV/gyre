@@ -4,7 +4,11 @@ Every skin has its own settings: colours, font, text size, glow, speed and more.
 
 ## Pick one
 
-Open Gyre from the tray. The five built-in skins are at the bottom of the window. Click one to try it, move your pointer over the wheel, and choose **Use this skin** when you like it.
+Open Gyre from the tray. The round keys on either side of the wheel go to the skin before and the next one. The left and right arrow keys do the same, and so does the mouse wheel over the row of small wheels. Hold a key to run through them.
+
+**All skins** shows every skin on one page, with a search box. The search looks at names, authors and descriptions.
+
+Move your pointer over the wheel to feel a skin, and choose **Use this skin** when you like it. 55 skins come with Gyre, and the [workshop](https://1nf3rn0tv.github.io/gyre/workshop/) has more.
 
 Switch between **Page** and **Desktop** at the top to see how it looks over your own desktop.
 
@@ -13,6 +17,10 @@ Switch between **Page** and **Desktop** at the top to see how it looks over your
 The settings of the skin are on the left. Colours open a colour picker, and fonts show every font on your PC. Your changes are saved by themselves. **Reset changes** goes back to the original.
 
 Changes belong to one skin, so you can go back and forth without losing anything.
+
+## Remove a skin
+
+Skins you added yourself can go again: use the cross on the corner of the small wheel, or press **Delete** while the skin is chosen. **Put it back** undoes it. The skins that come with Gyre always stay.
 
 ## Share your version
 

@@ -11,7 +11,7 @@ const DOWNLOAD = `${FILE}Gyre-Setup-x64.exe`;
 const icons = new Map();
 export function icon(name, size = 20) {
   if (!icons.has(name)) {
-    const svg = readFileSync(`node_modules/@tabler/icons/icons/outline/${name}.svg`, 'utf8');
+    const svg = readFileSync(new URL(`../node_modules/@tabler/icons/icons/outline/${name}.svg`, import.meta.url), 'utf8');
     icons.set(name, svg.slice(svg.indexOf('>', svg.indexOf('<svg')) + 1, svg.lastIndexOf('</svg>')).replace(/<path stroke="none"[^>]*>/, '').replace(/\s*\n\s*/g, ''));
   }
   return `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons.get(name)}</svg>`;
@@ -79,6 +79,9 @@ export function falls(text) {
   }).join(' ');
 }
 
+/** The keys on either side of a live wheel. */
+const STEPS = `<button type="button" class="step" data-by="-1" aria-label="The skin before">${icon('chevron-left', 26)}</button><button type="button" class="step" data-by="1" aria-label="The next skin">${icon('chevron-right', 26)}</button>`;
+
 const file = (kind, name, picture) => `<div class="file" role="button" tabindex="0" data-kind="${kind}" data-name="${name}" aria-label="${name}. Press Enter to convert it.">${picture}<span class="file-name">${name}</span></div>`;
 
 function play(skins, { code = false } = {}) {
@@ -93,7 +96,7 @@ ${code ? `<div class="play-tab" data-tab="code"><div class="play-code" data-leni
 <div class="code-foot"><p class="code-note" role="status"></p><button type="button" class="soft copy-fix"><span class="word">Copy fix prompt</span></button></div></div>` : ''}
 <div class="play-keys"><button type="button" class="solid copy-skin"><span class="word">Copy skin</span></button><button type="button" class="soft copy-prompt"><span class="word">Copy AI prompt</span></button><button type="button" class="soft play-reset"><span class="word">Reset</span></button></div>
 </div>
-<div class="shelf" role="group" aria-label="Skins">${skins.map((s, i) => `<button type="button" data-id="${s.id}" aria-pressed="${!i}"><canvas width="144" height="144" aria-hidden="true"></canvas><span>${s.name}</span></button>`).join('')}</div>
+${code ? `<img class="play-still" width="480" height="300" alt="" hidden>${STEPS}` : `<div class="shelf" role="group" aria-label="Skins">${skins.map((s, i) => `<button type="button" data-id="${s.id}" aria-pressed="${!i}"><canvas width="144" height="144" aria-hidden="true"></canvas><span>${s.name}</span></button>`).join('')}</div>`}
 </div>`;
 }
 
@@ -191,7 +194,8 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 <section class="skins-part">
 <div class="wrap"><h2 class="rise">Change how it looks</h2>
 <p class="under rise">Pick a skin and move the sliders. These are the app's own shaders, running in your browser.</p></div>
-<div class="wrap wide rise">${play(skins)}</div>
+<div class="wrap wide rise">${play(skins.slice(0, 5))}</div>
+<p class="keys-row wrap rise"><a class="push push-dark" href="{root}skins/">See all ${skins.length} skins</a></p>
 </section>
 
 <section class="shop wrap wide">
@@ -233,9 +237,15 @@ export const skinsPage = (skins) => ({
   body: `
 <section class="page-head wrap wide"><h1 class="falls">${falls('Skins')}</h1><p class="lead rise" style="--d:.25s">Change anything here, then copy the skin and paste it into Gyre.</p></section>
 <section class="wrap wide rise" style="--d:.35s">${play(skins, { code: true })}</section>
+<section class="wrap wide all-skins"><h2 class="rise">All ${skins.length} come with Gyre</h2>
+<p class="under rise">Click one to try it.<span class="with-keys"> The arrow keys work too.</span></p>
+<div class="gallery gallery-small rise" role="group" aria-label="All skins">
+${skins.map((s, i) => `<button type="button" data-id="${s.id}" data-name="${safe(s.name)}" data-about="${safe(s.about)}" aria-pressed="${!i}"><img src="{root}media/skins/${s.id}.webp" width="480" height="300" alt="" loading="lazy"><strong>${safe(s.name)}</strong></button>`).join('\n')}
+<a href="{root}workshop/">${icon('users', 34)}<strong>More in the workshop</strong></a>
+</div></section>
 <section class="film wrap"><h2 class="rise">The same studio is in the app</h2>
 <p class="under rise">With every font on your PC, and your own desktop behind the wheel.</p>
-${slab('studio', 'The skin studio in Gyre. All five skins are tried and the accent colour is changed.')}</section>
+${slab('studio', 'The skin studio in Gyre. Skins are tried one after another and the accent colour is changed.')}</section>
 <section class="ways wrap">
 <a class="way rise" href="{root}docs/ai/">${icon('message-circle', 30)}<h3>Let an AI write one</h3><p>One button copies everything an AI chat needs to know.</p></a>
 <a class="way rise" style="--d:.07s" href="{root}docs/make-a-skin/">${icon('code', 30)}<h3>Write one yourself</h3><p>A few settings and one GLSL function. The guide has an example that works.</p></a>
@@ -252,7 +262,7 @@ export const workshopPage = (shop) => ({
 <section class="wrap wide rise" style="--d:.5s"><div class="play play-one">
 <img class="play-still" src="{root}workshop/${shop[0].id}/preview.jpg" width="960" height="600" alt="" fetchpriority="high">
 <canvas class="play-view" aria-hidden="true"></canvas>
-<div class="play-wheel" aria-hidden="true"></div>
+<div class="play-wheel" aria-hidden="true"></div>${STEPS}
 <div class="play-side">
 <div class="play-head"><h2 class="play-name">${safe(shop[0].name)}</h2><p class="play-by">by ${safe(shop[0].author)}</p><p class="play-about">${safe(shop[0].about)}</p></div>
 <div class="play-tab" data-show><div class="play-vars" data-lenis-prevent></div></div>

@@ -123,16 +123,16 @@ You need Windows 10 version 1903 or newer, 64 bit, and a graphics card with Dire
 
 <h3>Make it yours</h3>
 
-Five skins come with Gyre, each a real shader. Change the colours, font, size and speed in the studio,<br>
+Gyre comes with 55 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
 or [try them in your browser](https://1nf3rn0tv.github.io/gyre/skins/) first.
 
 <br>
 
-<img src="docs/images/skins.webp" width="900" alt="The same wheel in five skins: Spiral glass, Pearl shell, Eclipse, Halftone and Liquid metal">
+<img src="docs/images/skins.webp" width="900" alt="The same wheel in seven of the skins, one after another">
 
 <br><br>
 
-<img src="docs/images/studio.webp" width="760" alt="The studio: picking a skin and changing its accent colour while the wheel shows the result">
+<img src="docs/images/studio.webp" width="760" alt="The studio: stepping through the skins with the arrows, picking one from all of them, and changing the accent colour">
 
 </div>
 

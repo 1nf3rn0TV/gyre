@@ -212,11 +212,12 @@ export async function play(box, { get = null, changed: tell = null } = {}) {
       const before = skins[at];
       skins[at] = next;
       if (next.shader === before.shader) { skin = next; dress(); } else { wear(next, before); setTimeout(() => { if (skins.every((s) => s.shader !== before.shader)) release(before); }, 1500); }
+      if (!minis.length) return;
       minis[at] = Object.assign(new Wheel(6, next.twist), { picked: 1 });
       minis[at].open.x = 1;
     },
-    id: () => ids[at],
-    original: () => load(ids[at]),
+    id: () => skin.id,
+    original: () => load(skin.id),
   }) : null;
 
   dress();
@@ -278,6 +279,7 @@ export async function play(box, { get = null, changed: tell = null } = {}) {
       const before = skin;
       skins[0] = next;
       wear(next);
+      code?.show();
       setTimeout(() => { if (skin.shader !== before.shader && old?.shader !== before.shader) release(before); }, 6000);
     },
   };

@@ -3,9 +3,9 @@
 The wheel and the studio are drawn by the app itself (`gyre --film`). This script only decides what happens and adds the
 mouse pointer, the dragged file and the pressed key on top. Needs a built Gyre, ffmpeg, numpy and Pillow.
 
-    python tools/previews.py [wheel] [skins] [studio]
+    python tools/previews.py [wheel] [skins] [studio] [pictures]
 """
-import json, math, os, subprocess, sys, tempfile, threading
+import json, math, os, re, subprocess, sys, tempfile, threading
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -203,15 +203,16 @@ def wheel(paper):
 
 
 def skins(paper):
-    ids = ["spiral-glass", "pearl-shell", "eclipse", "halftone", "liquid-metal"]; cx, cy, R = 640, 352, 216; each = 2.1
+    ids = ["spiral-glass", "morpho-wing-mandala", "halftone", "prism-foil-star", "liquid-metal", "kintsugi-celadon", "outrun-cyber-shield"]; cx, cy, R = 640, 352, 200; each = 1.7
     s = [f"desktop {TMP}/paper.png", f"at {cx} {cy}", f"radius {R}"]; frames = int(each * len(ids) * FPS)
     at = lambda t: (cx + math.sin(-0.5 + (t % each) * 2.5) * R * 0.74, cy - math.cos(-0.5 + (t % each) * 2.5) * R * 0.74)
     names = "MP4,WebM,GIF,MP3,MOV,MKV,WAV,AVI".split(",")
+    twists = [float((re.search(r"^twist *= *([-\d.]+)", open(f"{ROOT}/skins/{n}/skin.toml", encoding="utf8").read(), re.M) or [0, 0])[1]) for n in ids]
     for i in range(frames):
         t = i / FPS; k = int(t / each); u = t - k * each
         if i % int(each * FPS) == 0: s += [f"skin {ids[k]}", "open " + ",".join(names)]
         x, y = at(t); dx, dy = (x - cx) / R, (cy - y) / R
-        twist = 1.15 if k == 0 else 0; j = round((math.atan2(dx, dy) + twist * (math.hypot(dx, dy) - 0.7)) / math.tau * 8) % 8
+        twist = twists[k]; j = round((math.atan2(dx, dy) + twist * (math.hypot(dx, dy) - 0.7)) / math.tau * 8) % 8
         s.append(f"centre Concert|to {names[j]}")
         if abs(u - (each - 0.3)) < 0.5 / FPS: s.append("close")
         s += [f"point {x:.2f} {y:.2f}", "frame"]
@@ -221,15 +222,12 @@ def skins(paper):
 
 
 def studio(paper):
-    """Every skin once, then the accent colour: three taps, then a drag back."""
-    size = (1240, 800); thumbs = [(724, 667), (828, 667), (932, 667), (1036, 667), (620, 667)]; swatch = (388, 222)
-    pts = [(0, 830, 235), (0.5, 905, 300)]; clicks = []
-    for i, (x, y) in enumerate(thumbs):
-        t = 1.0 + i * 1.25; pts += [(t, x, y), (t + 0.12, x, y), (t + 0.62, 905, 300 + i * 12), (t + 0.8, 905, 300 + i * 12)]; clicks.append((t + 0.04, t + 0.12))
-    pts += [(7.35, *swatch), (7.6, *swatch), (8.0, 60, 262), (8.5, 60, 262), (8.85, 190, 417), (9.45, 190, 417),
-            (9.8, 386, 256), (10.35, 386, 256), (10.75, 190, 417), (10.95, 190, 417), (11.75, 42, 417), (11.9, 42, 417), (12.35, *swatch), (12.5, *swatch), (13.0, 830, 235)]
-    clicks += [(7.42, 7.52), (8.04, 8.12), (8.89, 8.97), (9.84, 9.92), (10.79, 11.85), (12.39, 12.47)]
-    frames = int(13 * FPS); s = []
+    """Three steps with the arrow, two skins from the page with all of them, then another colour."""
+    size = (1240, 800); after = (1186, 330); every = (1150, 718); morpho, chronos = (670, 562), (518, 222); swatch, hue = (388, 222), (190, 417)
+    pts = [(0, 830, 235), (0.5, 905, 300), (1.0, *after), (3.6, *after), (4.15, *every), (4.35, *every), (5.2, *morpho), (5.5, *morpho), (6.1, 905, 280), (6.7, 745, 300), (7.0, 745, 300),
+           (7.55, *every), (7.75, *every), (8.6, *chronos), (8.85, *chronos), (9.25, *swatch), (9.5, *swatch), (10.0, *hue), (10.5, *hue), (11.4, 42, 417), (11.55, 42, 417), (12.0, *swatch), (12.2, *swatch), (12.8, 830, 235)]
+    clicks = [(at, at + 0.09) for at in (1.12, 2.02, 2.92, 4.22, 5.3, 7.62, 8.7, 9.32, 12.06)] + [(10.05, 11.5)]
+    frames = int(12.9 * FPS); s = []
     for i in range(frames):
         t = i / FPS; x, y = path(pts, t); s.append(f"move {x:.1f} {y:.1f}")
         s += ["down" for a, _ in clicks if abs(t - a) < 0.5 / FPS] + ["up" for _, b in clicks if abs(t - b) < 0.5 / FPS]
@@ -261,6 +259,19 @@ def smooth(paper):
     out = next(os.scandir(f"{TMP}/smooth")).path
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", few, "-i", out, "-filter_complex", "[0:v]fps=60:round=down,scale=900:600:flags=lanczos[a];[1:v]fps=60,scale=900:600:flags=lanczos[b];[a][b]vstack=shortest=1,trim=0:2,format=yuv420p", *HD,
                     "-c:v", "libx264", "-preset", "slow", "-crf", "23", "-movflags", "+faststart", f"{ROOT}/site/media/smooth.mp4"], check=True)
+
+
+def pictures(paper):
+    """One picture of every skin: the ones that come with Gyre for the website, and those of the workshop."""
+    subprocess.run([GYRE, "--portraits", f"{TMP}/skins"], check=True, env=ENV)
+    out = f"{ROOT}/site/media/skins"; os.makedirs(out, exist_ok=True); names = set()
+    for f in os.scandir(f"{TMP}/skins"):
+        name = f.name[:-4] + ".webp"; names.add(name)
+        Image.open(f.path).resize((480, 300), Image.LANCZOS).save(f"{out}/{name}", quality=80, method=6)
+    for f in os.scandir(out):
+        if f.name not in names: os.remove(f.path)
+    for f in os.scandir(f"{ROOT}/workshop"):
+        if os.path.exists(f"{f.path}/skin.toml"): subprocess.run([GYRE, "--pack", f.path, f"{ROOT}/workshop"], check=True, env=ENV, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

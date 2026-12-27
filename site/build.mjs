@@ -26,6 +26,8 @@ async function make() {
   cpSync('fonts', 'dist/fonts', { recursive: true });
 
   const skins = JSON.parse(readFileSync('data/skins.json', 'utf8'));
+  const bare = skins.filter((s) => !existsSync(`media/skins/${s.id}.webp`)).map((s) => s.id);
+  if (bare.length) throw new Error(`No picture of ${bare.join(', ')}. Run: python tools/previews.py pictures`);
   for (const s of skins) writeFileSync(`dist/data/${s.id}.json`, JSON.stringify(s));
   cpSync('data/prompt.txt', 'dist/data/prompt.txt');
   if (existsSync('data/checker.wasm')) cpSync('data/checker.wasm', 'dist/data/checker.wasm');

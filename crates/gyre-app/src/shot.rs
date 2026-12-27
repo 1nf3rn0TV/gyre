@@ -144,8 +144,8 @@ pub fn portrait(gpu: &Gpu, skin: Skin, (w, h): (u32, u32)) -> Result<image::RgbI
     let labels: Vec<String> = "JPG,PNG,WebP,AVIF,PDF,GIF,ICO,TIFF".split(',').map(String::from).collect();
     let mut wheel = Wheel::new(labels.len(), skin.shape.twist);
     wheel.still = true;
-    // every size of wheel fits the picture
-    let radius = h as f32 / 2.0 / 1.3 * (skin.number("size") / 212.0).clamp(0.8, 1.12);
+    // every size of wheel fits the picture, with what some skins have around it
+    let radius = h as f32 / 2.0 / 1.42 * (skin.number("size") / 212.0).clamp(0.8, 1.12);
     wheel.step(0.01, 0.55, 0.45);
     wheel.open.x = 1.0;
     let dressed = dress(gpu, skin)?;
@@ -182,6 +182,18 @@ pub fn pack(args: &[String]) -> Result<()> {
     let mut out = std::fs::File::create(dir.join("preview.jpg"))?;
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86).encode_image(&small)?;
     println!("{}", serde_json::json!({"id": skin.id, "name": skin.name, "author": skin.author, "about": skin.about, "license": skin.license}));
+    Ok(())
+}
+
+/// `gyre --portraits folder`: a picture of every skin that comes with Gyre, for the website.
+pub fn portraits(args: &[String]) -> Result<()> {
+    let to = std::path::Path::new(args.first().context("into which folder?")?);
+    std::fs::create_dir_all(to)?;
+    let gpu = Gpu::new()?;
+    for skin in gyre_skin::built_in() {
+        let file = to.join(format!("{}.png", skin.id));
+        portrait(&gpu, skin, (1440, 900))?.save(file)?;
+    }
     Ok(())
 }
 
