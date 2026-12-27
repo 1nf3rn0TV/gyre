@@ -5,7 +5,7 @@ mouse pointer, the dragged file and the pressed key on top. Needs a built Gyre, 
 
     python tools/previews.py [wheel] [skins] [studio]
 """
-import math, os, subprocess, sys, tempfile, threading
+import json, math, os, subprocess, sys, tempfile, threading
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -163,31 +163,41 @@ def still(src, t, out, w):
 
 
 def wheel(paper):
-    cx, cy, R = 640, 352, 216
+    """Shift for the formats, Ctrl for the tools, and a slice that opens its outer ring."""
+    cx, cy, R = 640, 356, 206; home = (250, 760); ctrl, drop, end = 3.05, 5.95, 7.9
+    with open(f"{ROOT}/site/src/wheels.json", encoding="utf8") as f: one, two = json.load(f)["Sunset.jpg"][:2]  # the app's own words
+    a, b = len(one), len(two); pick = next(i for i, s in enumerate(two) if s[0] == "Enhance"); ring = two[pick][3]
     def on(i, n, r=0.72): a = i / n * math.tau; return cx + math.sin(a) * r * R, cy - math.cos(a) * r * R
-    n = 8; home = (250, 760); drop = 4.05
-    pts = [(0, *home), (0.95, cx, cy), (1.45, cx, cy), (1.85, *on(0, n)), (2.1, *on(1, n)), (2.4, *on(2, n)), (2.75, *on(3, n)), (3.05, *on(3, n)), (3.65, *on(1, n)), (4.6, *on(1, n, 0.75)), (5.9, *home)]
-    end = 6.0; frames = int(end * FPS)
-    s = ["skin spiral-glass", f"desktop {TMP}/paper.png", f"at {cx} {cy}", f"radius {R}"]
+    # where a choice of the ring sits, as in crates/gyre-wheel (fan_label)
+    def out(i):
+        t = ((i - (len(ring) - 1) / 2) * math.tau / max(len(ring), 8) - 1.15 * 0.03) / 2 + pick / b * math.tau - 1.15 * 0.42; r = (0.73 / 0.381) ** 0.5 * R
+        return cx + math.sin(t) * r, cy - math.cos(t) * r
+    pts = [(0, *home), (0.95, cx, cy), (1.4, cx, cy), (1.75, *on(0, a)), (2.0, *on(1, a)), (2.3, *on(2, a)), (2.6, *on(3, a)), (3.0, *on(3, a)),
+           *((3.3 + 0.27 * i, *on(4 + i, b)) for i in range(pick - 3)), (4.7, *on(pick, b)), (5.0, *out(3)), (5.25, *out(2)), (5.55, *out(1)), (6.5, *out(1)), (7.7, *home)]
+    frames = int(end * FPS); s = ["skin spiral-glass", f"desktop {TMP}/paper.png", f"at {cx} {cy}", f"radius {R}"]
     for i in range(frames):
         t = i / FPS; x, y = path(pts, t); f = lambda at: abs(t - at) < 0.5 / FPS
-        if f(1.2): s += ["open JPG,WebP,AVIF,PDF,GIF,ICO,TIFF,BMP", "centre Sunset|Convert"]
-        if t >= 1.2:
-            names = "JPG,WebP,AVIF,PDF,GIF,ICO,TIFF,BMP".split(","); dx, dy = (x - cx) / R, (cy - y) / R
-            r = math.hypot(dx, dy); k = round((math.atan2(dx, dy) + 1.15 * (min(r, 1) - 0.7)) / math.tau * n) % n
-            if t < drop: s.append("centre Sunset|" + ("Convert" if r < 0.36 else f"to {names[k]}"))
+        if f(1.2): s += ["open " + ",".join(c[0] for c in one), "centre Sunset.jpg|Convert"]
+        if f(ctrl): s += ["turn " + ",".join(c[0] for c in two)] + [f"more {i} {'/'.join(r[0] for r in c[3])}" for i, c in enumerate(two) if c[3]]
+        dx, dy = (x - cx) / R, (cy - y) / R; r = math.hypot(dx, dy); n = a if t < ctrl else b
+        k = round((math.atan2(dx, dy) + 1.15 * (min(r, 1) - 0.7)) / math.tau * n) % n
+        if 1.2 <= t < ctrl: s.append("centre Sunset.jpg|" + ("Convert" if r < 0.36 else one[k][1]))
+        if ctrl <= t < drop:
+            far = min(range(len(ring)), key=lambda j: math.dist((x, y), out(j)))
+            s.append("centre Sunset.jpg|" + (ring[far] if r > 1.02 else two[k])[1])
         if f(drop): s.append("work")
         if t > drop: s.append(f"goal {min(1, (t - drop) / 0.55):.3f}")
-        if f(drop + 0.62): s += ["done", "centre Done|WebP, 184 KB"]
-        if f(5.35): s.append("close")
+        if f(drop + 0.62): s += ["done", "centre Done|Sunset large.jpg"]
+        if f(drop + 1.3): s.append("close")
         s += [f"point {x:.2f} {y:.2f}", "frame"]
-    arr, card = arrow(), file_card(paper); up, down = key("Shift", False), key("Shift", True)
+    arr, card = arrow(), file_card(paper); keys = [(key(n, False), key(n, True), a, b) for n, a, b in (("Shift", 1.13, 1.5), ("Ctrl", ctrl - 0.07, ctrl + 0.3))]
     def paint(t, im):
         x, y = path(pts, t); a = 1 - ease((t - drop) / 0.16)
         if a > 0: c = faded(card, 0.93 * a); im.alpha_composite(c, (int(x - 60), int(y - 40))) if 0 <= x - 60 and y - 40 < H else None
         if 0 <= x < W and 0 <= y < H: im.alpha_composite(arr, (int(x - 3), int(y - 2)))
-        show = ease((t - 0.55) / 0.3) * (1 - ease((t - 1.75) / 0.35))
-        if show > 0: kx = down if 1.13 <= t < 1.5 else up; im.alpha_composite(faded(kx, show), (int(cx - kx.width / 2), 628))
+        for up, down, a, b in keys:
+            show = ease((t - a + 0.5) / 0.3) * (1 - ease((t - b - 0.25) / 0.35))
+            if show > 0: kx = down if a <= t < b else up; im.alpha_composite(faded(kx, show), (int(cx - kx.width / 2), 632))
     export(record("--film", (W, H), s, frames, paint, "wheel"), webp(f"{ROOT}/docs/images/gyre.webp", (1000, 562)), mp4(f"{ROOT}/site/media/gyre.mp4", W))
 
 

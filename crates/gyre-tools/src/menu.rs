@@ -137,9 +137,16 @@ fn slice(l: &Line, files: &[PathBuf], ok: &dyn Fn(&str) -> bool) -> Option<Slice
     let mut low = l.label.to_string();
     // "Rotate" becomes "rotate", but JPG stays JPG
     if l.label.chars().nth(1).is_some_and(char::is_lowercase) && l.label.chars().filter(|c| c.is_uppercase()).count() == 1 { low = low.to_lowercase(); }
-    let says = l.says.map_or_else(|| if l.recipe.starts_with("to ") { format!("to {}", l.label) } else { low }, String::from);
-    let subs = l.subs.iter().filter(|s| s.fits(files) && ok(s.recipe)).map(|s| Slice { label: s.label.into(), says: s.says.map_or_else(|| format!("{}, {}", says.split(" (").next().unwrap_or(&says), lower(s.label)), String::from), recipe: s.recipe.into(), subs: vec![] }).collect();
+    let says = l.says.map_or_else(|| if l.recipe.starts_with("to ") { format!("to {}", l.label) } else { low.clone() }, String::from);
+    let subs = l.subs.iter().filter(|s| s.fits(files) && ok(s.recipe)).map(|s| Slice { label: s.label.into(), says: s.says.map_or_else(|| under(if l.says.is_some() { &low } else { &says }, &lower(s.label)), String::from), recipe: s.recipe.into(), subs: vec![] }).collect();
     Some(Slice { label: l.label.into(), says, recipe: l.recipe.into(), subs })
+}
+
+/// The words for a choice of the outer ring: "resize, half", "copy to desktop". There is room for two short words, so a
+/// long choice stands alone: "round corners".
+fn under(slice: &str, choice: &str) -> String {
+    let both = if slice.ends_with(" to") { format!("{slice} {choice}") } else { format!("{slice}, {choice}") };
+    if slice == choice || both.chars().count() > 17 { choice.into() } else { both }
 }
 
 /// "Half turn" in the middle of a sentence; "A4" and "H.265" stay as they are.

@@ -37,6 +37,7 @@ pub fn wheel(args: &[String]) -> Result<()> {
     let c = Canvas::on(&gpu, &tex)?;
     let mut dressed: HashMap<String, Dressed> = HashMap::new();
     let (mut skin, mut picture) = (String::new(), None);
+    let mut more: HashMap<usize, Vec<String>> = HashMap::new();
     let (mut wheel, mut labels, mut centre) = (Wheel::new(8, 0.0), vec![], (String::new(), String::new()));
     let (mut at, mut radius, mut point, mut time) = ((0.0, 0.0), 210.0, (0.0, 0.0), 6.0);
     wheel.begin(Phase::Closing); // nothing is open yet
@@ -60,10 +61,19 @@ pub fn wheel(args: &[String]) -> Result<()> {
             "open" => {
                 labels = rest.split(',').map(String::from).collect();
                 wheel = Wheel::new(labels.len(), dressed.get(&skin).context("name a skin first")?.skin.shape.twist);
+                more.clear();
             }
             "turn" => {
                 labels = rest.split(',').map(String::from).collect();
                 wheel.switch(labels.len());
+                more.clear();
+            }
+            // `more 2 Right/Left` gives slice 2 an outer ring
+            "more" => {
+                let (i, l) = rest.split_once(' ').context("which slice, and what is on its ring?")?;
+                let (i, l): (usize, Vec<String>) = (i.parse()?, l.split('/').map(String::from).collect());
+                wheel.subs[i.min(11)] = l.len();
+                more.insert(i, l);
             }
             "centre" => centre = rest.split_once('|').map(|(a, b)| (a.into(), b.into())).unwrap_or((rest.into(), String::new())),
             "at" => at = pair(rest)?,
@@ -84,7 +94,7 @@ pub fn wheel(args: &[String]) -> Result<()> {
                     dress: d,
                     wheel: &wheel,
                     labels: if shown { &labels } else { &[] },
-                    ring: &[],
+                    ring: wheel.fan.of.and_then(|i| more.get(&i)).map_or(&[], |l| l),
                     page: None,
                     centre: (&centre.0, &centre.1),
                     at,

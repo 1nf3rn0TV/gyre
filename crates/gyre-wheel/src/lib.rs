@@ -60,6 +60,8 @@ pub struct Fan {
 pub const FAN_BEND: f32 = 0.381;
 /// The ring starts here, and reaches about 1.62.
 pub const FAN_EDGE: f32 = 1.05;
+/// Where the pointer is headed on its way out: the middle of the ring.
+const FAN_MIDDLE: f32 = 1.36;
 /// Resting this long on a slice opens its ring. Moving outwards opens it at once.
 const REST: f32 = 0.13;
 
@@ -106,6 +108,9 @@ pub struct Wheel {
     pub fan: Fan,
     /// Picked with the keyboard. The pointer takes over again once it moves from this place.
     keyed: Option<(usize, Option<usize>, f32, f32)>,
+    /// Where the pointer was, and how fast it goes, in wheel units a second.
+    last: Option<(f32, f32)>,
+    pace: (f32, f32),
     pub progress: Spring,
     /// Progress reported by the work, 0 to 1.
     pub goal: f32,
@@ -130,6 +135,8 @@ impl Wheel {
             subs: [0; MAX_SLICES],
             fan: Fan::default(),
             keyed: None,
+            last: None,
+            pace: (0.0, 0.0),
             progress: Spring::default(),
             goal: 0.0,
             since: 0.0,
@@ -186,7 +193,35 @@ impl Wheel {
                 return;
             }
         }
-        self.picked = slice_at(x, y, self.count, self.twist);
+        let slice = slice_at(x, y, self.count, self.twist);
+        // on the way out to the ring, passing over the edge of a neighbour changes nothing
+        if slice.is_some() && self.fan.of.is_some() && self.fan.of == self.picked && self.leaving(x, y) {
+            return;
+        }
+        self.picked = slice;
+    }
+
+    fn follow(&mut self, dt: f32, x: f32, y: f32) {
+        if let Some((a, b)) = self.last.filter(|_| dt > 0.0) {
+            let k = 1.0 - (-dt / 0.04).exp();
+            self.pace.0 += ((x - a) / dt - self.pace.0) * k;
+            self.pace.1 += ((y - b) / dt - self.pace.1) * k;
+        }
+        self.last = Some((x, y));
+    }
+
+    /// Is the pointer on its way from an open slice to a choice on its ring? It has to go outwards, or be quick.
+    fn leaving(&self, x: f32, y: f32) -> bool {
+        let speed = self.pace.0.hypot(self.pace.1);
+        if speed < 0.4 {
+            return false;
+        }
+        let (ux, uy) = (self.pace.0 / speed, self.pace.1 / speed);
+        let (r, out) = (x.hypot(y), x * ux + y * uy);
+        // where it crosses the ring if it goes on like this
+        let far = (out * out - r * r + FAN_MIDDLE * FAN_MIDDLE).max(0.0).sqrt() - out;
+        let at = self.fan.place(x + ux * far, y + uy * far, self.count, self.twist);
+        at > -0.95 && at < self.fan.count as f32 - 0.05 && (out > 0.5 * r || speed > 2.5)
     }
 
     fn unfold(&mut self, slice: usize) {
@@ -278,6 +313,7 @@ impl Wheel {
     /// Move everything forward. The pointer is read every frame, so the wheel never lags behind a slow message.
     pub fn step(&mut self, dt: f32, x: f32, y: f32) {
         self.since += dt;
+        self.follow(dt, x, y);
         self.point(x, y);
         self.turn_fan(dt, x, y);
         let open = if self.phase == Phase::Closing { 0.0 } else { 1.0 };
@@ -454,6 +490,41 @@ mod tests {
         // far past the ring's side the pointer is on another slice again
         run(&mut w, 0.02, on(5, 8, 1.3));
         assert_eq!((w.picked, w.fan.picked), (Some(5), None));
+    }
+
+    #[test]
+    fn a_straight_way_to_the_ring_is_not_caught_by_a_neighbour() {
+        let go = |w: &mut Wheel, from: (f32, f32), to: (f32, f32), secs: f32| {
+            let n = (secs * 120.0) as usize;
+            for i in 1..=n {
+                let t = i as f32 / n as f32;
+                let t = t * t * (3.0 - 2.0 * t);
+                w.step(1.0 / 120.0, from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            }
+        };
+        for (twist, n, count) in [(0.0, 5, 8), (1.15, 9, 11), (1.15, 5, 11), (0.0, 12, 9)] {
+            for of in 0..count {
+                for i in 0..n {
+                    let mut w = Wheel::new(count, twist);
+                    w.offer(vec![n; count]);
+                    let at = on(of, count, 0.72);
+                    go(&mut w, at, at, 0.4);
+                    let (x, y, ..) = w.fan_label(i, 0.73, 1.7);
+                    go(&mut w, at, (x, y), 0.3);
+                    assert_eq!((w.picked, w.fan.picked), (Some(of), Some(i)), "from slice {of} of {count} to choice {i} of {n}, twist {twist}");
+                }
+            }
+        }
+        // from slice to slice at an easy pace, each one is picked as soon as the pointer is on it
+        let mut w = Wheel::new(8, 0.0);
+        w.offer([9; 8]);
+        go(&mut w, on(1, 8, 0.7), on(1, 8, 0.7), 0.4);
+        for i in 0..180 {
+            let a = (1.0 + i as f32 / 90.0) / 8.0 * TAU;
+            let (x, y) = (a.sin() * 0.7, a.cos() * 0.7);
+            w.step(1.0 / 120.0, x, y);
+            assert_eq!(w.picked, slice_at(x, y, 8, 0.0));
+        }
     }
 
     #[test]

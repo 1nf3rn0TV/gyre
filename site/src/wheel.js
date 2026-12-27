@@ -31,7 +31,7 @@ export function sliceAt(x, y, count, twist) {
  * which bends a wide fan out of a round wheel. The shader does the same sum.
  */
 export const BEND = 0.381, EDGE = 1.05;
-const REST = 0.13;
+const REST = 0.13, MIDDLE = 1.36;
 const springs = () => Array.from({ length: 12 }, () => new Spring());
 class Fan {
   constructor(of = -1, count = 0) {
@@ -63,6 +63,9 @@ export class Wheel {
     this.subs = [];
     this.fan = new Fan();
     this.progress = new Spring();
+    /** Where the pointer was, and how fast it goes, in wheel units a second. */
+    this.last = null;
+    this.pace = [0, 0];
   }
   /** Other choices, same place. The ring dips and springs back so the change is felt. */
   switch(count) {
@@ -86,7 +89,27 @@ export class Wheel {
       const at = f.place(x, y, this.count, this.twist);
       if (at > -0.95 && at < f.count - 0.05) { f.picked = Math.min(Math.max(Math.round(at), 0), f.count - 1); return; }
     }
-    this.picked = sliceAt(x, y, this.count, this.twist);
+    const slice = sliceAt(x, y, this.count, this.twist);
+    // on the way out to the ring, passing over the edge of a neighbour changes nothing
+    if (slice >= 0 && f.of >= 0 && f.of === this.picked && this.leaving(x, y)) return;
+    this.picked = slice;
+  }
+  follow(dt, x, y) {
+    if (this.last && dt > 0) {
+      const k = 1 - Math.exp(-dt / 0.04);
+      [x, y].forEach((p, i) => { this.pace[i] += ((p - this.last[i]) / dt - this.pace[i]) * k; });
+    }
+    this.last = [x, y];
+  }
+  /** Is the pointer on its way from an open slice to a choice on its ring? It has to go outwards, or be quick. */
+  leaving(x, y) {
+    const speed = Math.hypot(...this.pace);
+    if (speed < 0.4) return false;
+    const [ux, uy] = this.pace.map((v) => v / speed), out = x * ux + y * uy, r = Math.hypot(x, y);
+    // where it crosses the ring if it goes on like this
+    const far = Math.sqrt(Math.max(out * out - r * r + MIDDLE * MIDDLE, 0)) - out;
+    const at = this.fan.place(x + ux * far, y + uy * far, this.count, this.twist);
+    return at > -0.95 && at < this.fan.count - 0.05 && (out > 0.5 * r || speed > 2.5);
   }
   /** Opens the ring of the slice the pointer rests on, and closes it when the pointer moves on. */
   turn(dt, x, y) {
@@ -106,6 +129,7 @@ export class Wheel {
   }
   step(dt, x, y) {
     this.since += dt;
+    this.follow(dt, x, y);
     this.point(x, y);
     this.turn(dt, x, y);
     const closing = this.phase === 'closing';

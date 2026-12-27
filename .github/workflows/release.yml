@@ -231,3 +231,12 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           TITLE: ${{ needs.plan.outputs.title }}
         run: gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md --latest
+
+  website:
+    needs: [plan, release]
+    if: needs.plan.outputs.publish == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

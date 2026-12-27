@@ -1,10 +1,13 @@
+# The website, with the workshop, the messages from the maker and what is new. A release calls this at its end, so
+# the page never offers a version that is not out yet.
 name: Website
 
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/**, skins/**, crates/gyre-skin/**, crates/gyre-web/**, .github/workflows/site.yml]
+    paths: [site/**, docs/**, news/**, skins/**, workshop/**, crates/gyre-skin/**, crates/gyre-web/**, crates/gyre-tools/**, .github/releases/**, .github/workflows/site.yml]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,7 +17,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      wait: ${{ steps.plan.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 tools/release.py plan | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    # a version that is still being built brings the website along when it is out
+    if: needs.plan.outputs.wait != 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -24,6 +42,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # what is new carries the day of its tag
+          fetch-depth: 0
+          fetch-tags: true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
