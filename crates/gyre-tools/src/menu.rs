@@ -47,15 +47,15 @@ impl Line {
         let (label, says) = match left.strip_suffix(')').and_then(|l| l.split_once(" (")) { Some((l, s)) => (l, Some(s)), None => (left, None) };
         Line { label, says, recipe: recipe.trim(), many, only, subs: vec![] }
     }
-    fn fits(&self, files: &[PathBuf]) -> bool {
-        self.many.is_none_or(|m| m == (files.len() > 1)) && match self.only.first() {
+    fn fits<'a>(&self, count: usize, mut files: impl Iterator<Item = &'a PathBuf>) -> bool {
+        self.many.is_none_or(|m| m == (count > 1)) && match self.only.first() {
             None => true,
             // {! cbz cbr} is for all but these
-            Some(&"!") => files.iter().all(|f| !self.only.contains(&ext_of(f).as_str())),
+            Some(&"!") => files.all(|f| !self.only.contains(&ext_of(f).as_str())),
             // {*motion} is only for photos with a film inside, {*rar} only where WinRAR is
-            Some(&"*motion") => files.iter().all(|f| crate::motion::has(f)),
+            Some(&"*motion") => files.all(|f| crate::motion::has(f)),
             Some(&"*rar") => crate::archive::winrar().is_some(),
-            _ => files.iter().all(|f| self.only.contains(&ext_of(f).as_str())),
+            _ => files.all(|f| self.only.contains(&ext_of(f).as_str())),
         }
     }
 }
@@ -137,12 +137,16 @@ pub fn common(files: &[PathBuf]) -> Vec<&'static str> {
 }
 
 fn slice(l: &Line, files: &[PathBuf], ok: &dyn Fn(&str) -> bool) -> Option<Slice> {
-    if !l.fits(files) || !ok(l.recipe) { return None; }
+    offer(l, &|l| l.fits(files.len(), files.iter()) && ok(l.recipe))
+}
+
+fn offer(l: &Line, fits: &dyn Fn(&Line) -> bool) -> Option<Slice> {
+    if !fits(l) { return None; }
     let mut low = l.label.to_string();
     // "Rotate" becomes "rotate", but JPG stays JPG
     if l.label.chars().nth(1).is_some_and(char::is_lowercase) && l.label.chars().filter(|c| c.is_uppercase()).count() == 1 { low = low.to_lowercase(); }
     let says = l.says.map_or_else(|| if l.recipe.starts_with("to ") { format!("to {}", l.label) } else { low.clone() }, String::from);
-    let subs = l.subs.iter().filter(|s| s.fits(files) && ok(s.recipe)).map(|s| Slice { label: s.label.into(), says: s.says.map_or_else(|| under(if l.says.is_some() { &low } else { &says }, &lower(s.label)), String::from), recipe: s.recipe.into(), subs: vec![] }).collect();
+    let subs = l.subs.iter().filter(|s| fits(s)).map(|s| Slice { label: s.label.into(), says: s.says.map_or_else(|| under(if l.says.is_some() { &low } else { &says }, &lower(s.label)), String::from), recipe: s.recipe.into(), subs: vec![] }).collect();
     Some(Slice { label: l.label.into(), says, recipe: l.recipe.into(), subs })
 }
 
@@ -177,8 +181,7 @@ pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
 fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
     let Some(first) = files.first() else { return vec![] };
     let c = changes();
-    let mut kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
-    kinds.dedup();
+    let kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
     let mixed = kinds.iter().any(|k| *k != kinds[0]);
     let k = key(kinds[0]);
     let lines = |k: &'static str, p: &'static str| table().get(&(k, p)).map_or(&[][..], Vec::as_slice);
@@ -204,12 +207,20 @@ fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
             v
         }
         Page::Tools => {
+            // Count the whole selection for "+" and ".", but test each kind's extension
+            // rules on just its files. ZIP + DOCX can be unpacked, ZIP + TXT cannot.
+            let fits = |l: &Line, kind: Kind| l.fits(files.len(), files.iter().zip(&kinds).filter_map(|(f, k)| (*k == kind).then_some(f)));
+            let groups: HashSet<_> = kinds.iter().copied().collect();
             let all = |r: &str| {
                 if !mixed { return true; }
-                // a mix gets what each of its kinds can do in the same words
-                kinds.iter().collect::<HashSet<_>>().into_iter().all(|k| lines(key(*k), "tools").iter().any(|l| l.recipe == r || l.subs.iter().any(|s| s.recipe == r)))
+                if matches!(r, "join" | "order | join") && !groups.iter().all(|k| matches!(k, Kind::Video | Kind::Gif | Kind::Audio)) && !groups.iter().all(|k| matches!(k, Kind::Doc | Kind::Slides | Kind::Code | Kind::Data)) {
+                    return false;
+                }
+                groups.iter().all(|&k| lines(key(k), "tools").iter().any(|l| {
+                    (l.recipe == r && fits(l, k)) || l.subs.iter().any(|s| s.recipe == r && fits(l, k) && fits(s, k))
+                }))
             };
-            let mut v: Vec<Slice> = lines(k, "tools").iter().filter_map(|l| slice(l, files, &all)).collect();
+            let mut v: Vec<Slice> = lines(k, "tools").iter().filter_map(|l| offer(l, &|s| fits(s, kinds[0]) && all(s.recipe))).collect();
             if mixed {
                 v.retain_mut(|s| {
                     // a window shows one kind at a time, so what does it at once takes its place
@@ -217,6 +228,10 @@ fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
                     if s.recipe.starts_with("edit") { if let Some(f) = s.subs.first() { s.recipe = f.recipe.clone(); } }
                     s.label != "Together" && !s.recipe.starts_with("edit")
                 });
+                // A moving photo has this on the outer ring under Read, which an archive lacks.
+                if all("extract") && !v.iter().any(|s| s.recipe == "extract" || s.subs.iter().any(|c| c.recipe == "extract")) {
+                    v.push(Slice { label: "Take out".into(), says: "take out".into(), recipe: "extract".into(), subs: vec![] });
+                }
                 let paper = files.iter().all(|f| matches!(kind_of(f), Kind::Pdf | Kind::Image | Kind::Gif) || every(kind_of(f), &ext_of(f)).contains(&"pdf"));
                 if paper && !v.iter().any(|s| s.recipe == "pdf") { v.extend(lines("mixed", "tools").iter().filter_map(|l| slice(l, files, &|_| true))); }
                 if kinds.iter().all(|k| matches!(k, Kind::Video | Kind::Gif)) && !v.iter().any(|s| s.recipe == "join") { v.push(Slice { label: "Join".into(), says: "join".into(), recipe: "join".into(), subs: vec![] }); }
@@ -395,6 +410,34 @@ mod tests {
         let w = wheel(Page::Convert, &[sample("jpg")]);
         assert!(w.iter().all(|s| s.label != "JPG") && w[0].label == "PNG" && w.last().unwrap().label == "More");
         assert_eq!(wheel(Page::Tools, &[sample("jpg")]).iter().find(|s| s.label == "Rotate").unwrap().subs.len(), 6);
+    }
+
+    #[test]
+    fn mixed_tools_check_each_files_own_rules_in_either_order() {
+        for (a, b, extract, compress) in [
+            ("zip", "md", false, false), ("zip", "ttf", false, false),
+            ("zip", "docx", true, false), ("zip", "ttc", true, false),
+            ("docm", "pptm", true, true), ("pptx", "xlsm", true, true),
+            ("docx", "csv", false, false), ("docx", "xlsx", true, true),
+        ] {
+            for pair in [[sample(a), sample(b)], [sample(b), sample(a)]] {
+                let tools = wheel(Page::Tools, &pair);
+                let has = |r: &str| tools.iter().any(|s| s.recipe == r || s.subs.iter().any(|sub| sub.recipe == r));
+                assert_eq!(has("extract"), extract, "{pair:?}");
+                assert_eq!(has("compress"), compress, "{pair:?}");
+                assert!(!has("join"), "{pair:?}");
+            }
+        }
+        let files = [sample("zip"), sample("docx"), sample("txt")];
+        assert!(!wheel(Page::Tools, &files).iter().any(|s| s.recipe == "extract"));
+    }
+
+    #[test]
+    fn older_office_outputs_are_available_from_the_format_picker() {
+        for (ext, old) in [("docx", "doc"), ("xlsx", "xls"), ("pptx", "ppt")] {
+            assert!(common(&[sample(ext)]).contains(&old), "{ext} -> {old}");
+            assert!(crate::rare::can(ext, old) && crate::rare::writes(old));
+        }
     }
 
     #[test]

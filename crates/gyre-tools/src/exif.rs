@@ -105,10 +105,21 @@ impl Exif {
 
     fn text(&self, kind: u16, at: usize, count: usize) -> String {
         match kind {
-            // comments begin with the name of their alphabet
-            7 if [&b"ASCII\0\0\0"[..], b"UNICODE\0", b"\0\0\0\0\0\0\0\0"].iter().any(|h| self.0[at..at + count].starts_with(h)) => {
-                let b = &self.0[at + 8..at + count];
-                let t = if self.0[at] == b'U' { let wide: Vec<u16> = b.chunks_exact(2).map(|c| if self.0[0] == b'I' { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect(); String::from_utf16_lossy(&wide) } else { String::from_utf8_lossy(b).into_owned() };
+            // Comments begin with an eight-byte encoding name. A byte-order mark
+            // in the comment itself takes precedence over the camera's TIFF order.
+            7 if count >= 8 => {
+                let raw = &self.0[at..at + count];
+                let (prefix, b) = raw.split_at(8);
+                let t = match prefix {
+                    b"UNICODE\0" => {
+                        let order = if self.0[0] == b'I' { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
+                        order.decode(b).0
+                    }
+                    b"JIS\0\0\0\0\0" if b.contains(&0x1b) => encoding_rs::ISO_2022_JP.decode(b).0,
+                    b"JIS\0\0\0\0\0" => encoding_rs::SHIFT_JIS.decode(b).0,
+                    b"ASCII\0\0\0" | b"\0\0\0\0\0\0\0\0" => String::from_utf8_lossy(b),
+                    _ => String::from_utf8_lossy(raw),
+                };
                 t.trim_matches(|c: char| c == '\0' || c.is_whitespace()).chars().filter(|c| !c.is_control()).take(400).collect()
             }
             2 | 7 => String::from_utf8_lossy(&self.0[at..at + count]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).chars().filter(|c| !c.is_control()).take(200).collect(),
@@ -537,6 +548,25 @@ pub(crate) mod tests {
         assert!(Exif::find(&with).unwrap().place().is_some());
         assert!(shift_file(&with, -1440).is_ok_and(|f| image::load_from_memory(&f).is_ok()));
         assert!(Exif::find(&strip(&with).unwrap().unwrap()).is_none());
+    }
+
+    #[test]
+    fn comments_hide_the_encoding_and_respect_their_own_byte_order() {
+        let mut e = Exif::empty();
+        let mut read = |b: &[u8]| {
+            let at = e.append(b) as usize;
+            e.text(7, at, b.len())
+        };
+        assert_eq!(read(b"ASCII\0\0\0Hello\0"), "Hello");
+        assert_eq!(read(b"UNICODE\0\xfe\xff\0\xc9\0t\0\xe9\0\0"), "Été");
+        assert_eq!(read(b"UNICODE\0\xc9\0t\0\xe9\0"), "Été");
+        assert_eq!(read(b"JIS\0\0\0\0\0\x82\xa0"), "あ");
+        assert_eq!(read(b"\0\0\0\0\0\0\0\0Hello"), "Hello");
+        assert_eq!(read(b"ASCII is text"), "ASCII is text");
+        e.set("exif", 0x9286, "Été à 東京").unwrap();
+        let tag = e.tags().into_iter().find(|t| t.id == 0x9286).unwrap();
+        assert_eq!(&e.0[tag.at..tag.at + 8], b"UNICODE\0");
+        assert_eq!(tag.text, "Été à 東京");
     }
 
     #[test]

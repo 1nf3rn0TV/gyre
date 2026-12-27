@@ -480,8 +480,10 @@ fn step_in(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, again: bo
         }
         "extract" if kind == Kind::Archive => return files(vec![archive::extract(src, to, password, cx)?]),
         "extract" if matches!(ext.as_str(), "eml" | "msg") => return files(mail::attachments(src, to)?),
-        "extract" if matches!(ext.as_str(), "docx" | "pptx" | "xlsx" | "odt" | "odp" | "ods" | "epub") => return files(vec![media(src, to)?]),
+        "extract" if matches!(ext.as_str(), "docx" | "docm" | "pptx" | "pptm" | "xlsx" | "xlsm" | "odt" | "odp" | "ods" | "epub") => return files(vec![media(src, to)?]),
         "extract" if matches!(ext.as_str(), "ttc" | "otc") => return files(vec![font::split(src, to)?]),
+        // Converting an unsupported document to PDF first loses any attachments.
+        "extract" => return Err(unknown(st, &ext)),
         "password" if kind == Kind::Archive => {
             let t = Temp::new()?;
             let gone = st.arg(0) == "remove";
@@ -518,7 +520,7 @@ fn step_in(src: &Path, kind: Kind, st: &Step, to: &To, password: &str, again: bo
         Kind::Code => minify::step(src, st, to)?,
         Kind::Subs => subtitles(src, st, to)?,
         Kind::Doc if matches!(ext.as_str(), "html" | "htm") => minify::step(src, st, to)?,
-        Kind::Doc | Kind::Slides if st.verb == "compress" && matches!(ext.as_str(), "docx" | "pptx" | "xlsx" | "odt" | "odp" | "epub") => Some(vec![shrink(src, st, to)?]),
+        Kind::Doc | Kind::Slides if st.verb == "compress" && matches!(ext.as_str(), "docx" | "docm" | "pptx" | "pptm" | "odt" | "odp" | "epub") => Some(vec![shrink(src, st, to)?]),
         _ => None,
     };
     if let Some(v) = known { return if v.is_empty() { Ok(Out { files: vec![], text: "There are no mistakes in this file".into() }) } else { files(v) }; }
@@ -1017,6 +1019,26 @@ mod tests {
         let all: Vec<PathBuf> = std::thread::scope(|s| { let h: Vec<_> = (0..4).map(|_| s.spawn(|| go(&a[..1], "rotate", &t.0).unwrap().files.remove(0))).collect(); h.into_iter().map(|h| h.join().unwrap()).collect() });
         assert!(all.iter().collect::<std::collections::HashSet<_>>().len() == 4 && all.iter().all(|f| image::open(f).is_ok()));
         assert!(std::fs::read_dir(&t.0).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".gyre")));
+    }
+
+    #[test]
+    fn extract_keeps_the_original_file_type_in_errors() {
+        let t = Temp::new().unwrap();
+        let mut files = vec![];
+        for ext in ["docm", "pptm", "xlsm"] {
+            let path = t.0.join(format!("book.{ext}"));
+            std::fs::write(&path, crate::office::pack(&[("media/photo.png".into(), b"photo".to_vec())]).unwrap()).unwrap();
+            files.push(path);
+        }
+        let note = t.0.join("note.md");
+        std::fs::write(&note, "A note").unwrap();
+        files.push(note.clone());
+        let done = go(&files, "extract", &t.0).unwrap();
+        assert_eq!(done.files.len(), 3);
+        for dir in done.files { assert_eq!(std::fs::read(dir.join("photo.png")).unwrap(), b"photo"); }
+        assert_eq!(done.failed.len(), 1);
+        assert_eq!(done.failed[0].0, note);
+        assert!(done.failed[0].1.to_string().contains("MD files"));
     }
 
     #[test]
