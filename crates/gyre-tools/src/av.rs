@@ -143,13 +143,58 @@ pub(crate) const SDR: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=
 const PALETTE: &str = "split[pa][pb];[pa]palettegen=stats_mode=diff[pp];[pb][pp]paletteuse=dither=sierra2_4a:diff_mode=rectangle";
 
 /// `bleep 3-4.5 10-11`: a tone in place of the sound between these times.
+/// Several times, written as `3-4.5 8-9`.
+fn spans(st: &Step) -> Vec<(f64, f64)> {
+    st.args.iter().filter_map(|a| a.split_once('-')).filter_map(|(a, b)| Some((number(a)?, number(b)?))).filter(|(a, b)| b > a).collect()
+}
+
+/// What stays when these times are taken out, for FFmpeg, and how long that is.
+fn without(st: &Step, len: f64) -> Result<(String, f64)> {
+    let mut v = spans(st);
+    if v.is_empty() {
+        v.push(span(st, len)?);
+    }
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut left, mut at) = (len, 0.0f64);
+    for (a, b) in &v {
+        left -= (b.min(len) - a.max(at)).max(0.0);
+        at = at.max(*b);
+    }
+    if len > 0.0 && left < 0.04 {
+        bail!("Nothing would be left");
+    }
+    Ok((format!("not({})", v.iter().map(|(a, b)| format!("gte(t,{a:.3})*lt(t,{:.3})", b - 0.001)).collect::<Vec<_>>().join("+")), left))
+}
+
 fn bleep(st: &Step, rate: impl std::fmt::Display, len: f64) -> Result<String> {
-    let spans: Vec<(f64, f64)> = st.args.iter().filter_map(|a| a.split_once('-')).filter_map(|(a, b)| Some((number(a)?, number(b)?))).filter(|(a, b)| b > a).collect();
+    let spans = spans(st);
     if spans.is_empty() {
         bail!("Say when to bleep, such as 3-4.5");
     }
     let on = spans.iter().map(|(a, b)| format!("between(t,{a},{b})")).collect::<Vec<_>>().join("+");
     Ok(format!("[0:a:0]volume=0:enable='{on}'[v];sine=f=1000:r={rate}:d={len:.3},volume=0.35,volume=0:enable='not({on})'[b];[v][b]amix=inputs=2:duration=first:normalize=0[out]"))
+}
+
+/// One small picture of a film, quickly.
+pub fn small_at(src: &Path, seconds: f64, high: u32) -> Result<image::DynamicImage> {
+    let t = Temp::new()?;
+    let out = t.0.join("a.png");
+    let never = crate::CancelToken::new();
+    let cx = Cx { say: &|_| {}, cancel: &never };
+    go(&[s("-ss"), format!("{:.3}", seconds.max(0.0)), s("-i"), path(src), s("-frames:v"), s("1"), s("-update"), s("1"), s("-an"), s("-vf"), format!("scale=-2:{high}")], &out, 0.0, None, cx)?;
+    Ok(image::open(out)?)
+}
+
+/// How loud a sound is over its time, in `n` steps from 0 to 1.
+pub fn peaks(src: &Path, n: usize) -> Result<Vec<f32>> {
+    let exe = tools::find(Tool::Ffmpeg).ok_or_else(|| anyhow!("no ffmpeg"))?;
+    let out = tools::hidden_command(exe).args(["-v", "error", "-nostdin", "-i"]).arg(src).args(["-map", "0:a:0", "-ac", "1", "-ar", "4000", "-f", "s16le", "-"]).output()?;
+    let v: Vec<f32> = out.stdout.chunks_exact(2).map(|b| (i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).abs()).collect();
+    if v.is_empty() {
+        bail!("There is no sound");
+    }
+    let n = n.min(v.len());
+    Ok((0..n).map(|i| v[i * v.len() / n..((i + 1) * v.len() / n).max(i * v.len() / n + 1)].iter().copied().fold(0.0, f32::max)).collect())
 }
 
 /// A table of colours for FFmpeg.
@@ -340,10 +385,8 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
             one(Pass { before: vec![s("-ss"), format!("{from:.3}"), s("-to"), format!("{upto:.3}")], crf: 17, length: (upto - from) / p.seconds.max(0.01), ..pass }.run(cx)?)
         }
         "cut" => {
-            // take the middle out
-            let (from, upto) = span(st, p.seconds)?;
-            let sel = format!("not(between(t,{from:.3},{upto:.3}))");
-            one(Pass { vf: format!("select='{sel}',setpts=N/FRAME_RATE/TB"), af: format!("aselect='{sel}',asetpts=N/SR/TB"), crf: 17, ..pass }.run(cx)?)
+            let (sel, left) = without(st, p.seconds)?;
+            one(Pass { length: left / p.seconds.max(0.01), vf: format!("select='{sel}',setpts=N/FRAME_RATE/TB"), af: format!("aselect='{sel}',asetpts=N/SR/TB"), crf: 17, ..pass }.run(cx)?)
         }
         "speed" => {
             let k = st.num(0).filter(|k| (0.05..=20.0).contains(k)).ok_or_else(|| anyhow!("Speeds go from 0.05 to 20"))?;
@@ -797,8 +840,8 @@ pub fn audio(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBu
             one(write(&[s("-ss"), format!("{a:.3}"), s("-to"), format!("{b:.3}")], "", "", b - a)?)
         }
         "cut" => {
-            let (a, b) = span(st, len)?;
-            one(write(&[], &format!("aselect='not(between(t,{a:.3},{b:.3}))',asetpts=N/SR/TB"), "", len - (b - a))?)
+            let (sel, left) = without(st, len)?;
+            one(write(&[], &format!("aselect='{sel}',asetpts=N/SR/TB"), "", left)?)
         }
         "speed" => {
             let k = st.num(0).filter(|k| (0.05..=20.0).contains(k)).ok_or_else(|| anyhow!("Speeds go from 0.05 to 20"))?;

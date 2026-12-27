@@ -18,7 +18,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Pictures with the seconds each one stays.
-type Reel = Vec<(RgbaImage, f32)>;
+pub type Reel = Vec<(RgbaImage, f32)>;
 
 enum Shows {
     Coming(Receiver<Result<Reel, String>>),
@@ -46,7 +46,7 @@ pub struct Float {
 const NOTE: (f32, f32) = (320.0, 260.0);
 
 /// The frames of a GIF or a moving WebP, the first page of a PDF, or the picture.
-fn read(f: &Path) -> Result<Reel> {
+pub fn reel(f: &Path) -> Result<Reel> {
     use image::AnimationDecoder;
     let ext = gyre_tools::kind::ext_of(f);
     let frames = |f: image::Frames| -> Reel {
@@ -96,7 +96,7 @@ impl Float {
                 let (s, r) = channel();
                 let f = file.clone();
                 later(move || {
-                    let _ = s.send(read(&f).map_err(|e| jobs::plain(&e)));
+                    let _ = s.send(reel(&f).map_err(|e| jobs::plain(&e)));
                 });
                 Shows::Coming(r)
             }

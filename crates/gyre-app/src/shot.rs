@@ -191,6 +191,9 @@ pub fn panel(args: &[String]) -> Result<()> {
     let mut p: Box<dyn Panel> = match name.as_str() {
         "ask" => Box::new(crate::ask::Ask::new(&gpu, gyre_tools::recipe::Recipe::parse(recipe)?, &slice, files)?),
         "facts" => Box::new(crate::facts::Facts::new(&gpu, files)?),
+        "collage" => Box::new(crate::collage::Collage::new(&gpu, files, &slice, Default::default())?),
+        "pages" => Box::new(crate::pages::Pages::new(&gpu, files, &slice, Default::default())?),
+        "timeline" => Box::new(crate::timeline::Timeline::new(&gpu, files, arg(args, "--tool").unwrap_or("trim"), &slice, Default::default())?),
         "edit" => Box::new(crate::editor::Editor::new(&gpu, files, arg(args, "--tool").unwrap_or("crop"), &slice, Default::default())?),
         "float" => Box::new(crate::float::Float::new(&gpu, files.into_iter().next().context("which file?")?, None)?),
         "formats" => Box::new(crate::formats::Formats::new(&gpu, files)?),

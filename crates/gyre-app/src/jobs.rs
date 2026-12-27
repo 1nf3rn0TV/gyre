@@ -291,6 +291,11 @@ fn work(job: &Job) -> Result<Finished> {
     if let Some(m) = missing.first() {
         return Err(anyhow!(Missing(*m)));
     }
+    // a window that waited for a module
+    if job.recipe.0.is_empty() {
+        next(job, job.files.clone());
+        return Ok(Finished { title: "Ready".into(), note: String::new(), files: vec![] });
+    }
     let first = job.files.first().context("There are no files")?;
     // words that are read need no folder
     let place = if job.recipe.0.iter().any(|s| matches!(s.verb.as_str(), "read" | "count" | "check")) && job.recipe.0.len() == 1 { Place { dir: std::env::temp_dir(), real: None } } else { Place::chosen(first)? };
@@ -321,9 +326,7 @@ fn work(job: &Job) -> Result<Finished> {
     if prefs::get("save.where") == "replace" && done.failed.is_empty() && made.len() == job.files.len() && !run::is_group(job.recipe.0.last().map_or("", |s| &s.verb)) {
         (made, binned) = replace(&job.files, made)?;
     }
-    if !job.after.0.is_empty() {
-        crate::app::hand(crate::app::Event::Do(gyre_tools::menu::Slice { label: job.title.clone(), says: job.says.clone(), recipe: job.after.to_string(), ..Default::default() }, made.clone()));
-    }
+    next(job, made.clone());
     if prefs::on("save.copy") {
         let _ = shell::copy_files(&made);
     }
@@ -339,6 +342,13 @@ fn work(job: &Job) -> Result<Finished> {
     };
     remember(Past { label: format!("{}, {}", job.title, job.says), made: made.clone(), binned, moved: vec![], when: SystemTime::now(), undone: false });
     Ok(Finished { title: "Done".into(), note, files: made })
+}
+
+/// The steps of the app that come after the work.
+fn next(job: &Job, files: Vec<PathBuf>) {
+    if !job.after.0.is_empty() {
+        crate::app::hand(crate::app::Event::Do(gyre_tools::menu::Slice { label: job.title.clone(), says: job.says.clone(), recipe: job.after.to_string(), ..Default::default() }, files));
+    }
 }
 
 fn weight(p: &Path) -> u64 {

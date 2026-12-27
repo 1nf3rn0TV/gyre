@@ -11,7 +11,10 @@ use crate::store::{self, Settings};
 use crate::studio::Studio;
 use crate::text::Text;
 use crate::ui::{Heard, Panel};
+use crate::collage::Collage;
 use crate::editor::Editor;
+use crate::pages::Pages;
+use crate::timeline::Timeline;
 use crate::facts::Facts;
 use crate::float::Float;
 use crate::formats::Formats;
@@ -586,8 +589,19 @@ impl App {
             }
             "edit" => {
                 self.overlay.close();
-                let p = Editor::new(&self.gpu, files, to, slice, rest)?;
-                self.open(p)?;
+                if !gyre_tools::run::missing(&files, &Recipe::default()).is_empty() {
+                    // the card offers the module, and this window opens when it is there
+                    let mut all = Recipe(vec![first.clone()]);
+                    all.0.extend(rest.0);
+                    let job = jobs::start_then(Recipe::default(), &slice.says, files, "", all);
+                    return self.watch(job);
+                }
+                match to {
+                    "trim" | "cut" | "bleep" => { let p = Timeline::new(&self.gpu, files, to, slice, rest)?; self.open(p)? }
+                    "collage" => { let p = Collage::new(&self.gpu, files, slice, rest)?; self.open(p)? }
+                    "pages" => { let p = Pages::new(&self.gpu, files, slice, rest)?; self.open(p)? }
+                    _ => { let p = Editor::new(&self.gpu, files, to, slice, rest)?; self.open(p)? }
+                }
             }
             _ => {
                 self.overlay.close();

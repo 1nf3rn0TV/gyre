@@ -1092,11 +1092,13 @@ pub struct Board {
     pub back: String,
     /// The shape of the whole, such as 1:1, for `tiles` and `grid`.
     pub shape: Option<f32>,
+    /// How wide the whole becomes, for `tiles` and `grid`.
+    pub wide: f32,
 }
 
 impl Default for Board {
     fn default() -> Self {
-        Board { how: "grid".into(), gap: 6.0, round: 0.0, back: "#ffffff".into(), shape: None }
+        Board { how: "grid".into(), gap: 6.0, round: 0.0, back: "#ffffff".into(), shape: None, wide: 2400.0 }
     }
 }
 
@@ -1186,7 +1188,7 @@ pub fn together(imgs: &[DynamicImage], names: &[String], board: &Board) -> Resul
         }
         // every cell is filled, so pictures are cut to fit
         "tiles" => {
-            let width = 2400f32;
+            let width = board.wide;
             let height = (width / board.shape.unwrap_or(1.0)).round();
             let shapes: Vec<f32> = imgs.iter().map(|i| i.width() as f32 / i.height() as f32).collect();
             let mut out = canvas(width as u32, height as u32);
@@ -1222,7 +1224,8 @@ pub fn together(imgs: &[DynamicImage], names: &[String], board: &Board) -> Resul
         _ => {
             // rows of equal height, as few as fit a calm shape
             let shapes: Vec<f32> = imgs.iter().map(|i| i.width() as f32 / i.height() as f32).collect();
-            let (width, gap) = (2400f32, (board.gap / 1000.0 * 2400.0).round());
+            let (width, gap) = (board.wide, (board.gap / 1000.0 * board.wide).round());
+            let most = width / 1.5;
             let total: f32 = shapes.iter().sum();
             let rows = ((total / board.shape.unwrap_or(1.35)).sqrt().round() as usize).clamp(1, imgs.len());
             let each = total / rows as f32;
@@ -1237,12 +1240,12 @@ pub fn together(imgs: &[DynamicImage], names: &[String], board: &Board) -> Resul
             }
             lines.push(line);
             let high = |l: &[usize]| (width - gap * (l.len() as f32 + 1.0)) / l.iter().map(|&i| shapes[i]).sum::<f32>();
-            let height: f32 = gap + lines.iter().map(|l| high(l).min(1600.0) + gap).sum::<f32>();
+            let height: f32 = gap + lines.iter().map(|l| high(l).min(most) + gap).sum::<f32>();
             let mut out = canvas(width as u32, height.round() as u32);
             let mut y = gap;
             for l in &lines {
                 let full = high(l);
-                let h = full.min(1600.0);
+                let h = full.min(most);
                 let mut x = gap + (width - 2.0 * gap - (width - 2.0 * gap) * h / full) / 2.0;
                 for &i in l {
                     let w = shapes[i] * h;

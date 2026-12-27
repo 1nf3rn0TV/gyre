@@ -3,6 +3,7 @@
 mod app;
 mod ask;
 mod card;
+mod collage;
 mod compile;
 mod desk;
 mod facts;
@@ -19,6 +20,7 @@ mod marks;
 mod media;
 mod options;
 mod overlay;
+mod pages;
 mod phone;
 mod pictures;
 mod shelf;
@@ -29,6 +31,7 @@ mod store;
 mod studio;
 mod surface;
 mod text;
+mod timeline;
 mod ui;
 mod words;
 

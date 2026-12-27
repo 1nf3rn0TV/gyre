@@ -1367,6 +1367,21 @@ pub fn draw(src: &Path, password: &str, dpi: f32, cx: Cx, each: &mut dyn FnMut(u
     Ok(n)
 }
 
+/// A PDF that stays open, for windows that show its pages.
+pub struct Book(Pages);
+impl Book {
+    pub fn open(src: &Path, password: &str) -> Result<Book> {
+        Pages::from_bytes(&std::fs::read(src)?, password).map(Book).map_err(|e| if open(src, password).is_err_and(|e| e.is::<Locked>()) { anyhow!(Locked) } else { e })
+    }
+    pub fn count(&self) -> usize {
+        self.0.count() as usize
+    }
+    pub fn small(&self, page: usize, side: u32) -> Result<DynamicImage> {
+        let (w, h) = self.0.size(page as u32)?;
+        self.0.draw(page as u32, (side as f32 * (w / h).min(1.0)).round() as u32)
+    }
+}
+
 /// One page for a window, this many pixels on its longest side, and how many pages there are.
 pub fn one(src: &Path, password: &str, page: usize, side: u32) -> Result<(DynamicImage, usize)> {
     let p = Pages::from_bytes(&std::fs::read(src)?, password).map_err(|e| if open(src, password).is_err_and(|e| e.is::<Locked>()) { anyhow!(Locked) } else { e })?;
