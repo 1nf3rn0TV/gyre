@@ -277,7 +277,15 @@ impl Pages {
 
 /// Run a model that takes one picture and gives back maps, on the graphics card when it can.
 /// `input` is planar RGB floats, `side` pixels square. The first map comes back.
-pub fn run_model(model: &Path, side: usize, input: &[f32]) -> Result<Vec<f32>> {
+/// Free bytes on the disk of a folder.
+pub fn free_space(p: &Path) -> Option<u64> {
+    let p = p.ancestors().find(|p| p.is_dir())?;
+    let mut n = 0;
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&HSTRING::from(p), Some(&mut n), None, None).ok()? };
+    Some(n)
+}
+
+pub fn run_model(model: &Path, side: usize, input: &[f32], processor: bool) -> Result<Vec<f32>> {
     use windows::AI::MachineLearning::*;
     keep_com();
     let go = |device: LearningModelDeviceKind| -> windows::core::Result<Vec<f32>> {
@@ -295,8 +303,9 @@ pub fn run_model(model: &Path, side: usize, input: &[f32]) -> Result<Vec<f32>> {
         v.GetMany(0, &mut data)?;
         Ok(data)
     };
-    go(LearningModelDeviceKind::DirectXHighPerformance)
-        .ok()
+    (!processor)
+        .then(|| go(LearningModelDeviceKind::DirectXHighPerformance).ok())
+        .flatten()
         .filter(|v| v.iter().all(|x| x.is_finite()))
         .map_or_else(|| go(LearningModelDeviceKind::Cpu).map_err(|e| anyhow!("The model did not run: {}", e.message())), Ok)
 }

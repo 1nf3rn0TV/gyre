@@ -1,0 +1,146 @@
+//! What can be tuned, in one table. The settings page and the setup are drawn from it, and every tool reads it.
+
+use crate::recipe::{number, Step};
+use std::collections::BTreeMap;
+use std::sync::RwLock;
+
+pub enum How {
+    /// Value and what is shown.
+    Pick(&'static [(&'static str, &'static str)]),
+    Slide { min: f32, max: f32, step: f32, unit: &'static str },
+    Switch,
+    /// A folder on this PC.
+    Folder,
+}
+
+pub struct Opt {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub says: &'static str,
+    pub how: How,
+    pub usual: &'static str,
+}
+
+const fn pick(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, of: &'static [(&'static str, &'static str)]) -> Opt {
+    Opt { key, name, says, how: How::Pick(of), usual }
+}
+const fn slide(key: &'static str, name: &'static str, says: &'static str, usual: &'static str, min: f32, max: f32, step: f32, unit: &'static str) -> Opt {
+    Opt { key, name, says, how: How::Slide { min, max, step, unit }, usual }
+}
+const fn switch(key: &'static str, name: &'static str, says: &'static str, usual: &'static str) -> Opt {
+    Opt { key, name, says, how: How::Switch, usual }
+}
+
+const DEVICE: &[(&str, &str)] = &[("auto", "Automatic"), ("0", "First card"), ("1", "Second card"), ("cpu", "Processor")];
+
+pub static UPSCALE: &[Opt] = &[
+    slide("upscale.scale", "Size", "How much larger a picture gets when you do not say", "2", 2.0, 8.0, 1.0, "x"),
+    pick("upscale.save", "Save as", "The format of the result", "same", &[("same", "Same as before"), ("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP")]),
+    pick("upscale.tile", "Tile size", "Smaller tiles need less graphics memory", "0", &[("0", "Automatic"), ("64", "64"), ("128", "128"), ("256", "256"), ("512", "512")]),
+    pick("upscale.device", "Runs on", "Which part of this PC does the work", "auto", DEVICE),
+    switch("upscale.twice", "Two passes", "Goes over the picture twice for very small ones", "no"),
+    switch("upscale.best", "Extra care", "Looks at the picture eight ways. Takes eight times as long", "no"),
+    Opt { key: "upscale.folder", name: "Your own models", says: "A folder with .param and .bin models. The ones of Upscayl work", how: How::Folder, usual: "" },
+];
+pub static CUTOUT: &[Opt] = &[
+    slide("cutout.edge", "Soft edge", "Blurs the border a little", "0", 0.0, 12.0, 0.5, "px"),
+    slide("cutout.grow", "Grow or shrink", "Moves the border out, or in to remove a rim", "0", -8.0, 8.0, 0.5, "px"),
+    switch("cutout.clean", "Clean the rim", "Takes the colour of the old background out of hair and edges", "yes"),
+    switch("cutout.trim", "Cut to the subject", "Removes the empty room around it", "no"),
+    pick("cutout.save", "Save as", "Both keep the clear parts", "png", &[("png", "PNG"), ("webp", "WebP")]),
+    pick("cutout.device", "Runs on", "Which part of this PC does the work", "auto", &[("auto", "Automatic"), ("cpu", "Processor")]),
+];
+pub static SMOOTH: &[Opt] = &[
+    pick("smooth.gif", "GIF speed", "Frames per second of a smooth GIF", "50", &[("25", "25"), ("33", "33"), ("50", "50")]),
+    pick("smooth.video", "Video speed", "Frames per second of a smooth video", "60", &[("48", "48"), ("50", "50"), ("60", "60"), ("120", "120")]),
+    switch("smooth.cuts", "Keep cuts sharp", "Never blends two scenes together", "yes"),
+    switch("smooth.loop", "Smooth the loop", "Draws frames between the end of a GIF and its start", "yes"),
+    switch("smooth.best", "Extra care", "Better frames, much slower", "no"),
+    pick("smooth.device", "Runs on", "Which part of this PC does the work", "auto", DEVICE),
+];
+pub static SPEECH: &[Opt] = &[
+    pick("speech.language", "Language", "Automatic listens to the first seconds", "auto", &[
+        ("auto", "Automatic"), ("en", "English"), ("fr", "French"), ("es", "Spanish"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"), ("pl", "Polish"),
+        ("ar", "Arabic"), ("tr", "Turkish"), ("ru", "Russian"), ("uk", "Ukrainian"), ("hi", "Hindi"), ("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean"),
+    ]),
+    switch("speech.english", "Translate to English", "Writes English whatever is spoken", "no"),
+    slide("speech.line", "Line length", "Characters in one line of subtitles", "42", 20.0, 90.0, 1.0, ""),
+];
+pub static VIDEO: &[Opt] = &[
+    pick("video.quality", "Video quality", "Better looks need larger files", "good", &[("small", "Small"), ("good", "Good"), ("best", "Best")]),
+    pick("video.encoder", "Encode with", "A graphics card is faster, the processor makes smaller files", "cpu", &[("cpu", "Processor"), ("gpu", "Graphics card")]),
+    pick("gif.width", "GIF size", "Longest side of a GIF made from a video", "560", &[("360", "360"), ("480", "480"), ("560", "560"), ("800", "800"), ("1200", "1200"), ("0", "Same as the video")]),
+    pick("gif.fps", "GIF frames", "Frames per second of a GIF made from a video", "20", &[("10", "10"), ("15", "15"), ("20", "20"), ("25", "25"), ("33", "33"), ("50", "50")]),
+];
+pub static PICTURES: &[Opt] = &[
+    slide("jpg.quality", "JPG quality", "88 looks the same as the original to most eyes", "88", 40.0, 100.0, 1.0, ""),
+    slide("webp.quality", "WebP quality", "", "82", 40.0, 100.0, 1.0, ""),
+    slide("avif.quality", "AVIF quality", "", "70", 30.0, 100.0, 1.0, ""),
+    switch("picture.info", "Keep photo info", "Date, camera and place stay in the new file", "yes"),
+    pick("pdf.page", "PDF pages from pictures", "", "fit", &[("fit", "Size of the picture"), ("a4", "A4"), ("letter", "Letter")]),
+    slide("pdf.dpi", "Pictures from PDF", "Dots per inch", "200", 72.0, 600.0, 1.0, "dpi"),
+];
+
+/// Every group, with its title.
+pub static ALL: &[(&str, &[Opt])] = &[("Pictures", PICTURES), ("Video and sound", VIDEO), ("Smooth motion", SMOOTH), ("Upscale", UPSCALE), ("Background", CUTOUT), ("Speech to text", SPEECH)];
+
+static SET: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+/// Take over what the user chose.
+pub fn load(map: BTreeMap<String, String>) {
+    if let Ok(mut s) = SET.write() {
+        *s = map;
+    }
+}
+pub fn set(key: &str, value: &str) {
+    if let Ok(mut s) = SET.write() {
+        if opt(key).is_some_and(|o| o.usual == value) { s.remove(key) } else { s.insert(key.into(), value.into()) };
+    }
+}
+/// Only what differs from the usual.
+pub fn saved() -> BTreeMap<String, String> {
+    SET.read().map(|s| s.clone()).unwrap_or_default()
+}
+pub fn opt(key: &str) -> Option<&'static Opt> {
+    ALL.iter().flat_map(|g| g.1).find(|o| o.key == key)
+}
+pub fn get(key: &str) -> String {
+    SET.read().ok().and_then(|s| s.get(key).cloned()).unwrap_or_else(|| opt(key).map_or(String::new(), |o| o.usual.into()))
+}
+pub fn num(key: &str) -> f64 {
+    number(&get(key)).or_else(|| number(opt(key)?.usual)).unwrap_or(0.0)
+}
+pub fn on(key: &str) -> bool {
+    get(key) == "yes"
+}
+
+/// A step may say it itself, as in `upscale 4x model=fast`.
+pub fn of(st: &Step, group: &str, name: &str) -> String {
+    let say = format!("{name}=");
+    st.args.iter().find_map(|a| a.strip_prefix(&say)).map(String::from).unwrap_or_else(|| get(&format!("{group}.{name}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_default_is_one_of_the_choices() {
+        let mut seen = std::collections::HashSet::new();
+        for o in ALL.iter().flat_map(|g| g.1) {
+            assert!(seen.insert(o.key), "{}", o.key);
+            match o.how {
+                How::Pick(l) => assert!(l.iter().any(|c| c.0 == o.usual), "{}", o.key),
+                How::Slide { min, max, .. } => assert!((min..=max).contains(&(number(o.usual).unwrap() as f32)), "{}", o.key),
+                How::Switch => assert!(matches!(o.usual, "yes" | "no"), "{}", o.key),
+                How::Folder => assert_eq!(o.usual, ""),
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_wins_over_the_settings() {
+        let s = &crate::recipe::Recipe::parse("upscale 4x model=fast tile=64").unwrap().0[0];
+        assert_eq!((of(s, "upscale", "model").as_str(), of(s, "upscale", "tile").as_str(), of(s, "upscale", "device").as_str()), ("fast", "64", "auto"));
+    }
+}

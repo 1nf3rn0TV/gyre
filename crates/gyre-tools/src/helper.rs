@@ -1,6 +1,7 @@
 //! Free programs and models Gyre can fetch when a tool needs one. Each file is checked against a fingerprint
 //! written here, so what runs is what was looked at.
 
+use crate::prefs::{self, Opt};
 use crate::{net, Cx};
 use anyhow::{anyhow, bail, Context, Result};
 use gyre_engines::tools::{self, Tool};
@@ -24,7 +25,7 @@ pub struct Missing(pub Helper);
 impl std::fmt::Display for Missing {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let i = self.0.info();
-        write!(f, "This needs {}, a free {} MB download", i.name, i.mb)
+        write!(f, "This needs {}, a free {} MB download", i.name, self.0.left())
     }
 }
 impl std::error::Error for Missing {}
@@ -37,8 +38,23 @@ pub struct Info {
     pub home: &'static str,
     pub licence: &'static str,
     folder: &'static str,
-    /// The file that shows it is there.
+    /// The file that shows it is there. Empty when there is nothing but models.
     main: &'static str,
+    parts: &'static [Part],
+    pub models: &'static [Model],
+    /// The settings that go with it.
+    pub opts: &'static [Opt],
+}
+
+/// What a helper has learned. One is in use at a time.
+pub struct Model {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub says: &'static str,
+    pub mb: u32,
+    pub licence: &'static str,
+    /// Its file in the folder of the helper.
+    file: &'static str,
     parts: &'static [Part],
 }
 
@@ -66,6 +82,8 @@ static FFMPEG: Info = Info {
         "23ad8969fbe701d44e6e7e2b97c5fae4a71224fc33a2560a9034e5110d029d15",
         &[("bin/ffmpeg.exe", "ffmpeg.exe"), ("bin/ffprobe.exe", "ffprobe.exe"), ("LICENSE", "LICENSE.txt")],
     )],
+    models: &[],
+    opts: prefs::VIDEO,
 };
 static RIFE: Info = Info {
     name: "RIFE",
@@ -85,53 +103,218 @@ static RIFE: Info = Info {
             ("rife-ncnn-vulkan-20221029-windows/rife-ncnn-vulkan.exe", "rife-ncnn-vulkan.exe", "4b970319db2814c82b15fceed8193151560a676a9eb63f20d4877be77b98f44f"),
         ],
     )],
+    models: &[],
+    opts: prefs::SMOOTH,
 };
+const ESRGAN: &str = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip";
+macro_rules! more {
+    ($f:literal) => {
+        concat!("https://raw.githubusercontent.com/upscayl/custom-models/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef/models/", $f)
+    };
+}
 static UPSCALE: Info = Info {
     name: "Real-ESRGAN",
-    does: "Makes small pictures large and sharp",
-    mb: 36,
+    does: "Makes small pictures, GIFs and videos large and sharp, with the engine behind Upscayl",
+    mb: 3,
     home: "https://github.com/xinntao/Real-ESRGAN",
     licence: "BSD-3-Clause",
     folder: "upscale",
     main: "realesrgan-ncnn-vulkan.exe",
     parts: &[Part::Some(
-        "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
+        ESRGAN,
         &[
-            ("models/realesr-animevideov3-x2.bin", "models/realesr-animevideov3-x2.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
-            ("models/realesr-animevideov3-x2.param", "models/realesr-animevideov3-x2.param", "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"),
-            ("models/realesrgan-x4plus.param", "models/realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
-            ("models/realesrgan-x4plus.bin", "models/realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
             ("vcomp140.dll", "vcomp140.dll", "8f72ef2e483465444b2059fc6744d6cb22cd8d8a27f6fa56befd2a42dcd0f78b"),
             ("realesrgan-ncnn-vulkan.exe", "realesrgan-ncnn-vulkan.exe", "07e49f7cbb4ede01ae4dd4c399d3a7e5846e3d2085c3128eff881e55cb7b1a0c"),
         ],
     )],
+    models: &[
+        Model {
+            id: "photo",
+            name: "Photos",
+            says: "The best all-rounder for real pictures",
+            mb: 31,
+            licence: "BSD-3-Clause",
+            file: "models/realesrgan-x4plus.bin",
+            parts: &[Part::Some(ESRGAN, &[
+                ("models/realesrgan-x4plus.param", "models/realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
+                ("models/realesrgan-x4plus.bin", "models/realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
+            ])],
+        },
+        Model {
+            id: "drawing",
+            name: "Drawings",
+            says: "Clean lines for anime, logos and art",
+            mb: 9,
+            licence: "BSD-3-Clause",
+            file: "models/realesrgan-x4plus-anime.bin",
+            parts: &[Part::Some(ESRGAN, &[
+                ("models/realesrgan-x4plus-anime.param", "models/realesrgan-x4plus-anime.param", "2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4"),
+                ("models/realesrgan-x4plus-anime.bin", "models/realesrgan-x4plus-anime.bin", "fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc"),
+            ])],
+        },
+        Model {
+            id: "fast",
+            name: "Fast",
+            says: "Very quick. Used for GIFs and videos",
+            mb: 4,
+            licence: "BSD-3-Clause",
+            file: "models/realesr-animevideov3-x4.bin",
+            parts: &[Part::Some(ESRGAN, &[
+                ("models/realesr-animevideov3-x2.bin", "models/realesr-animevideov3-x2.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
+                ("models/realesr-animevideov3-x2.param", "models/realesr-animevideov3-x2.param", "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"),
+                ("models/realesr-animevideov3-x3.bin", "models/realesr-animevideov3-x3.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
+                ("models/realesr-animevideov3-x3.param", "models/realesr-animevideov3-x3.param", "d1a5755008791d09b57e3425fc9dd0bd26b00fdf79c606210bc0e693f8230881"),
+                ("models/realesr-animevideov3-x4.param", "models/realesr-animevideov3-x4.param", "850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e"),
+                ("models/realesr-animevideov3-x4.bin", "models/realesr-animevideov3-x4.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
+            ])],
+        },
+        Model {
+            id: "light",
+            name: "Light",
+            says: "Any picture, on a PC without a strong graphics card",
+            mb: 3,
+            licence: "BSD-3-Clause",
+            file: "models/RealESRGAN_General_x4_v3.bin",
+            parts: &[
+                Part::File(more!("RealESRGAN_General_x4_v3.param"), "22174924330297357434ad21ed0af7f4b820008d2a502b492754d130d4142714", "models/RealESRGAN_General_x4_v3.param"),
+                Part::File(more!("RealESRGAN_General_x4_v3.bin"), "85ee266b632a765a725425ba6a5620c088c8aa2939a03063b2d83b3462724cc1", "models/RealESRGAN_General_x4_v3.bin"),
+            ],
+        },
+        Model {
+            id: "crisp",
+            name: "Crisp",
+            says: "4xNomos8kSC by Phhofm. Very fine detail in good photos",
+            mb: 32,
+            licence: "CC-BY-4.0",
+            file: "models/4xNomos8kSC.bin",
+            parts: &[
+                Part::File(more!("4xNomos8kSC.param"), "4576ed5c2fc5fa250d3c3d585ef02248f26abdfc1867088078f501fe71e5d61e", "models/4xNomos8kSC.param"),
+                Part::File(more!("4xNomos8kSC.bin"), "da16e3880d87b177b7c6b659bbd880f8a101b868eb9ebc08d69eaa6d3edc4517", "models/4xNomos8kSC.bin"),
+            ],
+        },
+    ],
+    opts: prefs::UPSCALE,
 };
+macro_rules! rembg {
+    ($f:literal) => {
+        concat!("https://github.com/danielgatis/rembg/releases/download/v0.0.0/", $f)
+    };
+}
 static CUTOUT: Info = Info {
-    name: "IS-Net",
-    does: "Finds what is in front of a background",
-    mb: 171,
-    home: "https://github.com/xuebinqin/DIS",
-    licence: "Apache-2.0",
+    name: "Background remover",
+    does: "Finds what is in front and takes the rest away. Nothing is sent anywhere",
+    mb: 0,
+    home: "https://github.com/danielgatis/rembg",
+    licence: "MIT",
     folder: "cutout",
-    main: "isnet-general-use.onnx",
-    parts: &[Part::File("https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx", "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a", "isnet-general-use.onnx")],
+    main: "",
+    parts: &[],
+    models: &[
+        Model {
+            id: "general",
+            name: "All-rounder",
+            says: "IS-Net. Sharp edges on people, animals and things",
+            mb: 171,
+            licence: "Apache-2.0",
+            file: "isnet-general-use.onnx",
+            parts: &[Part::File(rembg!("isnet-general-use.onnx"), "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a", "isnet-general-use.onnx")],
+        },
+        Model {
+            id: "fine",
+            name: "Finest",
+            says: "BiRefNet. For hard cases. Can take half a minute for one picture",
+            mb: 214,
+            licence: "MIT",
+            file: "birefnet-lite.onnx",
+            parts: &[Part::File(rembg!("BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx"), "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333", "birefnet-lite.onnx")],
+        },
+        Model {
+            id: "people",
+            name: "People",
+            says: "U2-Net trained on people only",
+            mb: 168,
+            licence: "Apache-2.0",
+            file: "u2net_human_seg.onnx",
+            parts: &[Part::File(rembg!("u2net_human_seg.onnx"), "01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c", "u2net_human_seg.onnx")],
+        },
+        Model {
+            id: "drawing",
+            name: "Drawings",
+            says: "IS-Net trained on anime characters",
+            mb: 168,
+            licence: "Apache-2.0",
+            file: "isnet-anime.onnx",
+            parts: &[Part::File(rembg!("isnet-anime.onnx"), "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99", "isnet-anime.onnx")],
+        },
+        Model {
+            id: "medium",
+            name: "Medium",
+            says: "Silueta. A smaller download that does well",
+            mb: 43,
+            licence: "Apache-2.0",
+            file: "silueta.onnx",
+            parts: &[Part::File(rembg!("silueta.onnx"), "75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb", "silueta.onnx")],
+        },
+        Model {
+            id: "small",
+            name: "Small",
+            says: "U2-Net. Tiny and quick, with softer edges",
+            mb: 5,
+            licence: "Apache-2.0",
+            file: "u2netp.onnx",
+            parts: &[Part::File(rembg!("u2netp.onnx"), "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8", "u2netp.onnx")],
+        },
+    ],
+    opts: prefs::CUTOUT,
 };
+macro_rules! ggml {
+    ($f:literal) => {
+        concat!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/", $f)
+    };
+}
 static WHISPER: Info = Info {
     name: "Whisper",
     does: "Writes down what is said, in almost any language",
-    mb: 190,
+    mb: 9,
     home: "https://github.com/ggml-org/whisper.cpp",
     licence: "MIT",
     folder: "whisper",
     main: "whisper-cli.exe",
-    parts: &[
-        Part::File("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin", "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "ggml-small-q5_1.bin"),
-        if X64 {
-            Part::Whole("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", WHISPER_FILES)
-        } else {
-            Part::Whole("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-arm64.zip", "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd", WHISPER_FILES)
+    parts: &[if X64 {
+        Part::Whole("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", WHISPER_FILES)
+    } else {
+        Part::Whole("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-arm64.zip", "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd", WHISPER_FILES)
+    }],
+    models: &[
+        Model {
+            id: "small",
+            name: "Good",
+            says: "The right choice for most PCs",
+            mb: 181,
+            licence: "MIT",
+            file: "ggml-small-q5_1.bin",
+            parts: &[Part::File(ggml!("ggml-small-q5_1.bin"), "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "ggml-small-q5_1.bin")],
+        },
+        Model {
+            id: "turbo",
+            name: "Best",
+            says: "Large v3 turbo. Fewest mistakes, needs a strong PC",
+            mb: 547,
+            licence: "MIT",
+            file: "ggml-large-v3-turbo-q5_0.bin",
+            parts: &[Part::File(ggml!("ggml-large-v3-turbo-q5_0.bin"), "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "ggml-large-v3-turbo-q5_0.bin")],
+        },
+        Model {
+            id: "base",
+            name: "Quick",
+            says: "Fast, for clear speech",
+            mb: 57,
+            licence: "MIT",
+            file: "ggml-base-q5_1.bin",
+            parts: &[Part::File(ggml!("ggml-base-q5_1.bin"), "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "ggml-base-q5_1.bin")],
         },
     ],
+    opts: prefs::SPEECH,
 };
 /// `*` takes every file of that kind.
 const WHISPER_FILES: &[(&str, &str)] = &[("*.dll", ""), ("whisper-cli.exe", "whisper-cli.exe")];
@@ -148,6 +331,8 @@ static PANDOC: Info = Info {
         "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247",
         &[("COPYRIGHT.txt", "COPYRIGHT.txt"), ("pandoc.exe", "pandoc.exe")],
     )],
+    models: &[],
+    opts: &[],
 };
 
 impl Helper {
@@ -162,6 +347,28 @@ impl Helper {
             Helper::Whisper => &WHISPER,
             Helper::Pandoc => &PANDOC,
         }
+    }
+    /// A short name for command lines and settings.
+    pub fn id(self) -> &'static str {
+        self.info().folder
+    }
+    pub fn by_id(id: &str) -> Option<Helper> {
+        Helper::ALL.into_iter().find(|h| h.id() == id)
+    }
+    /// Where the choice of model is kept.
+    pub fn key(self) -> String {
+        format!("{}.model", if self == Helper::Whisper { "speech" } else { self.id() })
+    }
+    /// The model in use.
+    pub fn model(self) -> Option<&'static Model> {
+        let m = self.info().models;
+        let id = prefs::get(&self.key());
+        m.iter().find(|m| m.id == id).or(m.first())
+    }
+    /// What still has to be fetched, in megabytes.
+    pub fn left(self) -> u32 {
+        let program = if ready(self) { 0 } else { self.info().mb };
+        program + self.model().filter(|m| !has_model(self, m)).map_or(0, |m| m.mb)
     }
 }
 
@@ -187,8 +394,12 @@ pub fn folder(h: Helper) -> PathBuf {
     dir().join(h.info().folder)
 }
 
-/// The main file of a helper, when it is there.
-pub fn path(h: Helper) -> Option<PathBuf> {
+fn ready(h: Helper) -> bool {
+    h.info().main.is_empty() || program(h).is_some()
+}
+
+/// The program of a helper, when it is there.
+fn program(h: Helper) -> Option<PathBuf> {
     let own = folder(h).join(h.info().main);
     match h {
         Helper::Ffmpeg => tools::find(Tool::Ffmpeg).filter(|_| tools::find(Tool::Ffprobe).is_some()),
@@ -197,13 +408,40 @@ pub fn path(h: Helper) -> Option<PathBuf> {
     }
 }
 
-pub fn need(h: Helper) -> Result<PathBuf> {
-    path(h).ok_or_else(|| anyhow!(Missing(h)))
+pub fn has_model(h: Helper, m: &Model) -> bool {
+    folder(h).join(m.file).is_file()
 }
 
-/// Whether Gyre fetched it, and so may take it away again.
+/// The file of a model, inside the folder of its helper.
+pub fn file_of(m: &Model) -> &'static str {
+    m.file
+}
+
+/// Whether a helper can start right away.
+pub fn is_ready(h: Helper) -> bool {
+    ready(h) && h.model().is_none_or(|m| has_model(h, m))
+}
+
+/// The program, or the model when there is only that.
+pub fn need(h: Helper) -> Result<PathBuf> {
+    if !is_ready(h) {
+        return Err(anyhow!(Missing(h)));
+    }
+    match h.model() {
+        Some(m) if h.info().main.is_empty() => Ok(folder(h).join(m.file)),
+        _ => program(h).ok_or_else(|| anyhow!(Missing(h))),
+    }
+}
+
+/// The file of the model in use.
+pub fn model_file(h: Helper) -> Result<PathBuf> {
+    let m = h.model().ok_or_else(|| anyhow!("{} has no models", h.info().name))?;
+    if has_model(h, m) { Ok(folder(h).join(m.file)) } else { Err(anyhow!(Missing(h))) }
+}
+
+/// Whether Gyre fetched something for it, and so may take it away again.
 pub fn fetched(h: Helper) -> bool {
-    folder(h).join(h.info().main).is_file()
+    folder(h).is_dir()
 }
 
 pub fn remove(h: Helper) -> Result<()> {
@@ -215,38 +453,87 @@ pub fn remove(h: Helper) -> Result<()> {
     Ok(())
 }
 
-/// Fetch a helper. It is only there once every file is right.
+pub fn remove_model(h: Helper, m: &Model) -> Result<()> {
+    for f in files(m.parts) {
+        let p = folder(h).join(f);
+        if p.is_file() {
+            std::fs::remove_file(p)?;
+        }
+    }
+    Ok(())
+}
+
+fn files(parts: &'static [Part]) -> Vec<&'static str> {
+    parts.iter().flat_map(|p| match p {
+        Part::File(_, _, n) => vec![*n],
+        Part::Some(_, l) => l.iter().map(|f| f.1).collect(),
+        Part::Whole(..) => vec![],
+    }).collect()
+}
+
+/// Fetch what is missing: the program, and the model in use.
 pub fn fetch(h: Helper, cx: Cx) -> Result<()> {
     let i = h.info();
-    let dst = folder(h);
-    let work = dir().join(format!("{}.new", i.folder));
-    std::fs::create_dir_all(&work)?;
-    let n = i.parts.len() as f32;
-    for (k, p) in i.parts.iter().enumerate() {
+    let program = !ready(h);
+    let model = h.model().filter(|m| !has_model(h, m));
+    let all = (if program { i.mb } else { 0 } + model.map_or(0, |m| m.mb)).max(1) as f32;
+    let first = if program { i.mb as f32 / all } else { 0.0 };
+    if program {
+        // it is only there once every file is right
+        let work = dir().join(format!("{}.new", i.folder));
+        std::fs::create_dir_all(&work)?;
+        parts(i.parts, &work, Cx { say: &|f| (cx.say)(f * first), cancel: cx.cancel })?;
+        merge(&work, &folder(h))?;
+        tools::look_again();
+    }
+    if let Some(m) = model {
+        fetch_model(h, m, Cx { say: &|f| (cx.say)(first + f * (1.0 - first)), cancel: cx.cancel })?;
+    }
+    if is_ready(h) { Ok(()) } else { bail!("{} did not arrive whole", i.name) }
+}
+
+pub fn fetch_model(h: Helper, m: &Model, cx: Cx) -> Result<()> {
+    parts(m.parts, &folder(h), cx)
+}
+
+/// Move everything over, next to what is there already.
+fn merge(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let dst = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            merge(&e.path(), &dst)?;
+        } else {
+            std::fs::rename(e.path(), dst)?;
+        }
+    }
+    std::fs::remove_dir(from)?;
+    Ok(())
+}
+
+fn parts(list: &[Part], to: &std::path::Path, cx: Cx) -> Result<()> {
+    let n = list.len() as f32;
+    for (k, p) in list.iter().enumerate() {
         let say = |f: f32| (cx.say)((k as f32 + f) / n);
         let cx = Cx { say: &say, cancel: cx.cancel };
         match p {
             Part::File(url, sha, name) => {
-                let to = work.join(name);
+                let to = to.join(name);
                 if !to.is_file() {
                     net::download(url, &to, sha, cx)?;
                 }
             }
             Part::Whole(url, sha, pick) => {
-                let pack = work.join(if url.ends_with(".7z") { "pack.7z" } else { "pack.zip" });
+                let pack = to.join(if url.ends_with(".7z") { "pack.7z" } else { "pack.zip" });
                 net::download(url, &pack, sha, cx)?;
-                unpack(&pack, &work, pick)?;
+                unpack(&pack, to, pick)?;
                 std::fs::remove_file(&pack)?;
             }
-            Part::Some(url, list) => some(url, list, &work, cx)?,
+            Part::Some(url, list) => some(url, list, to, cx)?,
         }
     }
-    if dst.exists() {
-        std::fs::remove_dir_all(&dst)?;
-    }
-    std::fs::rename(&work, &dst)?;
-    tools::look_again();
-    path(h).map(|_| ()).ok_or_else(|| anyhow!("{} did not arrive whole", i.name))
+    Ok(())
 }
 
 /// Where an entry of an archive goes, if it is wanted.
@@ -344,7 +631,9 @@ fn some(url: &str, list: &[(&str, &str, &str)], dst: &std::path::Path, cx: Cx) -
             bail!("The download did not arrive as it should. Nothing was kept.");
         }
         std::fs::create_dir_all(to.parent().context("no folder")?)?;
-        std::fs::write(to, out)?;
+        let half = to.with_extension("part");
+        std::fs::write(&half, out)?;
+        std::fs::rename(half, to)?;
     }
     Ok(())
 }
@@ -366,7 +655,10 @@ mod tests {
         let e = anyhow!(Missing(Helper::Rife)).context("smooth");
         assert_eq!(e.downcast_ref::<Missing>(), Some(&Missing(Helper::Rife)));
         for h in Helper::ALL {
-            assert!(h.info().parts.iter().all(|p| match p { Part::File(_, s, _) | Part::Whole(_, s, _) => s.len() == 64, Part::Some(_, l) => l.iter().all(|f| f.2.len() == 64) }));
+            let m = h.info().models;
+            assert!(m.iter().all(|m| files(m.parts).contains(&m.file) && m.mb > 0), "{}", h.info().name);
+            assert_eq!(Helper::by_id(h.id()), Some(h));
+            assert!(h.info().parts.iter().chain(m.iter().flat_map(|m| m.parts)).all(|p| match p { Part::File(_, s, _) | Part::Whole(_, s, _) => s.len() == 64, Part::Some(_, l) => l.iter().all(|f| f.2.len() == 64) }));
         }
     }
 
@@ -378,6 +670,9 @@ mod tests {
         for h in Helper::ALL {
             if only.is_empty() || only == h.info().name {
                 fetch(h, crate::tests::cx()).unwrap_or_else(|e| panic!("{}: {e:#}", h.info().name));
+                for m in h.info().models.iter().filter(|m| std::env::var("ALL").is_ok() && !has_model(h, m)) {
+                    fetch_model(h, m, crate::tests::cx()).unwrap_or_else(|e| panic!("{}: {e:#}", m.name));
+                }
             }
         }
     }

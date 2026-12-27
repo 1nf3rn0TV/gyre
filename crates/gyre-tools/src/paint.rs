@@ -1,5 +1,6 @@
 //! What can be done to one picture, or to a few of them together.
 
+use crate::prefs;
 use crate::recipe::{number, Step};
 use crate::svg::{self, Letters};
 use crate::win::{self, Area};
@@ -30,7 +31,7 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         }),
         "invert" => each(img, |c| c.map(|v| 1.0 - v)),
         "adjust" => adjust(img, &Look::read(s)),
-        "background" => background(img, if s.arg(0).is_empty() { "remove" } else { s.arg(0) })?,
+        "background" => background(img, s)?,
         "hide" => hide(img, if s.arg(0).is_empty() { "faces" } else { s.arg(0) }, s.has("solid"))?,
         "scan" => scan(img),
         "round" => round(img, s.num_or(0, 8.0) as f32 / 100.0),
@@ -261,11 +262,42 @@ pub struct Style {
     pub kind: String,
     /// The shape of the whole, such as 16:9.
     pub shape: Option<f32>,
+    /// Leave the place of the picture clear, for a video underneath.
+    pub hole: bool,
+}
+
+/// Where the parts of a frame go.
+struct Place {
+    size: (f32, f32),
+    pad: f32,
+    bar: f32,
+    left: f32,
+    top: f32,
+}
+
+fn place(w: f32, h: f32, st: &Style) -> Place {
+    let short = w.min(h);
+    let pad = (short * st.pad).round();
+    let bar = if st.kind == "window" { (short * 0.052).clamp(18.0, w * 0.09).round() } else { 0.0 };
+    let foot = if st.kind == "polaroid" { (short * 0.2).round() } else { pad };
+    let (mut fw, mut fh) = (w + pad * 2.0, h + bar + pad + foot);
+    let own = h + bar + pad + foot;
+    if let Some(s) = st.shape {
+        if fw / fh > s { fh = (fw / s).round() } else { fw = (fh * s).round() }
+    }
+    let (left, top) = (((fw - w) / 2.0).round(), (pad + (fh - own) / 2.0).round());
+    Place { size: (fw, fh), pad, bar, left, top }
+}
+
+/// The size of a framed picture, and where the picture lies in it.
+pub fn frame_place(w: u32, h: u32, st: &Style) -> (u32, u32, u32, u32) {
+    let p = place(w as f32, h as f32, st);
+    (p.size.0 as u32, p.size.1 as u32, p.left as u32, (p.top + p.bar) as u32)
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { back: "auto".into(), pad: 0.09, radius: 0.025, shadow: 0.5, kind: "plain".into(), shape: None }
+        Style { back: "auto".into(), pad: 0.09, radius: 0.025, shadow: 0.5, kind: "plain".into(), shape: None, hole: false }
     }
 }
 
@@ -287,9 +319,9 @@ impl Style {
                 }
                 "window" => o.kind = "window".into(),
                 "border" => {
-                    o = Style { back: "#ffffff".into(), pad: 0.04, radius: 0.0, shadow: 0.0, kind: "border".into(), shape: None };
+                    o = Style { back: "#ffffff".into(), pad: 0.04, radius: 0.0, shadow: 0.0, kind: "border".into(), shape: None, hole: false };
                 }
-                "polaroid" => o = Style { back: "#ffffff".into(), pad: 0.055, radius: 0.0, shadow: 0.0, kind: "polaroid".into(), shape: None },
+                "polaroid" => o = Style { back: "#ffffff".into(), pad: 0.055, radius: 0.0, shadow: 0.0, kind: "polaroid".into(), shape: None, hole: false },
                 a => {
                     if let Some((k, v)) = a.split_once('=') {
                         let n = number(v).unwrap_or(0.0) as f32 / 100.0;
@@ -361,17 +393,9 @@ fn blurred(img: &DynamicImage, w: u32, h: u32, soft: f32) -> RgbaImage {
 pub fn frame(img: &DynamicImage, st: &Style) -> DynamicImage {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let short = w.min(h);
-    let pad = (short * st.pad).round();
-    let bar = if st.kind == "window" { (short * 0.052).clamp(18.0, w * 0.09).round() } else { 0.0 };
-    let foot = if st.kind == "polaroid" { (short * 0.2).round() } else { pad };
-    let (mut fw, mut fh) = (w + pad * 2.0, h + bar + pad + foot);
-    if let Some(s) = st.shape {
-        if fw / fh > s { fh = (fw / s).round() } else { fw = (fh * s).round() }
-    }
+    let Place { size: (fw, fh), pad, bar, left, top } = place(w, h, st);
     let r = short * st.radius;
-    let (cx, cy) = (fw / 2.0, pad + (h + bar) / 2.0 + (fh - (h + bar + pad + foot)) / 2.0);
     let (hw, hh) = (w / 2.0, (h + bar) / 2.0);
-    let (left, top) = ((cx - hw).round(), (cy - hh).round());
     let (cx, cy) = (left + hw, top + hh);
     let src = img.to_rgba8();
     let clear = st.back == "clear";
@@ -434,7 +458,10 @@ pub fn frame(img: &DynamicImage, st: &Style) -> DynamicImage {
                 let p = src.get_pixel((ix as u32).min(src.width() - 1), (iy as u32).min(src.height() - 1)).0;
                 ([p[0], p[1], p[2]].map(|v| v as f32 / 255.0), p[3] as f32 / 255.0)
             };
-            let k = inside * oa;
+            if st.hole && iy >= 0.0 {
+                a *= 1.0 - inside;
+            }
+            let k = if st.hole && iy >= 0.0 { 0.0 } else { inside * oa };
             let sum = k + a * (1.0 - k);
             if sum > 0.0 {
                 c = [0, 1, 2].map(|i| (over[i] * k + c[i] * a * (1.0 - k)) / sum);
@@ -444,7 +471,7 @@ pub fn frame(img: &DynamicImage, st: &Style) -> DynamicImage {
         let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         [b(c[0]), b(c[1]), b(c[2]), b(a)]
     })
-    .pipe(|i| if clear { i } else { DynamicImage::ImageRgb8(i.to_rgb8()) })
+    .pipe(|i| if clear || st.hole { i } else { DynamicImage::ImageRgb8(i.to_rgb8()) })
 }
 
 trait Pipe: Sized {
@@ -846,50 +873,176 @@ pub fn personal(words: &[&str]) -> Vec<bool> {
 
 // ---------- background ----------
 
-/// `remove`, `white`, `blur`, or a colour.
-pub fn background(img: &DynamicImage, how: &str) -> Result<DynamicImage> {
-    let mask = cutout(img)?;
+/// `background remove`, `white`, `blur`, or a colour, with `model=`, `edge=`, `grow=`, `clean=` and `trim=` when the settings should not count.
+pub fn background(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
+    let how = st.args.iter().map(String::as_str).find(|a| !a.contains('=')).unwrap_or("remove");
+    let flat = match how {
+        "remove" | "blur" => None,
+        "white" => Some([1.0f32; 3]),
+        "black" => Some([0.0; 3]),
+        c => Some(colour(c).ok_or_else(|| anyhow!("Gyre does not know the background \"{how}\""))?),
+    };
+    let (w, h) = img.dimensions();
+    let mask = cutout(img, st)?;
     let src = img.to_rgba8();
-    Ok(match how {
-        "remove" => fill(src.width(), src.height(), |x, y| {
-            let p = src.get_pixel(x, y).0;
-            [p[0], p[1], p[2], (p[3] as u32 * mask.get_pixel(x, y)[0] as u32 / 255) as u8]
-        }),
-        _ => {
-            let soft = (how == "blur").then(|| blurred(img, src.width(), src.height(), 2.4));
-            let flat = if how == "white" { [255.0; 3] } else { colour(how).map(|c| c.map(|v| v * 255.0)).unwrap_or([255.0; 3]) };
-            if how != "white" && how != "blur" && colour(how).is_none() {
-                bail!("Gyre does not know the background \"{how}\"");
-            }
-            let out = fill(src.width(), src.height(), |x, y| {
-                let (p, a) = (src.get_pixel(x, y).0, mask.get_pixel(x, y)[0] as f32 / 255.0 * src.get_pixel(x, y)[3] as f32 / 255.0);
-                let b = soft.as_ref().map_or(flat, |s| { let b = s.get_pixel(x, y).0; [b[0] as f32, b[1] as f32, b[2] as f32] });
-                let m = |i: usize| (p[i] as f32 * a + b[i] * (1.0 - a)).round() as u8;
-                [m(0), m(1), m(2), 255]
-            });
-            DynamicImage::ImageRgb8(out.to_rgb8())
+    let near = (prefs::of(st, "cutout", "clean") == "yes").then(|| inner_colours(&src, &mask));
+    // what is in front, without the old background shining through its edges
+    let front = |x: u32, y: u32| {
+        let i = (y * w + x) as usize;
+        let (p, a) = (src.get_pixel(x, y).0, mask[i] * src.get_pixel(x, y)[3] as f32 / 255.0);
+        let c = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
+        let c = match &near {
+            Some(n) if a > 0.0 && a < 0.985 => { let k = (1.0 - a) * n[i][3].min(1.0); [0, 1, 2].map(|j| c[j] + (n[i][j] - c[j]) * k) }
+            _ => c,
+        };
+        (c, a)
+    };
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut out = if how == "remove" {
+        fill(w, h, |x, y| { let (c, a) = front(x, y); [b(c[0]), b(c[1]), b(c[2]), b(a)] })
+    } else {
+        let soft = (how == "blur").then(|| blurred(img, w, h, 2.4));
+        let o = fill(w, h, |x, y| {
+            let (c, a) = front(x, y);
+            let under = soft.as_ref().map_or(flat.unwrap_or([1.0; 3]), |s| { let q = s.get_pixel(x, y).0; [q[0], q[1], q[2]].map(|v| v as f32 / 255.0) });
+            let m = |i: usize| b(c[i] * a + under[i] * (1.0 - a));
+            [m(0), m(1), m(2), 255]
+        });
+        DynamicImage::ImageRgb8(o.to_rgb8())
+    };
+    if prefs::of(st, "cutout", "trim") == "yes" {
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for (i, a) in mask.iter().enumerate().filter(|m| *m.1 > 0.04) {
+            let _ = a;
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
         }
-    })
+        if x1 >= x0 && y1 >= y0 {
+            out = out.crop_imm(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        }
+    }
+    Ok(out)
 }
 
-/// What is in front, as a gray picture: white for the subject, black for the rest.
-pub fn cutout(img: &DynamicImage) -> Result<image::GrayImage> {
+/// The colour a pixel would have if the subject went on there; the fourth value says how sure that is.
+fn inner_colours(src: &RgbaImage, mask: &[f32]) -> Vec<[f32; 4]> {
+    let (w, h) = (src.width() as usize, src.height() as usize);
+    let r = (w.min(h) / 260).max(3);
+    let mut four: Vec<Vec<f32>> = (0..4).into_par_iter().map(|c| {
+        let mut v: Vec<f32> = src.pixels().zip(mask).map(|(p, a)| { let s = ((a - 0.9) * 10.0).clamp(0.0, 1.0); if c == 3 { s } else { p[c] as f32 / 255.0 * s } }).collect();
+        soften(&mut v, w, h, r);
+        v
+    }).collect();
+    let sure = four.pop().unwrap_or_default();
+    (0..w * h).into_par_iter().map(|i| { let k = sure[i].max(1e-5); [four[0][i] / k, four[1][i] / k, four[2][i] / k, (sure[i] * 14.0).min(1.0)] }).collect()
+}
+
+/// Two box blurs, which is close to a smooth one.
+fn soften(v: &mut Vec<f32>, w: usize, h: usize, r: usize) {
+    if r == 0 || w == 0 || h == 0 {
+        return;
+    }
+    let line = |a: &[f32], out: &mut [f32]| {
+        let n = a.len();
+        let mut sum = a[0] * r as f32;
+        for i in 0..r.min(n) { sum += a[i]; }
+        if r > n { sum += a[n - 1] * (r - n) as f32; }
+        for i in 0..n {
+            sum += a[(i + r).min(n - 1)];
+            out[i] = sum / (2 * r + 1) as f32;
+            sum -= a[i.saturating_sub(r)];
+        }
+    };
+    for _ in 0..2 {
+        for (w, h) in [(w, h), (h, w)] {
+            // rows, then turn it over so the next round does the columns
+            let mut t = vec![0f32; v.len()];
+            t.par_chunks_exact_mut(w).zip(v.par_chunks_exact(w)).for_each(|(o, a)| line(a, o));
+            v.par_chunks_exact_mut(h).enumerate().for_each(|(x, col)| for (y, p) in col.iter_mut().enumerate() { *p = t[y * w + x]; });
+        }
+    }
+}
+
+/// What is in front, 0 to 1 for each pixel.
+pub fn cutout(img: &DynamicImage, st: &Step) -> Result<Vec<f32>> {
     use crate::helper::{self, Helper};
-    let model = helper::need(Helper::Cutout)?;
-    let side = 1024usize;
+    const SEEN: ([f32; 3], [f32; 3]) = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+    let id = prefs::of(st, "cutout", "model");
+    let m = Helper::Cutout.info().models.iter().find(|m| m.id == id).or(Helper::Cutout.model()).ok_or_else(|| anyhow!("no model"))?;
+    let model = helper::folder(Helper::Cutout).join(helper::file_of(m));
+    if !model.is_file() {
+        return Err(anyhow!(helper::Missing(Helper::Cutout)));
+    }
+    let (side, (mean, std)) = match m.id {
+        "general" => (1024usize, ([0.5; 3], [1.0; 3])),
+        "drawing" => (1024, (SEEN.0, [1.0; 3])),
+        "fine" => (1024, SEEN),
+        _ => (320, SEEN),
+    };
     let small = img.resize_exact(side as u32, side as u32, FilterType::Triangle).to_rgb8();
     let max = small.as_raw().iter().copied().max().unwrap_or(255).max(1) as f32;
     let mut input = vec![0f32; 3 * side * side];
     for (i, p) in small.pixels().enumerate() {
         for c in 0..3 {
-            input[c * side * side + i] = p[c] as f32 / max - 0.5;
+            input[c * side * side + i] = (p[c] as f32 / max - mean[c]) / std[c];
         }
     }
-    let out = win::run_model(&model, side, &input)?;
-    let out = out.get(..side * side).ok_or_else(|| anyhow!("The background model gave no answer"))?;
+    let out = win::run_model(&model, side, &input, prefs::of(st, "cutout", "device") == "cpu")?;
+    let mut out = out.get(..side * side).ok_or_else(|| anyhow!("The background model gave no answer"))?.to_vec();
+    if m.id == "fine" {
+        out.iter_mut().for_each(|v| *v = 1.0 / (1.0 + (-*v).exp()));
+    }
     let (lo, hi) = out.iter().fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
-    let map = image::GrayImage::from_raw(side as u32, side as u32, out.iter().map(|v| ((v - lo) / (hi - lo).max(1e-6) * 255.0) as u8).collect()).ok_or_else(|| anyhow!("The background model gave no answer"))?;
-    Ok(imageops::resize(&map, img.width(), img.height(), FilterType::CatmullRom))
+    out.iter_mut().for_each(|v| *v = (*v - lo) / (hi - lo).max(1e-6));
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let mut full = follow(img, &small, &out, side);
+    // move the border, then soften it
+    let grow = number(&prefs::of(st, "cutout", "grow")).unwrap_or(0.0) as f32;
+    if grow.abs() >= 0.25 {
+        let r = grow.abs().ceil() as usize;
+        soften(&mut full, w, h, r);
+        let at = 0.5 - grow.signum() * (grow.abs() / (r as f32 * 2.0)).min(0.5) * 0.9;
+        let wide = (0.7 / r as f32).clamp(0.08, 0.5);
+        full.par_iter_mut().for_each(|v| *v = ((*v - at) / wide + 0.5).clamp(0.0, 1.0));
+    }
+    let edge = number(&prefs::of(st, "cutout", "edge")).unwrap_or(0.0) as f32;
+    if edge >= 0.5 {
+        soften(&mut full, w, h, edge.round().max(1.0) as usize);
+    }
+    Ok(full)
+}
+
+/// Bring a small mask to full size so its border follows the picture (a guided filter).
+fn follow(img: &DynamicImage, small: &image::RgbImage, mask: &[f32], side: usize) -> Vec<f32> {
+    let gray = |p: &[u8]| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
+    let g: Vec<f32> = small.pixels().map(|p| gray(&p.0)).collect();
+    let r = (side / 340).max(1);
+    let mean = |f: &dyn Fn(usize) -> f32| { let mut v: Vec<f32> = (0..side * side).map(f).collect(); soften(&mut v, side, side, r); v };
+    let (mg, mm, gg, gm) = (mean(&|i| g[i]), mean(&|i| mask[i]), mean(&|i| g[i] * g[i]), mean(&|i| g[i] * mask[i]));
+    let mut a: Vec<f32> = (0..side * side).map(|i| (gm[i] - mg[i] * mm[i]) / (gg[i] - mg[i] * mg[i] + 2e-4)).collect();
+    let mut b: Vec<f32> = (0..side * side).map(|i| mm[i] - a[i] * mg[i]).collect();
+    soften(&mut a, side, side, r);
+    soften(&mut b, side, side, r);
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let px = img.to_rgb8();
+    let at = |v: &[f32], x: f32, y: f32| {
+        let (x, y) = (x.clamp(0.0, side as f32 - 1.001), y.clamp(0.0, side as f32 - 1.001));
+        let (i, j, fx, fy) = (x as usize, y as usize, x.fract(), y.fract());
+        let q = |i: usize, j: usize| v[j * side + i];
+        (q(i, j) * (1.0 - fx) + q(i + 1, j) * fx) * (1.0 - fy) + (q(i, j + 1) * (1.0 - fx) + q(i + 1, j + 1) * fx) * fy
+    };
+    let (kx, ky) = (side as f32 / w as f32, side as f32 / h as f32);
+    let mut out = vec![0f32; w * h];
+    out.par_chunks_exact_mut(w).enumerate().for_each(|(y, line)| for (x, o) in line.iter_mut().enumerate() {
+        let (sx, sy) = ((x as f32 + 0.5) * kx - 0.5, (y as f32 + 0.5) * ky - 0.5);
+        let plain = at(mask, sx, sy);
+        let fine = at(&a, sx, sy) * gray(&px.get_pixel(x as u32, y as u32).0) + at(&b, sx, sy);
+        // only the border needs the picture's help
+        let k = (at(&mm, sx, sy) * (1.0 - at(&mm, sx, sy)) * 8.0).min(1.0);
+        let v = (plain + (fine - plain) * k).clamp(0.0, 1.0);
+        *o = ((v - 0.03) / 0.94).clamp(0.0, 1.0);
+    });
+    out
 }
 
 // ---------- several pictures ----------

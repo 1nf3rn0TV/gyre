@@ -1,14 +1,18 @@
 //! Everything Gyre can do to a file, apart from the wheel itself.
 
+pub mod av;
 pub mod exif;
+pub mod frames;
 pub mod helper;
 pub mod kind;
 pub mod net;
-
 pub mod paint;
 pub mod pic;
+pub mod prefs;
 pub mod recipe;
+pub mod subs;
 pub mod svg;
+pub mod text;
 pub mod win;
 
 use anyhow::{anyhow, Result};
