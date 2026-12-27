@@ -8,6 +8,9 @@ on:
     paths: [site/**, docs/**, news/**, skins/**, workshop/**, crates/gyre-skin/**, crates/gyre-web/**, crates/gyre-tools/**, .github/releases/**, .github/workflows/site.yml]
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -57,13 +60,22 @@ jobs:
           cargo run --locked -p gyre-web --example site -- site/data
           cargo build --locked --profile web -p gyre-web --target wasm32-unknown-unknown
           cp target/wasm32-unknown-unknown/web/gyre_web.wasm site/data/checker.wasm
-      - name: Build the pages
+      - name: Build the pages for gyre.rip
         working-directory: site
-        env:
-          GYRE_FORWARD: "1"
         run: |
           npm ci
           npm run build
+          mv dist live
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live
+          path: site/live
+          if-no-files-found: error
+      - name: Build the old address, which only forwards
+        working-directory: site
+        env:
+          GYRE_FORWARD: "1"
+        run: npm run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
@@ -81,3 +93,31 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # gyre.rip is a Cloudflare Worker. Gyre reads its news and the workshop from there.
+  live:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live
+          path: site/dist
+      - name: Put it on gyre.rip
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::gyre.rip stays as it is: the secret CLOUDFLARE_API_TOKEN is missing"
+            exit 0
+          fi
+          npx --yes wrangler@4.177.0 deploy
