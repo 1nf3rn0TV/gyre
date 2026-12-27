@@ -165,7 +165,7 @@ fn lower(t: &str) -> String {
 
 /// One wheel for these files, without what the company does not want.
 pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
-    let mut v = whole(page, files);
+    let mut v = whole(page, files, false);
     if policy::any() {
         let gone = |r: &str| Recipe::parse(r).is_ok_and(|r| crate::run::refused(files, &r));
         v.retain_mut(|s| {
@@ -178,9 +178,14 @@ pub fn wheel(page: Page, files: &[PathBuf]) -> Vec<Slice> {
     v
 }
 
-fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
+/// The website lists optional actions even if the build machine lacks their programs.
+pub fn catalogue(page: Page, files: &[PathBuf]) -> Vec<Slice> {
+    whole(page, files, true)
+}
+
+fn whole(page: Page, files: &[PathBuf], catalogue: bool) -> Vec<Slice> {
     let Some(first) = files.first() else { return vec![] };
-    let c = changes();
+    let c = if catalogue { Changes::default() } else { changes() };
     let kinds: Vec<Kind> = files.iter().map(|f| kind_of(f)).collect();
     let mixed = kinds.iter().any(|k| *k != kinds[0]);
     let k = key(kinds[0]);
@@ -242,7 +247,9 @@ fn whole(page: Page, files: &[PathBuf]) -> Vec<Slice> {
         }
         Page::Actions => {
             let ok = |r: &str| match r { "copy-picture" => files.len() == 1 && kinds[0] == Kind::Image, "install" => kinds.iter().all(|k| *k == Kind::Font), "compare" | "copy-hash" => files.len() == 1 && first.is_file(), "parts 25mb" => files.len() == 1 && first.is_file(), _ => true };
-            let mut v = arrange("any actions", lines("any", "actions").iter().filter_map(|l| slice(l, files, &ok)).collect(), &c);
+            let mut v = arrange("any actions", lines("any", "actions").iter().filter_map(|l| {
+                offer(l, &|s| (catalogue && s.only.first() == Some(&"*rar") || s.fits(files.len(), files.iter())) && ok(s.recipe))
+            }).collect(), &c);
             v.truncate(MOST);
             v
         }

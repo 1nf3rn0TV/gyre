@@ -770,10 +770,12 @@ mod tests {
         let (tell, told) = std::sync::mpsc::channel();
         let t = std::thread::spawn(move || unsafe {
             OleInitialize(None).unwrap();
+            // The first Shell binding on a clean Windows profile can outlast the drag itself.
+            let object = data(&file);
             tell.send(GetCurrentThreadId()).unwrap();
             let source: IDropSource = Source { started: Instant::now(), end, drop }.into();
             let mut eff = DROPEFFECT_NONE;
-            let r = DoDragDrop(&data(&file), &source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut eff);
+            let r = DoDragDrop(&object, &source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut eff);
             (r, eff)
         });
         (told.recv().unwrap(), t)
@@ -805,10 +807,10 @@ mod tests {
         let f = std::env::temp_dir().join(format!("gyre-drag-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
         assert!(!drags(unsafe { GetCurrentThreadId() }));
-        let (thread, t) = drag(f.clone(), Duration::from_millis(250), false);
+        let (thread, t) = drag(f.clone(), Duration::from_secs(1), false);
         let t0 = Instant::now();
         let mut seen = false;
-        while t0.elapsed().as_millis() < 240 && !seen {
+        while !t.is_finished() && t0.elapsed() < Duration::from_secs(2) && !seen {
             seen = drags(thread);
             std::thread::sleep(Duration::from_millis(5));
         }

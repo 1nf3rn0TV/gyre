@@ -202,7 +202,19 @@ impl Door {
             }
             ("GET", [i, "small"]) => {
                 let f = i.parse().ok().and_then(|i: usize| lock(&self.files).get(i).cloned()).context("no such file")?;
-                let Some(px) = pictures::thumb(&f.1, 960) else { return say(&mut c, "404 Not Found", "text/plain", "") };
+                // Explorer can return a file icon or a flattened bitmap when thumbnails are disabled.
+                let png = || {
+                    if gyre_tools::kind::ext_of(&f.1) != "png" { return None; }
+                    let mut reader = image::ImageReader::open(&f.1).ok()?;
+                    reader.set_format(image::ImageFormat::Png);
+                    let mut limits = image::Limits::default();
+                    limits.max_alloc = Some(64 * 1024 * 1024);
+                    reader.limits(limits);
+                    let mut image = reader.decode().ok()?;
+                    if image.width().max(image.height()) > 960 { image = image.thumbnail(960, 960); }
+                    Some(image.into_rgba8())
+                };
+                let Some(px) = png().or_else(|| pictures::thumb(&f.1, 960)) else { return say(&mut c, "404 Not Found", "text/plain", "") };
                 let mut b = vec![];
                 // a JPG has no clear places, so they take the colour of the card
                 let mut flat = image::RgbaImage::from_pixel(px.width(), px.height(), image::Rgba([10, 7, 9, 255]));

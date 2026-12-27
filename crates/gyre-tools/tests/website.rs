@@ -4,7 +4,7 @@
 //!     GYRE_WRITE=1 cargo test -p gyre-tools --test website
 
 use gyre_tools::kind::show;
-use gyre_tools::menu::{wheel, Page, Slice};
+use gyre_tools::menu::{catalogue as wheel, Page, Slice};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
