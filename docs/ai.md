@@ -21,4 +21,4 @@ A broken skin cannot stop Gyre: skins are prepared in a separate process, and th
 
 A skin is only settings and drawing code for the graphics card. It cannot read your files, use the internet or start programs. Gyre also refuses code that would take too long to draw.
 
-You can try this without the app: the [skins page](https://1nf3rn0tv.github.io/gyre/skins/) runs the same checker in your browser.
+You can try this without the app: the [skins page](https://gyre.rip/skins/) runs the same checker in your browser.
