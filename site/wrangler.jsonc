@@ -1,6 +1,8 @@
 {
   // The website on Cloudflare: build it with GYRE_SITE (see build.mjs), then `npx wrangler deploy` in this folder.
   "name": "gyre",
+  "workers_dev": true,
+  "routes": [{ "pattern": "gyre.rip/*", "zone_name": "gyre.rip" }],
   "compatibility_date": "2026-12-17",
   "assets": { "directory": "dist", "not_found_handling": "404-page", "html_handling": "auto-trailing-slash" }
 }
