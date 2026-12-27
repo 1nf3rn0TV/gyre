@@ -71,6 +71,21 @@ test("the first is in, the second waits for a yes", async () => {
   assert.ok(!/yume|example/i.test(all));
 });
 
+test("the key of the mail service is found under both names", async () => {
+  const real = globalThis.fetch, seen = [];
+  globalThis.fetch = async (url, o) => (seen.push([url, o.headers.authorization, JSON.parse(o.body).to]), Response.json({ id: "1" }));
+  try {
+    for (const k of [{ RESEND_KEY: "re_one" }, { RESEND_API: ' "re_one"\n' }]) {
+      const env = { ...world(), DEV: undefined, ...k };
+      assert.equal((await device("Desk").ask(env, "code", { mail: "yume@example.org" })).status, 200);
+    }
+    assert.deepEqual(seen, Array(2).fill(["https://api.resend.com/emails", "Bearer re_one", ["yume@example.org"]]));
+    assert.equal((await device("Desk").ask({ ...world(), DEV: undefined }, "code", { mail: "yume@example.org" })).why, "not set up");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("wrong codes, old codes and guessing", async () => {
   const env = world(), d = device("Desk");
   const wrong = await enter(env, d, "a@b.org", (c) => String((Number(c) + 1) % 1e6).padStart(6, "0"));

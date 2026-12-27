@@ -89,8 +89,10 @@ async function post(env, to, code, lang) {
   const m = letter(code, lang);
   if (env.DEV === "yes") return console.log(`mail to ${to}: ${code}`);
   const from = env.FROM ?? "Gyre <code@gyre.rip>";
-  if (env.RESEND_KEY) {
-    const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${env.RESEND_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from, to: [to], ...m }) });
+  // pasted by hand in the dashboard, so another name and marks around it are fine
+  const key = (env.RESEND_KEY ?? env.RESEND_API ?? "").replace(/^["'\s]+|["'\s]+$/g, "");
+  if (key) {
+    const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ from, to: [to], ...m }) });
     if (!r.ok) {
       console.error("resend", r.status, (await r.text()).slice(0, 300));
       throw new No(502, "mail failed");
