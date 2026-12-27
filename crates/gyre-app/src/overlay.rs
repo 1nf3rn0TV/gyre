@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PR
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// How far the window reaches past the wheel, so light and shadow have room to fade.
-const REACH: f32 = 1.62;
+const REACH: f32 = 2.08;
 /// Windows normally reports a drag within a few milliseconds of the pointer moving over a new window.
 const NO_FILES: Duration = Duration::from_millis(180);
 /// Work that takes longer than this moves to a card in the corner.
@@ -43,6 +43,7 @@ pub struct Overlay {
     files: Vec<PathBuf>,
     slices: Vec<Slice>,
     labels: Vec<String>,
+    ring: Vec<String>,
     centre: (i32, i32),
     start: (i32, i32),
     radius: f32,
@@ -160,6 +161,7 @@ impl Overlay {
             files: vec![],
             slices: vec![],
             labels: vec![],
+            ring: vec![],
             centre: (0, 0),
             start: (0, 0),
             radius: 200.0,
@@ -446,6 +448,8 @@ impl Overlay {
             dress,
             wheel: &self.wheel,
             labels: &self.labels,
+            ring: &self.ring,
+            page: None,
             centre,
             at: (half, half),
             radius: self.radius,

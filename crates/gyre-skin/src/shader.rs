@@ -8,7 +8,7 @@ const PRELUDE: &str = include_str!("prelude.glsl");
 const EPILOGUE: &str = include_str!("epilogue.glsl");
 /// Placed right after the skin's own `ground`, because it calls it.
 const BACKDROP: &str =
-    " vec3 backdrop(vec2 p, float blur) { if (desktop) { return gy_screen(p, blur); } return ground(p); }";
+    " vec3 backdrop(vec2 p, float blur) { if (on_ring) { p = gy_back(p); } if (desktop) { return gy_screen(p, blur); } return ground(p); }";
 
 fn declare(skin: &Skin) -> (String, String) {
     let (mut decl, mut set) = (String::new(), String::new());

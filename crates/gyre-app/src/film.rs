@@ -83,6 +83,8 @@ pub fn wheel(args: &[String]) -> Result<()> {
                     dress: d,
                     wheel: &wheel,
                     labels: if shown { &labels } else { &[] },
+                    ring: &[],
+                    page: None,
                     centre: (&centre.0, &centre.1),
                     at,
                     radius,

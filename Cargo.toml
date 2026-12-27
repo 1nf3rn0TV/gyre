@@ -13,6 +13,7 @@ gyre-skin = { path = "crates/gyre-skin" }
 gyre-wheel = { path = "crates/gyre-wheel" }
 gyre-formats = { path = "crates/gyre-formats" }
 gyre-engines = { path = "crates/gyre-engines" }
+gyre-tools = { path = "crates/gyre-tools" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -37,9 +38,19 @@ png = { opt-level = 2 }
 fdeflate = { opt-level = 2 }
 miniz_oxide = { opt-level = 2 }
 zune-jpeg = { opt-level = 2 }
+oxipng = { opt-level = 2 }
+tiny-skia = { opt-level = 2 }
+vtracer = { opt-level = 1 }
+visioncortex = { opt-level = 1 }
+color_quant = { opt-level = 2 }
+rqrr = { opt-level = 1 }
+flate2 = { opt-level = 2 }
 image-webp = { opt-level = 2 }
 
 [profile.dev.package.gyre-app]
+opt-level = 1
+
+[profile.dev.package.gyre-tools]
 opt-level = 1
 
 # the website's skin checker is a download, so it should be small

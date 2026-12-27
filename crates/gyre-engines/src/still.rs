@@ -40,7 +40,7 @@ impl Converter for StillImage {
 }
 
 /// Write an image in the format its name asks for, natively where that is possible.
-pub(crate) fn save(img: &image::DynamicImage, dst: &Path, quality: u8, sink: &mut dyn FnMut(Progress), cancel: &CancelToken) -> Result<()> {
+pub fn save(img: &image::DynamicImage, dst: &Path, quality: u8, sink: &mut dyn FnMut(Progress), cancel: &CancelToken) -> Result<()> {
     let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "jpg" | "jpeg" => {

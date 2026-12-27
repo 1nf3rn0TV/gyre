@@ -105,7 +105,7 @@ pub fn resize_dims(current: (u32, u32), resize: Resize) -> Option<(u32, u32)> {
 ///
 /// Used when the target format has no alpha channel; without this, PNG
 /// transparency lands as black in the JPEG.
-pub(crate) fn flatten(img: DynamicImage) -> DynamicImage {
+pub fn flatten(img: DynamicImage) -> DynamicImage {
     let rgba = img.to_rgba8();
     let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
     for (x, y, px) in rgba.enumerate_pixels() {

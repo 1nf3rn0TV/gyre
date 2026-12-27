@@ -6,11 +6,14 @@ layout(set = 0, binding = 0, std140) uniform GyreFrame {
   vec4 gy_wheel;
   vec4 gy_mouse;
   vec4 gy_misc;
+  vec4 gy_fan;
+  vec4 gy_shape;
   vec4 gy_slice[12];
   vec4 gy_var[16];
 };
 #define TAU 6.2831853
 float time; float open; float count; float radius; float progress; float mouse_on; vec2 mouse; bool desktop;
+bool on_ring; float gy_b;
 struct Slice { float id; float angle; float width; float heat; float r; };
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -22,8 +25,8 @@ float fbm(vec2 p) {
   for (int i = 0; i < 4; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= 0.5; }
   return s;
 }
-float heat(float i) { return gy_slice[int(mod(i + 0.5, count))].x; }
-float label_half(float i) { return gy_slice[int(mod(i + 0.5, count))].y; }
+float heat(float i) { vec4 s = gy_slice[int(mod(i + 0.5, count))]; return on_ring ? s.z : s.x; }
+float label_half(float i) { vec4 s = gy_slice[int(mod(i + 0.5, count))]; return on_ring ? s.w : s.y; }
 float cover(float d) { return clamp(0.5 - d * radius * 0.7, 0.0, 1.0); }
 void lay(inout vec4 o, vec3 c, float a) { o = o * (1.0 - a) + vec4(c * a, a); }
 float progress_arc(vec2 p, float r, float w) {
@@ -34,6 +37,17 @@ Slice slice_at(vec2 p, float turn) {
   Slice s; s.r = length(p); s.width = TAU / count;
   float a = atan(p.x, p.y) + turn; s.id = floor(a / s.width + 0.5);
   s.angle = a - s.id * s.width; s.heat = heat(s.id); return s;
+}
+// The outer ring is a wheel seen through z -> z * z. This goes in, gy_back comes out again.
+vec2 gy_bend(vec2 p) {
+  float a = atan(p.x, p.y) - gy_fan.x; a -= TAU * floor(a / TAU + 0.5);
+  gy_b = 2.0 * a + (gy_fan.z - 1.0) * 0.5 * TAU / gy_fan.y;
+  return vec2(sin(gy_b), cos(gy_b)) * dot(p, p) * 0.381;
+}
+vec2 gy_back(vec2 q) {
+  float b = atan(q.x, q.y); b += TAU * floor((gy_b - b) / TAU + 0.5);
+  float a = 0.5 * (b - (gy_fan.z - 1.0) * 0.5 * TAU / gy_fan.y) + gy_fan.x;
+  return vec2(sin(a), cos(a)) * sqrt(length(q) / 0.381);
 }
 vec4 gy_desktop(vec2 uv, float lod) { return vec4(uv, lod, 1.0); }
 vec3 gy_screen(vec2 p, float blur) {

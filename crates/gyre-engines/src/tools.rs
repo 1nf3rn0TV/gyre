@@ -69,23 +69,39 @@ fn bundled_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+type Found = parking_lot::Mutex<std::collections::HashMap<Tool, Option<PathBuf>>>;
+
+fn cache() -> &'static Found {
+    static CACHE: OnceLock<Found> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+static MORE: parking_lot::Mutex<Vec<PathBuf>> = parking_lot::Mutex::new(Vec::new());
+
+/// Look for tools in this folder too.
+pub fn also_look_in(dir: PathBuf) {
+    MORE.lock().push(dir);
+    look_again();
+}
+
+/// Forget what was found, after a tool was added or removed.
+pub fn look_again() {
+    cache().lock().clear();
+}
+
 /// Locate `tool`, preferring a bundled copy over PATH. Result is cached.
 pub fn find(tool: Tool) -> Option<PathBuf> {
-    static CACHE: OnceLock<parking_lot::Mutex<std::collections::HashMap<Tool, Option<PathBuf>>>> =
-        OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-
-    if let Some(hit) = cache.lock().get(&tool) {
+    if let Some(hit) = cache().lock().get(&tool) {
         return hit.clone();
     }
     let found = locate_uncached(tool);
-    cache.lock().insert(tool, found.clone());
+    cache().lock().insert(tool, found.clone());
     found
 }
 
 fn locate_uncached(tool: Tool) -> Option<PathBuf> {
     let name = tool.file_name();
-    for dir in bundled_dirs() {
+    for dir in bundled_dirs().into_iter().chain(MORE.lock().iter().cloned()) {
         let candidate = dir.join(&name);
         if candidate.is_file() {
             return Some(candidate);

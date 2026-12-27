@@ -383,7 +383,7 @@ impl Converter for Ffmpeg {
 }
 
 /// Arguments every run starts with: quiet, no questions, progress as `key=value` lines.
-pub(crate) fn common_args(src: &Path) -> Vec<String> {
+pub fn common_args(src: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "0.15", "-y", "-i"]
         .map(String::from)
         .into();
@@ -392,7 +392,7 @@ pub(crate) fn common_args(src: &Path) -> Vec<String> {
 }
 
 /// Run FFmpeg with these arguments, which must end in `dst`, and report progress against the length of `src`.
-pub(crate) fn run(
+pub fn run(
     args: Vec<String>,
     src: &Path,
     dst: &Path,

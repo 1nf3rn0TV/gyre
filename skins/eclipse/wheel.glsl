@@ -43,7 +43,7 @@ vec4 wheel(vec2 p) {
   k += vec3(0.16, 0.165, 0.19) * win * smoothstep(0.42, R, r) * (1.0 - smoothstep(0.2 * s.width, 0.5 * s.width, l));
   float tick = 1.0 - smoothstep(0.2 * px, 1.4 * px, (0.5 * s.width - l) * r);
   tick *= smoothstep(0.835, 0.85, r) * (1.0 - smoothstep(0.89, 0.905, r));
-  k += tick * 0.34 * o1;
+  k += tick * (on_ring ? 0.0 : 0.34) * o1;
   k += lit * exp(-max(R - r, 0.0) * 62.0) * 0.55;
   k = mix(k, vec3(1.0), progress_arc(p, 0.40, 0.009));
   lay(o, k, cover(r - R));

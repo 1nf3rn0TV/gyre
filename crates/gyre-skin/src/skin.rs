@@ -79,7 +79,7 @@ speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }
 
 /// Names the shader already uses, so a setting cannot take them.
 const TAKEN: &[&str] = &[
-    "time", "open", "count", "radius", "progress", "mouse", "mouse_on", "desktop", "hash", "noise", "fbm", "heat",
+    "time", "open", "count", "on_ring", "radius", "progress", "mouse", "mouse_on", "desktop", "hash", "noise", "fbm", "heat",
     "label_half", "cover", "lay", "progress_arc", "slice_at", "backdrop", "wheel", "ground", "main", "TAU", "Slice",
 ];
 

@@ -39,6 +39,48 @@ pub fn slice_at(x: f32, y: f32, count: usize, twist: f32) -> Option<usize> {
     Some((a / w).round().rem_euclid(count as f32) as usize % count)
 }
 
+/// The outer ring: more choices for one slice, just outside the wheel.
+///
+/// Skins only know how to draw a wheel, so the ring is a wheel too, seen through z -> z * z. That bends a wide,
+/// flat fan out of a round wheel without stretching anything, and every skin draws its own ring for free.
+/// The shader does the same sum in `gy_bend`.
+#[derive(Debug, Clone, Default)]
+pub struct Fan {
+    /// The slice it belongs to.
+    pub of: Option<usize>,
+    pub count: usize,
+    pub open: Spring,
+    pub picked: Option<usize>,
+    pub heat: [Spring; MAX_SLICES],
+    /// How long the pointer has rested on a slice that has more to offer.
+    rest: f32,
+}
+
+/// Turns a distance from the centre into the distance the skin sees.
+pub const FAN_BEND: f32 = 0.381;
+/// The ring starts here, and reaches about 1.62.
+pub const FAN_EDGE: f32 = 1.05;
+/// Resting this long on a slice opens its ring. Moving outwards opens it at once.
+const REST: f32 = 0.13;
+
+impl Fan {
+    /// How many blades the bent wheel has. A few choices still get blades of a normal width.
+    pub fn sides(&self) -> usize {
+        self.count.max(8)
+    }
+    /// The angle of the middle of the ring. A twisted wheel ends a little beside where it starts.
+    pub fn middle(&self, slices: usize, twist: f32) -> f32 {
+        self.of.unwrap_or(0) as f32 / slices.max(1) as f32 * TAU - twist * 0.42
+    }
+    /// Which choice is at a point, before rounding: 0 is the middle of the first one.
+    fn place(&self, x: f32, y: f32, slices: usize, twist: f32) -> f32 {
+        let q = (FAN_BEND * (x * x + y * y)).min(1.0);
+        let a = x.atan2(y) - self.middle(slices, twist);
+        let a = a - TAU * (a / TAU).round();
+        (2.0 * a + twist * (q - 0.7)) / (TAU / self.sides() as f32) + (self.count as f32 - 1.0) / 2.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Open,
@@ -59,6 +101,11 @@ pub struct Wheel {
     pub mouse_on: Spring,
     pub mouse: [Spring; 2],
     pub heat: [Spring; MAX_SLICES],
+    /// How many more choices each slice has.
+    pub subs: [usize; MAX_SLICES],
+    pub fan: Fan,
+    /// Picked with the keyboard. The pointer takes over again once it moves from this place.
+    keyed: Option<(usize, Option<usize>, f32, f32)>,
     pub progress: Spring,
     /// Progress reported by the work, 0 to 1.
     pub goal: f32,
@@ -80,6 +127,9 @@ impl Wheel {
             mouse_on: Spring::default(),
             mouse: [Spring::default(); 2],
             heat: [Spring::default(); MAX_SLICES],
+            subs: [0; MAX_SLICES],
+            fan: Fan::default(),
+            keyed: None,
             progress: Spring::default(),
             goal: 0.0,
             since: 0.0,
@@ -92,15 +142,119 @@ impl Wheel {
     pub fn switch(&mut self, count: usize) {
         self.count = count.min(MAX_SLICES);
         self.picked = None;
+        self.keyed = None;
         self.heat = [Spring::default(); MAX_SLICES];
+        self.subs = [0; MAX_SLICES];
+        self.fan = Fan::default();
         if !self.still {
             self.open = Spring { x: self.open.x.min(0.62), v: 2.0 };
         }
     }
 
+    /// Say how many more choices each slice has.
+    pub fn offer(&mut self, subs: impl IntoIterator<Item = usize>) {
+        for (mine, n) in self.subs.iter_mut().zip(subs) {
+            *mine = n.min(MAX_SLICES);
+        }
+    }
+
     pub fn point(&mut self, x: f32, y: f32) {
-        if self.phase == Phase::Open {
-            self.picked = if self.hold { None } else { slice_at(x, y, self.count, self.twist) };
+        if self.phase != Phase::Open {
+            return;
+        }
+        if let Some((i, sub, px, py)) = self.keyed {
+            if (x - px).hypot(y - py) < 0.06 {
+                self.picked = Some(i);
+                if sub.is_some() && self.fan.of != Some(i) {
+                    self.unfold(i);
+                }
+                self.fan.picked = sub.filter(|_| self.fan.of == Some(i));
+                return;
+            }
+            self.keyed = None;
+        }
+        if self.hold {
+            (self.picked, self.fan.picked) = (None, None);
+            return;
+        }
+        // on the ring its own slice stays picked, even where another slice would be nearer
+        self.fan.picked = None;
+        if self.fan.of.is_some() && self.fan.of == self.picked && x.hypot(y) > FAN_EDGE {
+            let at = self.fan.place(x, y, self.count, self.twist);
+            if at > -0.95 && at < self.fan.count as f32 - 0.05 {
+                self.fan.picked = Some((at.round().max(0.0) as usize).min(self.fan.count - 1));
+                return;
+            }
+        }
+        self.picked = slice_at(x, y, self.count, self.twist);
+    }
+
+    fn unfold(&mut self, slice: usize) {
+        self.fan = Fan { of: Some(slice), count: self.subs[slice], open: Spring { x: 0.0, v: 3.0 }, ..Default::default() };
+    }
+
+    /// Pick with the keyboard: around the wheel, and out to the ring or back.
+    pub fn walk(&mut self, around: isize, out: isize, x: f32, y: f32) {
+        if self.phase != Phase::Open || self.count == 0 {
+            return;
+        }
+        let go = |at: usize, by: isize, n: usize| (at as isize + by).rem_euclid(n.max(1) as isize) as usize;
+        let (slice, sub) = match (self.picked, self.fan.picked) {
+            (None, _) => (if around < 0 { self.count - 1 } else { 0 }, None),
+            (Some(i), None) if out > 0 && self.subs[i] > 0 => (i, Some((self.subs[i] - 1) / 2)),
+            (Some(i), Some(_)) if out < 0 => (i, None),
+            (Some(i), Some(s)) => (i, Some(go(s, around, self.subs[i]))),
+            (Some(i), None) => (go(i, around, self.count), None),
+        };
+        self.set_keyed(slice, sub, x, y);
+    }
+
+    pub fn set_keyed(&mut self, slice: usize, sub: Option<usize>, x: f32, y: f32) {
+        self.keyed = Some((slice.min(self.count.saturating_sub(1)), sub, x, y));
+        self.point(x, y);
+    }
+
+    /// Open the ring of the slice the pointer rests on, and close it when the pointer moves on.
+    fn turn_fan(&mut self, dt: f32, x: f32, y: f32) {
+        let has = self.picked.filter(|i| self.phase == Phase::Open && self.subs[*i] > 0);
+        let same = has.is_some() && has == self.fan.of;
+        self.fan.rest = if has.is_some() && !same { self.fan.rest + dt } else { 0.0 };
+        if let Some(i) = has.filter(|_| !same) {
+            let out = x.hypot(y) > 0.86;
+            let free = self.fan.of.is_none() || self.fan.open.x < 0.12;
+            if self.still || (free && (self.fan.rest > REST || out)) {
+                self.unfold(i);
+            }
+        }
+        if self.fan.of.is_none() {
+            return;
+        }
+        let stays = has == self.fan.of || (self.phase == Phase::Working && self.picked == self.fan.of && self.fan.picked.is_some() && self.since < 0.12);
+        if self.still {
+            self.fan.open.snap(stays as u8 as f32);
+        }
+        if !stays && self.fan.open.x < 0.03 {
+            self.fan = Fan::default();
+            return;
+        }
+        if self.still {
+            for (i, h) in self.fan.heat.iter_mut().enumerate() {
+                h.snap((self.fan.picked == Some(i)) as u8 as f32);
+            }
+            return;
+        }
+        let n = (dt.min(0.05) / 0.004).ceil().max(1.0) as usize;
+        let d = dt.min(0.05) / n as f32;
+        for _ in 0..n {
+            if stays {
+                self.fan.open.step(1.0, 260.0, 22.0, d);
+            } else {
+                self.fan.open.step(0.0, 620.0, 50.0, d);
+            }
+            for (i, h) in self.fan.heat.iter_mut().enumerate() {
+                let hot = self.fan.picked == Some(i) && self.fan.open.x > 0.4;
+                h.step(hot as u8 as f32, 360.0, 27.0, d);
+            }
         }
     }
 
@@ -125,6 +279,7 @@ impl Wheel {
     pub fn step(&mut self, dt: f32, x: f32, y: f32) {
         self.since += dt;
         self.point(x, y);
+        self.turn_fan(dt, x, y);
         let open = if self.phase == Phase::Closing { 0.0 } else { 1.0 };
         let on = if self.phase == Phase::Open { 1.0 } else { 0.0 };
         let goal = match self.phase {
@@ -168,6 +323,17 @@ impl Wheel {
         let a = i as f32 / self.count.max(1) as f32 * TAU - (1.0 - self.open.x) * open_turn;
         let r = label_radius * (0.55 + 0.45 * self.open.x) + 0.045 * h;
         (a.sin() * r, a.cos() * r, ((self.open.x - 0.45) / 0.4).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
+    }
+
+    /// The same for a choice on the outer ring.
+    pub fn fan_label(&self, i: usize, label_radius: f32, open_turn: f32) -> (f32, f32, f32, f32) {
+        let f = &self.fan;
+        let (h, open) = (f.heat[i].x, f.open.x);
+        let q = label_radius * (0.55 + 0.45 * open) + 0.045 * h;
+        let w = TAU / f.sides() as f32;
+        let b = (i as f32 - (f.count as f32 - 1.0) / 2.0) * w - self.twist * (label_radius - 0.7) - (1.0 - open) * open_turn;
+        let (a, r) = (b / 2.0 + f.middle(self.count, self.twist), (q.max(0.0) / FAN_BEND).sqrt());
+        (a.sin() * r, a.cos() * r, ((open - 0.45) / 0.4).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
     }
 }
 
@@ -246,6 +412,69 @@ mod tests {
         w.begin(Phase::Working);
         w.point(0.7, 0.0);
         assert_eq!(w.picked, Some(0));
+    }
+
+    #[test]
+    fn a_slice_opens_its_ring_and_every_choice_on_it_can_be_picked() {
+        for twist in [0.0, 1.15] {
+            for n in [1, 2, 3, 4, 8, 12] {
+                for of in 0..8 {
+                    let mut w = Wheel::new(8, twist);
+                    w.still = true;
+                    w.subs[of] = n;
+                    let (x, y) = on(of, 8, 0.7);
+                    w.step(0.01, x, y);
+                    assert_eq!((w.fan.of, w.fan.count, w.fan.picked), (Some(of), n, None));
+                    for i in 0..n {
+                        let (x, y, show, _) = w.fan_label(i, 0.73, 1.7);
+                        assert!(x.hypot(y) > 1.25 && x.hypot(y) < 1.5 && show == 1.0);
+                        w.step(0.01, x, y);
+                        assert_eq!((w.picked, w.fan.picked), (Some(of), Some(i)), "choice {i} of {n} beside slice {of}, twist {twist}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_ring_waits_a_moment_and_leaves_with_its_slice() {
+        let mut w = Wheel::new(8, 0.0);
+        w.subs[1] = 3;
+        let run = |w: &mut Wheel, secs: f32, at: (f32, f32)| (0..(secs * 120.0) as usize).for_each(|_| w.step(1.0 / 120.0, at.0, at.1));
+        run(&mut w, 0.05, on(1, 8, 0.6));
+        assert_eq!(w.fan.of, None, "passing over a slice opens nothing");
+        run(&mut w, 0.4, on(1, 8, 0.6));
+        assert_eq!(w.fan.of, Some(1));
+        assert!(w.fan.open.x > 0.8);
+        run(&mut w, 0.3, on(3, 8, 0.6));
+        assert_eq!((w.fan.of, w.picked), (None, Some(3)));
+        // moving straight out opens it at once
+        run(&mut w, 0.02, on(1, 8, 0.95));
+        assert_eq!(w.fan.of, Some(1));
+        // far past the ring's side the pointer is on another slice again
+        run(&mut w, 0.02, on(5, 8, 1.3));
+        assert_eq!((w.picked, w.fan.picked), (Some(5), None));
+    }
+
+    #[test]
+    fn the_keyboard_walks_the_wheel_until_the_pointer_moves() {
+        let mut w = Wheel::new(6, 0.0);
+        w.offer([0, 4, 0, 0, 0, 0]);
+        w.walk(1, 0, 0.0, 0.0);
+        assert_eq!(w.picked, Some(0));
+        w.walk(1, 0, 0.0, 0.0);
+        w.walk(0, 1, 0.0, 0.0);
+        assert_eq!((w.picked, w.fan.picked), (Some(1), Some(1)));
+        w.walk(1, 0, 0.0, 0.0);
+        w.step(0.01, 0.0, 0.0);
+        assert_eq!((w.picked, w.fan.picked), (Some(1), Some(2)));
+        w.walk(0, -1, 0.0, 0.0);
+        assert_eq!((w.picked, w.fan.picked), (Some(1), None));
+        w.walk(-1, 0, 0.0, 0.0);
+        w.walk(-1, 0, 0.0, 0.0);
+        assert_eq!(w.picked, Some(5));
+        w.step(0.01, 0.0, -0.7);
+        assert_eq!(w.picked, Some(3), "the pointer took over");
     }
 
     #[test]

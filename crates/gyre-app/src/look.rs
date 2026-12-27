@@ -1,12 +1,14 @@
 //! Drawing a wheel with its text. The same code draws it on the desktop, in the studio and in test pictures.
 
 use crate::gpu::{Behind, Canvas, Frame, Gpu};
-use crate::text::Text;
+use crate::text::{rgba, Text};
 use anyhow::Result;
 use gyre_skin::Skin;
 use gyre_wheel::Wheel;
 use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE;
 use windows::Win32::Graphics::Direct3D11::{ID3D11PixelShader, ID3D11ShaderResourceView};
+use windows_numerics::Vector2;
 
 /// A skin that is ready to draw.
 #[derive(Clone)]
@@ -19,6 +21,10 @@ pub struct Look<'a> {
     pub dress: &'a Dressed,
     pub wheel: &'a Wheel,
     pub labels: &'a [String],
+    /// The choices on the outer ring, when it is open.
+    pub ring: &'a [String],
+    /// Which of how many wheels this is, shown as dots.
+    pub page: Option<(usize, usize)>,
     /// Bold line and plain line in the middle.
     pub centre: (&'a str, &'a str),
     pub at: (f32, f32),
@@ -47,6 +53,19 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         frame.slice[i][1] = line.w * fit * 0.5 / r;
         lines.push((line, x, y, show, heat, fit));
     }
+    if w.fan.of.is_some() {
+        // the ring is about twice as far out, so its slices have a little more room than their angle says
+        let chord = 2.0 * (std::f32::consts::PI / w.fan.sides() as f32 / 2.0).sin() * 1.38;
+        for (i, l) in k.ring.iter().take(w.fan.count).enumerate() {
+            let line = text.line(l, font, size, weight, r * 2.0, false)?;
+            let (x, y, show, heat) = w.fan_label(i, skin.shape.label_radius, skin.shape.open_turn);
+            let side = (x / x.hypot(y).max(0.01)).abs();
+            let room = (chord * (1.0 - side) + 0.52 * side).clamp(0.3, 0.6) * r * 0.92;
+            let fit = (room / line.w).min(1.0);
+            frame.slice[i][3] = line.w * fit * 0.5 / r;
+            lines.push((line, x, y, show, heat, fit));
+        }
+    }
     gpu.draw(c, &k.dress.ps, &frame, k.picture, k.only);
 
     let small = matches!(k.behind, Behind::Thumb { .. });
@@ -61,6 +80,24 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
             let mix = std::array::from_fn(|i| cool[i] + (hot[i] - cool[i]) * heat);
             line.middle(&gpu.d2d, k.at.0 + x * r, k.at.1 - y * r, fit * (1.0 + 0.08 * heat), mix, *show);
         }
+        // a small arrow on every slice that has more to offer
+        for i in (0..w.count).filter(|i| w.subs[*i] > 0) {
+            let (_, _, show, heat) = w.label(i, 0.7, 0.0);
+            let mine = if w.fan.of == Some(i) { w.fan.open.x.clamp(0.0, 1.0) } else { 0.0 };
+            let at = 0.925 + 0.05 * heat + 0.03 * mine;
+            let a = i as f32 / n * std::f32::consts::TAU - w.twist * (at - 0.7) - (1.0 - w.open.x) * skin.shape.open_turn;
+            let (dx, dy) = (a.sin(), -a.cos());
+            let (px, py) = (k.at.0 + dx * at * r, k.at.1 + dy * at * r);
+            let s = (0.024 * r).max(2.8);
+            let mix = std::array::from_fn(|i| cool[i] + (hot[i] - cool[i]) * heat);
+            if let Ok(b) = gpu.d2d.CreateSolidColorBrush(&rgba(mix, show * (0.62 + 0.38 * heat) * (1.0 - 0.6 * mine)), None) {
+                let tip = Vector2 { X: px + dx * s * 0.6, Y: py + dy * s * 0.6 };
+                for side in [-1.0, 1.0] {
+                    let from = Vector2 { X: px - dx * s * 0.5 - dy * s * side, Y: py - dy * s * 0.5 + dx * s * side };
+                    gpu.d2d.DrawLine(from, tip, &b, (0.0105 * r).max(1.6), &gpu.round);
+                }
+            }
+        }
         let ink = skin.color("text_center");
         let show = ((w.open.x - 0.55) / 0.35).clamp(0.0, 1.0);
         let big = size.max(12.0 * grow) * 1.06;
@@ -73,6 +110,16 @@ pub fn draw(gpu: &Gpu, text: &Text, c: &Canvas, k: &Look) -> Result<()> {
         title.middle(&gpu.d2d, k.at.0, k.at.1 - tall / 2.0 + title.h / 2.0, 1.0, ink, show);
         if !plain.is_empty() {
             note.middle(&gpu.d2d, k.at.0, k.at.1 + tall / 2.0 - note.h / 2.0, 1.0, ink, show * 0.92);
+        }
+        if let Some((on, all)) = k.page.filter(|p| p.1 > 1) {
+            let (gap, dot) = (0.052 * r, (0.0125 * r).max(1.6));
+            for i in 0..all {
+                let x = k.at.0 + (i as f32 - (all as f32 - 1.0) / 2.0) * gap;
+                if let Ok(b) = gpu.d2d.CreateSolidColorBrush(&rgba(ink, show * if i == on { 0.95 } else { 0.32 }), None) {
+                    let wide = if i == on { dot * 1.25 } else { dot };
+                    gpu.d2d.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: k.at.1 + 0.265 * r }, radiusX: wide, radiusY: wide }, &b);
+                }
+            }
         }
         let done = gpu.d2d.EndDraw(None, None);
         gpu.d2d.SetTarget(None);

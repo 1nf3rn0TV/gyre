@@ -21,6 +21,10 @@ pub struct Frame {
     pub wheel: [f32; 4],
     pub mouse: [f32; 4],
     pub misc: [f32; 4],
+    /// The outer ring: its middle angle, how many blades it is bent from, how many it shows, how far it is open.
+    pub fan: [f32; 4],
+    /// The skin's own twist and opening turn.
+    pub shape: [f32; 4],
     pub slice: [[f32; 4]; MAX_SLICES],
     pub var: [[f32; 4]; MAX_VARS],
 }
@@ -44,6 +48,11 @@ impl Frame {
         for (o, h) in slice.iter_mut().zip(&w.heat) {
             o[0] = h.x.clamp(-0.1, 1.25);
         }
+        for (o, h) in slice.iter_mut().zip(&w.fan.heat) {
+            o[2] = h.x.clamp(-0.1, 1.25);
+        }
+        let f = &w.fan;
+        let fan = if f.of.is_some() { [f.middle(w.count, w.twist), f.sides() as f32, f.count as f32, f.open.x.clamp(0.0, 1.2)] } else { [0.0, 8.0, 0.0, 0.0] };
         let misc = match behind {
             Behind::Desktop => [1.0, 0.0, 0.0, 0.0],
             Behind::Ground { reveal } => [0.0, 1.0, 0.0, reveal],
@@ -55,6 +64,8 @@ impl Frame {
             wheel: [radius, time, w.open.x.max(0.02), w.count.max(1) as f32],
             mouse: [w.mouse[0].x, w.mouse[1].x, w.mouse_on.x.clamp(0.0, 1.0), w.progress.x.clamp(0.0, 1.0)],
             misc,
+            fan,
+            shape: [skin.shape.twist, skin.shape.open_turn, 0.0, 0.0],
             slice,
             var: skin.uniforms(),
         }
@@ -67,6 +78,8 @@ pub struct Gpu {
     pub dxgi: IDXGIDevice,
     pub factory: IDXGIFactory2,
     pub d2d: ID2D1DeviceContext,
+    /// Lines with round ends.
+    pub round: ID2D1StrokeStyle,
     vs: ID3D11VertexShader,
     constants: ID3D11Buffer,
     sampler: ID3D11SamplerState,
@@ -161,6 +174,9 @@ impl Gpu {
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
             let d2d = D2D1CreateDevice(&dxgi, None)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             d2d.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let cap = D2D1_CAP_STYLE_ROUND;
+            let style = D2D1_STROKE_STYLE_PROPERTIES { startCap: cap, endCap: cap, dashCap: cap, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() };
+            let round = d2d.GetFactory()?.CreateStrokeStyle(&style, None)?;
 
             let mut vs = None;
             device.CreateVertexShader(&compile(VERTEX, "main", "vs_5_0")?, None, Some(&mut vs))?;
@@ -219,6 +235,7 @@ impl Gpu {
                 dxgi,
                 factory,
                 d2d,
+                round,
                 vs: vs.context("vertex shader")?,
                 constants: constants.context("constant buffer")?,
                 sampler: sampler.context("sampler")?,

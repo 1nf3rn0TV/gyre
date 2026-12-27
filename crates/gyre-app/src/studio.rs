@@ -1107,6 +1107,8 @@ impl Studio {
                 dress: d,
                 wheel: &self.wheel,
                 labels: &labels,
+                ring: &[],
+                page: None,
                 centre: (&centre.0, &centre.1),
                 at,
                 radius: radius * s,

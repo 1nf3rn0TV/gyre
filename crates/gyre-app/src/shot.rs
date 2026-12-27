@@ -56,6 +56,13 @@ pub fn shot(args: &[String]) -> Result<()> {
     let side = num("--side", 760.0) as u32;
     let mut w = Wheel::new(labels.len(), skin.shape.twist);
     w.still = true;
+    // --more 2:Left/Right/Half gives slice 2 an outer ring
+    let more: Option<(usize, Vec<String>)> = arg(args, "--more").and_then(|m| m.split_once(':')).and_then(|(i, l)| Some((i.parse().ok()?, l.split('/').map(String::from).collect())));
+    if let Some((i, l)) = &more {
+        w.subs[(*i).min(11)] = l.len();
+        let a = *i as f32 / labels.len() as f32 * std::f32::consts::TAU;
+        w.step(0.01, a.sin() * 0.7, a.cos() * 0.7);
+    }
     w.step(0.01, px, py);
     if let Some(p) = arg(args, "--progress").and_then(|p| p.parse().ok()) {
         w.goal = p;
@@ -85,6 +92,8 @@ pub fn shot(args: &[String]) -> Result<()> {
         dress: &dressed,
         wheel: &w,
         labels: &labels,
+        ring: more.as_ref().map_or(&[], |m| &m.1),
+        page: Some((0, 3)),
         centre: centre.split_once(',').unwrap_or((centre, "")),
         at: (side as f32 / 2.0, side as f32 / 2.0),
         radius: num("--radius", side as f32 / 2.0 / 1.55),
