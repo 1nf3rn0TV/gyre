@@ -1606,6 +1606,7 @@ pub mod tests {
         assert_eq!(Settings::load().skin, skins[1].id);
 
         // hide a slice of the first wheel, and the live wheel follows
+        let menu = crate::explorer::MENU_TEST.lock().unwrap();
         h.click(X + 100.0, 50.0);
         assert_eq!(h.s.tab, WHEEL);
         h.frames(2);
@@ -1619,6 +1620,7 @@ pub mod tests {
         h.frames(2);
         assert!(!h.s.slices.iter().any(|s| s.label == gone) && h.s.slices.len() < before.len(), "{gone} is hidden");
         gyre_tools::menu::change(Default::default());
+        drop(menu);
 
         // every other page draws, and can be left again
         let mut x = X + 3.0;

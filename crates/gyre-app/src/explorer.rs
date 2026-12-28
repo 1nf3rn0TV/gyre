@@ -234,12 +234,18 @@ pub fn follow() {
     });
 }
 
+/// The studio test hides a slice while Explorer's test expects the default menu.
+/// Both use the same process-wide list of changes.
+#[cfg(test)]
+pub(crate) static MENU_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_kind_gets_its_own_slices() {
+        let _menu = MENU_TEST.lock().unwrap();
         let (w, exts) = plan(r"C:\a b\gyre.exe", true);
         assert!(exts.len() > 200 && w.len() < 9500, "{} kinds, {} values", exts.len(), w.len());
         let value = |at: &str, name: &str| w.iter().find(|x| x.0 == at && x.1 == name).map(|x| x.2.clone());
