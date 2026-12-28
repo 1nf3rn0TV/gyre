@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-devices"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1690,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-engines"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "gyre-formats",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-formats"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1709,7 +1709,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-skin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "naga",
  "thiserror 2.0.24",
@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-tools"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-web"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gyre-skin",
  "serde_json",
@@ -1786,7 +1786,7 @@ dependencies = [
 
 [[package]]
 name = "gyre-wheel"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "h2"
