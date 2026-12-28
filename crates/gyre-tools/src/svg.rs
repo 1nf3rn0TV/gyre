@@ -147,7 +147,8 @@ pub fn open(w: u32, h: u32) -> String {
 }
 
 /// Classic picture jokes: a line at the top, a line at the bottom, white with a black edge.
-pub fn meme(w: u32, h: u32, top: &str, bottom: &str) -> String {
+pub fn meme(w: u32, h: u32, top: &str, bottom: &str, large: f32) -> String {
+    let large = large.clamp(0.2, 2.5);
     let (wf, hf) = (w as f32, h as f32);
     let mut o = open(w, h);
     let one = |text: &str, low: bool| {
@@ -155,12 +156,12 @@ pub fn meme(w: u32, h: u32, top: &str, bottom: &str) -> String {
             return String::new();
         }
         let text = text.to_uppercase();
-        let mut l = Letters { font: "Impact".into(), size: (wf / 8.5).min(hf / 5.0).max(8.0), weight: 400, fill: "#fff".into(), edge: None };
+        let mut l = Letters { font: "Impact".into(), size: ((wf / 8.5).min(hf / 5.0) * large).max(8.0), weight: 400, fill: "#fff".into(), edge: None };
         let lines = loop {
             let lines = l.even(&text, wf * 0.92);
             let tall = lines.len() as f32 * l.size * LINE;
             let wide = lines.iter().map(|t| l.width(t)).fold(0.0, f32::max);
-            if (tall <= hf * 0.36 && wide <= wf * 0.95) || l.size < 9.0 {
+            if (tall <= hf * if large > 1.0 { 0.48 } else { 0.36 } && wide <= wf * 0.95) || l.size < 9.0 {
                 break lines;
             }
             l.size *= 0.88;
@@ -190,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_long_joke_still_fits() {
-        let img = draw(&meme(600, 400, "when the converter you made converts", &"a very long line ".repeat(9)), 600, 400).unwrap();
+        let img = draw(&meme(600, 400, "when the converter you made converts", &"a very long line ".repeat(9), 1.0), 600, 400).unwrap();
         // the edge of the picture stays clear and there is white and black in it
         assert!((0..400).all(|y| img.get_pixel(0, y)[3] == 0 && img.get_pixel(599, y)[3] == 0));
         for c in [255u8, 0] {

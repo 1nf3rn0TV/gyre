@@ -8,6 +8,7 @@ license = "CC0-1.0"
 
 [wheel]
 label_radius = 0.68
+plate = 0.6
 twist = 0.0
 open_turn = 0.3491
 

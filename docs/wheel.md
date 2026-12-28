@@ -14,13 +14,25 @@ Turn the scroll wheel, press Tab or move over a name below the wheel to switch. 
 
 ## Use the outer ring
 
-The centre tells you what the highlighted slice does. A small arrow means there are more choices. For example, drag a picture, press Ctrl, point at **Rotate** and move farther out to **Left**. Release there to turn it a quarter turn to the left.
+The centre tells you what the highlighted slice does. A small arrow means there are more choices. A small window under a name means it opens a window with settings. For example, drag a picture, press Ctrl, point at **Rotate** and move farther out to **Left**. Release there to turn it a quarter turn to the left.
 
 To cancel, press Esc or let go in the centre. Press Space to preview the first file. To work without dragging, [open the wheel from the keyboard](keyboard.md) or use the [right click menu](windows.md).
 
+## Search for a tool
+
+Start typing while the wheel is open. It folds into a search field with a list below it: write `upscale`, `gif`, `blur` or `convert`. English and French words both work, and so do small typing mistakes. This works while you still hold the file: type, then let go on a line.
+
+Press Enter to use the first result, or pick another one with the arrow keys. Esc goes back to the wheel. If you opened the wheel without dragging, you can also press the magnifier next to it.
+
+## Open a tool in its own window
+
+Some choices open a window, where you see the result before you save. They are called **Options** or **Brush** on the outer ring. All of them are also on the **Tools** page of Gyre's main window: pick one, then choose files, or drop files on it. The icon next to the clock leads there too.
+
+[Edit pictures and films](edit.md) shows what these windows can do.
+
 ## Set an exact size
 
-On a picture, GIF or film, choose **Tools > Resize > By hand**. Enter the width and height. Keep the proportions to avoid stretching faces. With several files you can go through them one at a time.
+On a picture, GIF or film, choose **Tools > Resize > Options**. Enter the width and height. Keep the proportions to avoid stretching faces. With several files you can go through them one at a time.
 
 ## Work on several files
 

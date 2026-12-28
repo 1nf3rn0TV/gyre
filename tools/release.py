@@ -109,6 +109,10 @@ def plan():
 def text(signed=False):
     v = version()
     head, body = note(f"{NOTES}/v{v}.md")
+    # the other languages of a note are folded away on GitHub
+    body, *more = re.split(r"\n<!-- (\w\w) -->\n", body)
+    for code, words in zip(more[::2], more[1::2]):
+        body += f"\n\n<details><summary>{ {'fr': 'En français'}.get(code, code) }</summary>\n\n{words.strip()}\n\n</details>"
     if "Write what is new here." in body:
         stop(f"v{v}.md still has the words it came with")
     if p := head.get("picture"):

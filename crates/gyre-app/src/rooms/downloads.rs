@@ -284,7 +284,7 @@ impl Downloads {
         } else {
             let looking = self.version.0.is_some() && !self.version.1.is_empty();
             let l = if looking { "Looking" } else { "Update" };
-            let w = s.wide("Looking");
+            let w = s.wide("Looking").max(s.wide("Update"));
             if s.button(320_006, area(right - w, a.y + 4.0, w, 40.0), l, 0.0) && !looking {
                 let (send, r) = channel();
                 let had = self.version.1.clone();

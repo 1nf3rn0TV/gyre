@@ -253,16 +253,17 @@ impl Text {
 }
 
 impl Text {
-    /// A word on a slice that has this much room, and how much smaller it has to be. Several words may stand in two lines.
-    pub fn label(&self, text: &str, font: &str, size: f32, weight: f32, width: f32, room: f32) -> Result<(Line, f32)> {
-        let one = self.line(text, font, size, weight, width, false)?;
-        let fit = (room / one.w).min(1.0);
-        // the break that leaves the shorter longest line
-        let longest = |i: usize| text[..i].chars().count().max(text[i + 1..].chars().count());
-        let Some(at) = text.match_indices(' ').map(|m| m.0).min_by_key(|i| longest(*i)).filter(|_| fit < 0.92) else { return Ok((one, fit)) };
-        let rows = format!("{}\n{}", &text[..at], &text[at + 1..]);
-        let two = self.once(How::TwoRows, &rows, font, size, weight, width, || {
-            let mut two = self.made(&rows, font, size, weight, width, false)?;
+    /// The same words in two rows, broken where the longer row is shortest. None when there is only one word.
+    pub fn two_rows(&self, text: &str, font: &str, size: f32, weight: f32) -> Result<Option<Line>> {
+        // a word with a hyphen may be broken after it
+        let breaks = text.char_indices().filter(|(i, c)| *i > 0 && (*c == ' ' || (*c == '-' && i + 1 < text.len())));
+        let halves = |(i, c): (usize, char)| (&text[..if c == '-' { i + 1 } else { i }], &text[i + 1..]);
+        let longest = |b: (usize, char)| { let (a, b) = halves(b); a.chars().count().max(b.chars().count()) };
+        let Some(b) = breaks.min_by_key(|b| longest(*b)) else { return Ok(None) };
+        let (a, b) = halves(b);
+        let rows = format!("{a}\n{b}");
+        self.once(How::TwoRows, &rows, font, size, weight, 4000.0, || {
+            let mut two = self.made(&rows, font, size, weight, 4000.0, false)?;
             unsafe {
                 two.layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 two.layout.SetMaxWidth(two.w)?;
@@ -270,10 +271,7 @@ impl Text {
             }
             two.h = size * 2.16;
             Ok(two)
-        })?;
-        let small = (room / two.w).min(1.0);
-        if small < fit * 1.12 { return Ok((one, fit)); }
-        Ok((two, small))
+        }).map(Some)
     }
 }
 
@@ -291,8 +289,8 @@ impl Text {
             let r = DWRITE_TEXT_RANGE { startPosition: at, length: s.text.encode_utf16().count() as u32 };
             at += r.length;
             unsafe {
-                if s.bold { line.layout.SetFontWeight(DWRITE_FONT_WEIGHT(650), r)?; }
-                if s.slant { line.layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r)?; }
+                // the letters have no slanted shapes, and pushed over they run into the next word
+                if s.bold || s.slant { line.layout.SetFontWeight(DWRITE_FONT_WEIGHT(650), r)?; }
                 if s.code {
                     let (f, from) = self.family(CODE);
                     line.layout.SetFontCollection(&self.fonts[from], r)?;
@@ -415,7 +413,7 @@ mod tests {
         assert_ne!(a.layout, c.layout);
         assert_eq!(unsafe { ask(300.0).layout.GetTextAlignment() }, DWRITE_TEXT_ALIGNMENT_LEADING);
         // two rows on a slice are kept as well
-        let two = || t.label("Remove background", FALLBACK, 14.0, 600.0, 400.0, 70.0).unwrap().0;
+        let two = || t.two_rows("Remove background", FALLBACK, 14.0, 600.0).unwrap().unwrap();
         assert_eq!(two().layout, two().layout);
         assert!((two().h - 14.0 * 2.16).abs() < 0.01);
     }

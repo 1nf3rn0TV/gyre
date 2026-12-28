@@ -35,6 +35,8 @@ pub struct Var {
 pub struct Shape {
     /// Where slice text sits, as a fraction of the wheel's radius.
     pub label_radius: f32,
+    /// The width of the plate under a name, as a part of the slice's width there. 0 when the skin draws none.
+    pub plate: f32,
     /// How much slices curve: extra angle, in radians, per unit of radius.
     pub twist: f32,
     /// How far slices are turned back, in radians, when the wheel starts to open.
@@ -256,6 +258,7 @@ impl Skin {
             license: text(info, "license", "", 40),
             shape: Shape {
                 label_radius: num(wheel, "label_radius").unwrap_or(0.72).clamp(0.45, 1.1),
+                plate: num(wheel, "plate").unwrap_or(0.0).clamp(0.0, 1.0),
                 twist: num(wheel, "twist").unwrap_or(0.0).clamp(-3.0, 3.0),
                 open_turn: num(wheel, "open_turn").unwrap_or(0.6).clamp(-6.0, 6.0),
             },
@@ -363,6 +366,10 @@ impl Skin {
             Some(Value::Number(n)) => *n,
             _ => 0.0,
         }
+    }
+    /// Does the drawing have a plate for every name? Then the names stay exactly on them.
+    pub fn plated(&self) -> bool {
+        self.shape.plate > 0.0 || self.glsl.contains("label_half")
     }
     pub fn font(&self) -> &str {
         match self.var("font").map(|v| &v.value) {

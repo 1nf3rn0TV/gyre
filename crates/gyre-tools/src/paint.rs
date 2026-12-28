@@ -4,12 +4,17 @@ use crate::prefs;
 use crate::recipe::{number, Step};
 use crate::svg::{self, Letters};
 use crate::win::{self, Area};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, GenericImageView, Rgba, RgbaImage};
+use image::{DynamicImage, GenericImageView, GrayAlphaImage, Rgba, RgbaImage};
 use rayon::prelude::*;
 
 /// Do one step to a picture. `None` when the step is not about pictures.
+/// `name=value` among the words of a step.
+pub fn named<'a>(s: &'a Step, name: &str) -> Option<&'a str> {
+    s.args.iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='))
+}
+
 pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
     Ok(Some(match s.verb.as_str() {
         "resize" => resize(img, s)?,
@@ -19,7 +24,7 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         "crop" => crop(img, s.arg(0))?,
         "straighten" => straighten(img, s.num_or(0, 0.0) as f32),
         "frame" => frame(img, &Style::read(s)),
-        "meme" => over(img, &svg::meme(img.width(), img.height(), s.arg(0), s.arg(1)))?,
+        "meme" => over(img, &svg::meme(img.width(), img.height(), s.arg(0), s.arg(1), named(s, "size").and_then(number).unwrap_or(1.0) as f32))?,
         "caption" => caption(img, s.arg(0))?,
         "sharpen" => sharpen(img, s.num_or(0, 60.0) as f32 / 100.0),
         "denoise" => denoise(img, s.num_or(0, 50.0) as f32 / 100.0),
@@ -32,9 +37,11 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         "invert" => each(img, |c| c.map(|v| 1.0 - v)),
         "adjust" => adjust(img, &Look::read(s)),
         "background" => background(img, s)?,
-        "hide" => match spots(s, img.width(), img.height()) {
-            v if v.is_empty() => hide(img, if s.arg(0).is_empty() { "faces" } else { s.arg(0) }, s.has("solid"))?,
-            v => cover(img, &v, s.has("solid")),
+        "hide" => match (spots(s, img.width(), img.height()), named(s, "brush")) {
+            (v, None) if v.is_empty() => hide(img, if s.arg(0).is_empty() { "faces" } else { s.arg(0) }, covering(s))?,
+            (v, brush) => {
+                match brush { Some(f) => hide_with(img, &v, &drawn(f, img.dimensions())?, covering(s), coarse(s)), None => cover(img, &v, covering(s)) }
+            }
         },
         "scan" => scan(img),
         "round" => round(img, s.num_or(0, 8.0) as f32 / 100.0),
@@ -66,12 +73,16 @@ fn free_turn(img: &DynamicImage, deg: f32) -> DynamicImage {
 }
 
 /// Turn a little and zoom in, so no empty corner shows.
-pub fn straighten(img: &DynamicImage, deg: f32) -> DynamicImage {
+/// Sine, cosine and zoom of a straightened picture.
+pub fn leaning(deg: f32, w: f32, h: f32) -> (f32, f32, f32) {
     let (s, c) = deg.to_radians().sin_cos();
-    let (w, h) = (img.width() as f32, img.height() as f32);
     let zoom = ((w * c.abs() + h * s.abs()) / w).max((w * s.abs() + h * c.abs()) / h);
     // the outermost pixels are mixed with nothing, so look a pixel further in
-    let zoom = zoom * (1.0 + 3.0 / w.min(h).max(8.0));
+    (s, c, zoom * (1.0 + 3.0 / w.min(h).max(8.0)))
+}
+
+pub fn straighten(img: &DynamicImage, deg: f32) -> DynamicImage {
+    let (s, c, zoom) = leaning(deg, img.width() as f32, img.height() as f32);
     let out = turned(img, s, c, img.width(), img.height(), zoom);
     if img.color().has_alpha() { out } else { DynamicImage::ImageRgb8(out.to_rgb8()) }
 }
@@ -978,8 +989,122 @@ pub fn pull(img: &DynamicImage, q: [(f32, f32); 4], w: u32, h: u32) -> DynamicIm
 
 // ---------- hiding things ----------
 
-/// Cover places: large blocks, or solid black. Both throw the pixels away, so nothing can be brought back.
-pub fn cover(img: &DynamicImage, areas: &[Area], solid: bool) -> DynamicImage {
+/// How something is hidden. All three throw the pixels away, so nothing can be brought back.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Cover {
+    #[default]
+    Blur,
+    Pixels,
+    Solid,
+}
+
+/// `hide ... solid`, `hide ... pixels`, or soft.
+pub fn covering(s: &Step) -> Cover {
+    if s.has("solid") { Cover::Solid } else if s.has("pixels") { Cover::Pixels } else { Cover::Blur }
+}
+
+/// How large one block under the brush is, as a share of the longer side.
+pub fn coarse(s: &Step) -> f32 {
+    named(s, "coarse").and_then(number).map_or(0.03, |n| n as f32).clamp(0.006, 0.2)
+}
+
+/// So many blocks fit across and down.
+pub fn blocks(w: u32, h: u32, coarse: f32) -> (u32, u32) {
+    let one = (w.max(h) as f32 * coarse).max(2.0);
+    (((w as f32 / one).round() as u32).max(1), ((h as f32 / one).round() as u32).max(1))
+}
+
+/// One pull of a brush. Places are shares of the picture, the width of the brush is a share of its width.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    pub path: Vec<(f32, f32)>,
+    pub size: f32,
+    /// 0 has a sharp border, 1 none at all.
+    pub soft: f32,
+    /// It puts something there, or takes it away.
+    pub on: bool,
+}
+
+/// Go over what is there with one more stroke. The gray is what the last strokes said, the alpha how sure they are.
+pub fn sweep(img: &mut GrayAlphaImage, s: &Stroke) {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let r = (s.size * w / 2.0).max(0.6);
+    let hard = (r * (1.0 - s.soft.clamp(0.0, 1.0))).min(r - 1.0).max(0.0);
+    let p: Vec<(f32, f32)> = s.path.iter().map(|p| (p.0 * w, p.1 * h)).collect();
+    let Some(first) = p.first() else { return };
+    let lines: Vec<_> = if p.len() == 1 { vec![(*first, *first)] } else { p.windows(2).map(|v| (v[0], v[1])).collect() };
+    let far = r + 1.0;
+    let wide = img.width() as usize;
+    let v = if s.on { 255.0 } else { 0.0f32 };
+    img.par_chunks_exact_mut(wide * 2).enumerate().for_each(|(y, row)| {
+        let y = y as f32 + 0.5;
+        let mut near: Vec<f32> = vec![];
+        let (mut from, mut to) = (wide, 0);
+        for (a, b) in &lines {
+            if y < a.1.min(b.1) - far || y > a.1.max(b.1) + far { continue; }
+            if near.is_empty() { near = vec![f32::MAX; wide]; }
+            let (x0, x1) = (((a.0.min(b.0) - far).max(0.0) as usize).min(wide), ((a.0.max(b.0) + far).max(0.0) as usize).min(wide));
+            (from, to) = (from.min(x0), to.max(x1));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let long = dx * dx + dy * dy;
+            for (x, d) in near[x0..x1].iter_mut().enumerate() {
+                let (px, py) = ((x0 + x) as f32 + 0.5 - a.0, y - a.1);
+                let t = if long > 0.0 { ((px * dx + py * dy) / long).clamp(0.0, 1.0) } else { 0.0 };
+                *d = d.min((px - dx * t).powi(2) + (py - dy * t).powi(2));
+            }
+        }
+        for x in from..to {
+            if near[x] > r * r { continue; }
+            let k = 1.0 - ((near[x].sqrt() - hard) / (r - hard)).clamp(0.0, 1.0);
+            let k = k * k * (3.0 - 2.0 * k);
+            let (g, a) = (row[x * 2] as f32, row[x * 2 + 1] as f32 / 255.0);
+            let all = a + k * (1.0 - a);
+            if all <= 0.0 { continue; }
+            row[x * 2] = ((g * a * (1.0 - k) + v * k) / all).round() as u8;
+            row[x * 2 + 1] = (all * 255.0).round() as u8;
+        }
+    });
+}
+
+/// What was painted in the editor, as large as the picture.
+pub fn drawn(file: &str, (w, h): (u32, u32)) -> Result<GrayAlphaImage> {
+    let i = image::open(file).context("What was painted is not there any more")?.to_luma_alpha8();
+    Ok(if i.dimensions() == (w, h) { i } else { imageops::resize(&i, w, h, FilterType::Triangle) })
+}
+
+/// Hide places and what the brush went over. Where it took something away, the picture is as it was.
+pub fn hide_with(img: &DynamicImage, areas: &[Area], brush: &GrayAlphaImage, how: Cover, coarse: f32) -> DynamicImage {
+    if areas.is_empty() { return veil(img, brush, how, coarse); }
+    let was = img.to_rgba8();
+    let mut px = cover(img, areas, how).to_rgba8();
+    px.par_chunks_exact_mut(4).zip(was.par_chunks_exact(4)).zip(brush.par_chunks_exact(2)).for_each(|((p, w), b)| {
+        let k = (255 - b[0]) as f32 / 255.0 * b[1] as f32 / 255.0;
+        if k > 0.0 { p.iter_mut().zip(w).for_each(|(v, w)| *v = (*v as f32 + (*w as f32 - *v as f32) * k).round() as u8); }
+    });
+    veil(&like(img, px), brush, how, coarse)
+}
+
+/// Hide what the brush went over.
+pub fn veil(img: &DynamicImage, brush: &GrayAlphaImage, how: Cover, coarse: f32) -> DynamicImage {
+    let mut px = img.to_rgba8();
+    let (w, h) = px.dimensions();
+    let (nx, ny) = blocks(w, h, coarse);
+    let soft = (how != Cover::Solid).then(|| {
+        let few = imageops::resize(&px, nx, ny, FilterType::Triangle);
+        imageops::resize(&few, w, h, if how == Cover::Pixels { FilterType::Nearest } else { FilterType::Triangle })
+    });
+    px.par_chunks_exact_mut(4).zip(brush.par_chunks_exact(2)).enumerate().for_each(|(i, (p, b))| {
+        // more than half covered is covered whole, or what is under it would shine through the border
+        let k = (b[0] as f32 / 255.0 * b[1] as f32 / 255.0 * 1.7).min(1.0);
+        if k <= 0.0 { return; }
+        let to = soft.as_ref().map_or([12, 12, 14, 255], |s| { let q = i * 4; [s.as_raw()[q], s.as_raw()[q + 1], s.as_raw()[q + 2], p[3]] });
+        for (v, t) in p.iter_mut().zip(to) { *v = (*v as f32 + (t as f32 - *v as f32) * k).round() as u8; }
+    });
+    like(img, px)
+}
+
+/// Cover places with large blocks, or black.
+pub fn cover(img: &DynamicImage, areas: &[Area], how: Cover) -> DynamicImage {
     let mut px = img.to_rgba8();
     let (w, h) = (px.width() as f32, px.height() as f32);
     for a in areas {
@@ -988,7 +1113,7 @@ pub fn cover(img: &DynamicImage, areas: &[Area], solid: bool) -> DynamicImage {
         if x1 <= x0 || y1 <= y0 {
             continue;
         }
-        if solid {
+        if how == Cover::Solid {
             for y in y0..y1 {
                 for x in x0..x1 {
                     px.put_pixel(x, y, Rgba([12, 12, 14, 255]));
@@ -1001,7 +1126,7 @@ pub fn cover(img: &DynamicImage, areas: &[Area], solid: bool) -> DynamicImage {
         let (nx, ny) = (((x1 - x0) * n / long).max(1), ((y1 - y0) * n / long).max(1));
         let part = imageops::crop_imm(&px, x0, y0, x1 - x0, y1 - y0).to_image();
         let few = imageops::resize(&part, nx, ny, FilterType::Triangle);
-        let back = imageops::resize(&few, x1 - x0, y1 - y0, FilterType::Triangle);
+        let back = imageops::resize(&few, x1 - x0, y1 - y0, if how == Cover::Pixels { FilterType::Nearest } else { FilterType::Triangle });
         imageops::replace(&mut px, &back, x0 as i64, y0 as i64);
     }
     like(img, px)
@@ -1033,12 +1158,12 @@ pub fn spots(s: &Step, w: u32, h: u32) -> Vec<Area> {
     }).collect()
 }
 
-fn hide(img: &DynamicImage, what: &str, solid: bool) -> Result<DynamicImage> {
+fn hide(img: &DynamicImage, what: &str, how: Cover) -> Result<DynamicImage> {
     let found = places(img, what)?;
     if found.is_empty() {
         bail!("{}", match what { "faces" => "No face was found", "personal" => "No address or number was found", _ => "No text was found" });
     }
-    Ok(cover(img, &found, solid || what != "faces"))
+    Ok(cover(img, &found, if what == "faces" { how } else { Cover::Solid }))
 }
 
 /// Which words of a line are someone's: e-mail, phone, card, IBAN, network address, key.
@@ -1081,7 +1206,29 @@ pub fn personal(words: &[&str]) -> Vec<bool> {
 // ---------- background ----------
 
 /// `background remove`, `white`, `blur`, or a colour, with `model=`, `edge=`, `grow=`, `clean=` and `trim=` when the settings should not count.
+/// `mask=` is a gray picture of what is in front, or `none` for all of it, and `fix=` what was painted over it by hand.
 pub fn background(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
+    let (w, h) = img.dimensions();
+    let mut mask = match named(st, "mask") {
+        Some("none") => vec![1.0; (w * h) as usize],
+        Some(f) => {
+            let m = image::open(f).context("The cut is not there any more")?.to_luma8();
+            let small = img.resize_exact(m.width(), m.height(), FilterType::Triangle).to_rgb8();
+            follow(img, &small, &m.iter().map(|v| *v as f32 / 255.0).collect::<Vec<_>>())
+        }
+        None => cutout(img, st)?,
+    };
+    if let Some(f) = named(st, "fix") { fix(&mut mask, &drawn(f, (w, h))?); }
+    behind_it(img, &mask, st, 0.0)
+}
+
+/// Take what was painted by hand over what was found.
+pub fn fix(mask: &mut [f32], by: &GrayAlphaImage) {
+    mask.par_iter_mut().zip(by.par_chunks_exact(2)).for_each(|(m, p)| { let a = p[1] as f32 / 255.0; *m += (p[0] as f32 / 255.0 - *m) * a; });
+}
+
+/// Put something behind what is in front. `ghost` lets that much of the old background shine through, for the editor.
+pub fn behind_it(img: &DynamicImage, mask: &[f32], st: &Step, ghost: f32) -> Result<DynamicImage> {
     let how = st.args.iter().map(String::as_str).find(|a| !a.contains('=')).unwrap_or("remove");
     let flat = match how {
         "remove" | "blur" => None,
@@ -1090,9 +1237,8 @@ pub fn background(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
         c => Some(colour(c).ok_or_else(|| anyhow!("Gyre does not know the background \"{how}\""))?),
     };
     let (w, h) = img.dimensions();
-    let mask = cutout(img, st)?;
     let src = img.to_rgba8();
-    let near = (prefs::of(st, "cutout", "clean") == "yes").then(|| inner_colours(&src, &mask));
+    let near = (prefs::of(st, "cutout", "clean") == "yes").then(|| inner_colours(&src, mask));
     // what is in front, without the old background shining through its edges
     let front = |x: u32, y: u32| {
         let i = (y * w + x) as usize;
@@ -1106,13 +1252,19 @@ pub fn background(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
     };
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut out = if how == "remove" {
-        fill(w, h, |x, y| { let (c, a) = front(x, y); [b(c[0]), b(c[1]), b(c[2]), b(a)] })
+        fill(w, h, |x, y| {
+            let (c, a) = front(x, y);
+            if a >= ghost { return [b(c[0]), b(c[1]), b(c[2]), b(a)]; }
+            let p = src.get_pixel(x, y).0;
+            [p[0], p[1], p[2], b(ghost * p[3] as f32 / 255.0)]
+        })
     } else {
         let soft = (how == "blur").then(|| blurred(img, w, h, 2.4));
         let o = fill(w, h, |x, y| {
             let (c, a) = front(x, y);
             let under = soft.as_ref().map_or(flat.unwrap_or([1.0; 3]), |s| { let q = s.get_pixel(x, y).0; [q[0], q[1], q[2]].map(|v| v as f32 / 255.0) });
-            let m = |i: usize| b(c[i] * a + under[i] * (1.0 - a));
+            let p = src.get_pixel(x, y).0;
+            let m = |i: usize| b(c[i] * a + (under[i] + (p[i] as f32 / 255.0 - under[i]) * ghost) * (1.0 - a));
             [m(0), m(1), m(2), 255]
         });
         DynamicImage::ImageRgb8(o.to_rgb8())
@@ -1203,7 +1355,7 @@ pub fn cutout(img: &DynamicImage, st: &Step) -> Result<Vec<f32>> {
     let (lo, hi) = out.iter().fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
     out.iter_mut().for_each(|v| *v = (*v - lo) / (hi - lo).max(1e-6));
     let (w, h) = (img.width() as usize, img.height() as usize);
-    let mut full = follow(img, &small, &out, side);
+    let mut full = follow(img, &small, &out);
     // move the border, then soften it
     let grow = number(&prefs::of(st, "cutout", "grow")).unwrap_or(0.0) as f32;
     if grow.abs() >= 0.25 {
@@ -1221,25 +1373,26 @@ pub fn cutout(img: &DynamicImage, st: &Step) -> Result<Vec<f32>> {
 }
 
 /// Bring a small mask to full size so its border follows the picture (a guided filter).
-fn follow(img: &DynamicImage, small: &image::RgbImage, mask: &[f32], side: usize) -> Vec<f32> {
+fn follow(img: &DynamicImage, small: &image::RgbImage, mask: &[f32]) -> Vec<f32> {
+    let (sw, sh) = (small.width() as usize, small.height() as usize);
     let gray = |p: &[u8]| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
     let g: Vec<f32> = small.pixels().map(|p| gray(&p.0)).collect();
-    let r = (side / 340).max(1);
-    let mean = |f: &dyn Fn(usize) -> f32| { let mut v: Vec<f32> = (0..side * side).map(f).collect(); soften(&mut v, side, side, r); v };
+    let r = (sw.max(sh) / 340).max(1);
+    let mean = |f: &dyn Fn(usize) -> f32| { let mut v: Vec<f32> = (0..sw * sh).map(f).collect(); soften(&mut v, sw, sh, r); v };
     let (mg, mm, gg, gm) = (mean(&|i| g[i]), mean(&|i| mask[i]), mean(&|i| g[i] * g[i]), mean(&|i| g[i] * mask[i]));
-    let mut a: Vec<f32> = (0..side * side).map(|i| (gm[i] - mg[i] * mm[i]) / (gg[i] - mg[i] * mg[i] + 2e-4)).collect();
-    let mut b: Vec<f32> = (0..side * side).map(|i| mm[i] - a[i] * mg[i]).collect();
-    soften(&mut a, side, side, r);
-    soften(&mut b, side, side, r);
+    let mut a: Vec<f32> = (0..sw * sh).map(|i| (gm[i] - mg[i] * mm[i]) / (gg[i] - mg[i] * mg[i] + 2e-4)).collect();
+    let mut b: Vec<f32> = (0..sw * sh).map(|i| mm[i] - a[i] * mg[i]).collect();
+    soften(&mut a, sw, sh, r);
+    soften(&mut b, sw, sh, r);
     let (w, h) = (img.width() as usize, img.height() as usize);
     let px = img.to_rgb8();
     let at = |v: &[f32], x: f32, y: f32| {
-        let (x, y) = (x.clamp(0.0, side as f32 - 1.001), y.clamp(0.0, side as f32 - 1.001));
+        let (x, y) = (x.clamp(0.0, sw as f32 - 1.001), y.clamp(0.0, sh as f32 - 1.001));
         let (i, j, fx, fy) = (x as usize, y as usize, x.fract(), y.fract());
-        let q = |i: usize, j: usize| v[j * side + i];
+        let q = |i: usize, j: usize| v[j * sw + i];
         (q(i, j) * (1.0 - fx) + q(i + 1, j) * fx) * (1.0 - fy) + (q(i, j + 1) * (1.0 - fx) + q(i + 1, j + 1) * fx) * fy
     };
-    let (kx, ky) = (side as f32 / w as f32, side as f32 / h as f32);
+    let (kx, ky) = (sw as f32 / w as f32, sh as f32 / h as f32);
     let mut out = vec![0f32; w * h];
     out.par_chunks_exact_mut(w).enumerate().for_each(|(y, line)| for (x, o) in line.iter_mut().enumerate() {
         let (sx, sy) = ((x as f32 + 0.5) * kx - 0.5, (y as f32 + 0.5) * ky - 0.5);
@@ -1614,11 +1767,73 @@ mod tests {
     }
 
     #[test]
+    fn a_brush_puts_there_and_takes_away() {
+        let mut m = GrayAlphaImage::new(100, 50);
+        let s = |y: f32, on: bool| Stroke { path: vec![(0.1, y), (0.9, y)], size: 0.2, soft: 0.0, on };
+        sweep(&mut m, &s(0.5, true));
+        assert_eq!((m.get_pixel(50, 25).0, m.get_pixel(50, 3).0, m.get_pixel(50, 33).0[1]), ([255, 255], [0, 0], 255));
+        sweep(&mut m, &s(0.5, false));
+        assert_eq!(m.get_pixel(50, 25).0, [0, 255], "the last stroke wins");
+        let mut m = GrayAlphaImage::new(100, 50);
+        sweep(&mut m, &Stroke { path: vec![(0.5, 0.5)], size: 0.4, soft: 1.0, on: true });
+        let a = |x| m.get_pixel(x, 25).0[1];
+        assert!(a(50) > 245 && (90..170).contains(&a(60)) && a(68) < 20 && a(72) == 0, "a soft one fades: {} {} {}", a(50), a(60), a(68));
+    }
+
+    #[test]
+    fn the_brush_hides_only_where_it_was() {
+        let i = quarters(200, 200);
+        let mut m = GrayAlphaImage::new(200, 200);
+        sweep(&mut m, &Stroke { path: vec![(0.5, 0.2), (0.5, 0.3)], size: 0.2, soft: 0.0, on: true });
+        for how in [Cover::Blur, Cover::Pixels, Cover::Solid] {
+            let o = veil(&i, &m, how, 0.1);
+            assert_eq!(o.get_pixel(20, 50), i.get_pixel(20, 50), "{how:?}");
+            assert_eq!(o.get_pixel(100, 120), i.get_pixel(100, 120), "{how:?}");
+            if how == Cover::Solid { assert_eq!(o.get_pixel(100, 50).0, [12, 12, 14, 255]); }
+        }
+        // a place that was found, and half of it brought back
+        let mut m = GrayAlphaImage::new(200, 200);
+        sweep(&mut m, &Stroke { path: vec![(0.5, 0.0), (0.5, 1.0)], size: 0.4, soft: 0.0, on: false });
+        let o = hide_with(&i, &[Area { x: 100.0, y: 100.0, w: 90.0, h: 90.0 }], &m, Cover::Solid, 0.1);
+        assert_eq!((o.get_pixel(120, 150), o.get_pixel(170, 150).0), (i.get_pixel(120, 150), [12, 12, 14, 255]));
+        let mut m = GrayAlphaImage::new(200, 200);
+        sweep(&mut m, &Stroke { path: vec![(0.5, 0.2), (0.5, 0.3)], size: 0.2, soft: 0.0, on: true });
+        // the border between two colours is gone under a soft brush
+        assert_ne!(veil(&i, &m, Cover::Blur, 0.1).get_pixel(98, 50), i.get_pixel(98, 50));
+    }
+
+    #[test]
+    fn a_cut_by_hand_needs_no_module() {
+        let d = crate::Temp::new().unwrap();
+        let mut m = GrayAlphaImage::new(100, 100);
+        sweep(&mut m, &Stroke { path: vec![(0.25, 0.25)], size: 0.3, soft: 0.0, on: false });
+        let f = d.0.join("with a space.png");
+        m.save(&f).unwrap();
+        let i = quarters(200, 200);
+        let st = |how: &str, mask: &str| Step { verb: "background".into(), args: vec![how.into(), format!("mask={mask}"), format!("fix={}", f.display()), "trim=no".into()] };
+        let o = background(&i, &st("remove", "none")).unwrap();
+        assert_eq!((o.get_pixel(50, 50).0[3], o.get_pixel(150, 50).0), (0, i.get_pixel(150, 50).0));
+        assert_eq!(background(&i, &st("#0000ff", "none")).unwrap().get_pixel(50, 50).0, [0, 0, 255, 255]);
+        // nothing is in front, and the brush brings one place back
+        let none = d.0.join("none.png");
+        image::GrayImage::new(50, 50).save(&none).unwrap();
+        let mut m = GrayAlphaImage::new(100, 100);
+        sweep(&mut m, &Stroke { path: vec![(0.75, 0.75)], size: 0.3, soft: 0.0, on: true });
+        m.save(&f).unwrap();
+        let o = background(&i, &st("remove", &none.display().to_string())).unwrap();
+        assert_eq!((o.get_pixel(150, 150).0, o.get_pixel(50, 50).0[3]), (i.get_pixel(150, 150).0, 0));
+        // the recipe says the same after it was written down
+        let r = crate::recipe::Recipe(vec![st("remove", "none")]);
+        assert_eq!(crate::recipe::Recipe::parse(&r.to_string()).unwrap(), r);
+    }
+
+    #[test]
     fn hidden_places_can_not_be_read() {
         let i = quarters(200, 200);
         let a = [Area { x: -5.0, y: 50.0, w: 100.0, h: 40.0 }];
-        assert_eq!(cover(&i, &a, true).get_pixel(20, 60).0, [12, 12, 14, 255]);
-        assert_eq!(cover(&i, &a, true).get_pixel(20, 20).0, [255, 0, 0, 255]);
-        cover(&i, &a, false);
+        assert_eq!(cover(&i, &a, Cover::Solid).get_pixel(20, 60).0, [12, 12, 14, 255]);
+        assert_eq!(cover(&i, &a, Cover::Solid).get_pixel(20, 20).0, [255, 0, 0, 255]);
+        cover(&i, &a, Cover::Blur);
+        cover(&i, &a, Cover::Pixels);
     }
 }

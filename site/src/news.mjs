@@ -13,7 +13,8 @@ function open(raw) {
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
   const head = Object.fromEntries((m?.[1] ?? '').split('\n').filter((l) => l.includes(':')).map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]));
   // what only matters on the download page
-  const text = (m ? m[2] : raw).split(/\n(?=## )/).filter((p) => !/^## (Install|Code signing policy)\n/.test(p)).join('\n').trim();
+  // the site is English, and that part comes first
+  const text = (m ? m[2] : raw).split(/\n<!-- \w\w -->\n/)[0].split(/\n(?=## )/).filter((p) => !/^## (Install|Code signing policy)\n/.test(p)).join('\n').trim();
   return { ...head, text };
 }
 const tagged = (v) => { try { return execFileSync('git', ['log', '-1', '--format=%cs', `v${v}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };

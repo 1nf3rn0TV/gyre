@@ -478,22 +478,43 @@ pub fn step(src: &Path, st: &Step, to: &To, cx: Cx) -> Result<Option<Vec<PathBuf
             one(Pass { vf: format!("lut3d=l.cube{dark}"), dir: Some(&t.0), src: &full(src), ..pass }.run(cx)?)
         }
         "hide" => {
-            let spots = paint::spots(st, w, h);
-            if spots.is_empty() { bail!("Say where, such as 10,20,30,5") }
-            let (mut g, mut at) = (String::new(), s("0:v:0"));
+            let (spots, brush, how) = (paint::spots(st, w, h), paint::named(st, "brush"), paint::covering(st));
+            if spots.is_empty() && brush.is_none() { bail!("Say where, such as 10,20,30,5") }
+            let back = if how == paint::Cover::Pixels { "neighbor" } else { "bilinear" };
+            let t = Temp::new()?;
+            // white where the brush was, and the covered film shows only there; the same for what it brought back
+            let b = brush.map(|f| paint::drawn(f, (w, h))).transpose()?;
+            let mask = |name: &str, how: &dyn Fn(f32, f32) -> f32| -> Result<bool> {
+                let Some(b) = &b else { return Ok(false) };
+                let m = image::GrayImage::from_fn(w, h, |x, y| { let p = b.get_pixel(x, y).0; image::Luma([(how(p[0] as f32 / 255.0, p[1] as f32 / 255.0) * 255.0).min(255.0) as u8]) });
+                m.save(t.0.join(name))?;
+                Ok(m.iter().any(|v| *v > 0))
+            };
+            let (on, off) = (mask("on.png", &|g, a| g * a * 1.7)?, !spots.is_empty() && mask("off.png", &|g, a| (1.0 - g) * a)?);
+            let (mut g, mut at) = if off { (s("[0:v:0]split[was][now];"), s("now")) } else { (String::new(), s("0:v:0")) };
             for (i, a) in spots.iter().enumerate() {
                 let (x, y) = ((a.x.max(0.0) as u32).min(w - 2), (a.y.max(0.0) as u32).min(h - 2));
                 let (aw, ah) = ((a.w.ceil() as u32).clamp(2, w - x), (a.h.ceil() as u32).clamp(2, h - y));
-                if st.has("solid") {
+                if how == paint::Cover::Solid {
                     g += &format!("[{at}]drawbox={x}:{y}:{aw}:{ah}:color=0x0c0c0e:t=fill[h{i}];");
                 } else {
                     let k = 6.0 / aw.max(ah) as f64;
                     let few = |v: u32| ((v as f64 * k).round() as u32).max(1);
-                    g += &format!("[{at}]split[a{i}][b{i}];[b{i}]crop={aw}:{ah}:{x}:{y}:exact=1,scale={}:{}:flags=area,scale={aw}:{ah}:flags=bilinear[c{i}];[a{i}][c{i}]overlay={x}:{y}[h{i}];", few(aw), few(ah));
+                    g += &format!("[{at}]split[a{i}][b{i}];[b{i}]crop={aw}:{ah}:{x}:{y}:exact=1,scale={}:{}:flags=area,scale={aw}:{ah}:flags={back}[c{i}];[a{i}][c{i}]overlay={x}:{y}[h{i}];", few(aw), few(ah));
                 }
                 at = format!("h{i}");
             }
-            one(vf(&format!("{g}[{at}]null"))?)
+            if off {
+                g += &format!("movie=off.png,format=gray[om];[was]format=yuva444p[oo];[oo][om]alphamerge[ob];[{at}][ob]overlay=0:0[kept];");
+                at = s("kept");
+            }
+            if on {
+                let (nx, ny) = paint::blocks(w, h, paint::coarse(st));
+                let covered = if how == paint::Cover::Solid { s("drawbox=0:0:iw:ih:color=0x0c0c0e:t=fill") } else { format!("scale={nx}:{ny}:flags=area,scale={w}:{h}:flags={back}") };
+                g += &format!("movie=on.png,format=gray[m];[{at}]split[u][v];[v]{covered},format=yuva444p[x];[x][m]alphamerge[y];[u][y]overlay=0:0[z];");
+                at = s("z");
+            }
+            one(Pass { vf: format!("{g}[{at}]null"), dir: Some(&t.0), src: &full(src), ..pass }.run(cx)?)
         }
         "straighten" => {
             let (sn, cs) = st.num_or(0, 0.0).to_radians().sin_cos();
@@ -706,7 +727,7 @@ fn decorate(src: &Path, p: &Probe, st: &Step, to: &To, cx: Cx) -> Result<PathBuf
     let (w, h) = (p.width, p.height);
     let vf = match st.verb.as_str() {
         "meme" => {
-            svg::draw(&svg::meme(w, h, st.arg(0), st.arg(1)), w, h)?.save(&top)?;
+            svg::draw(&svg::meme(w, h, st.arg(0), st.arg(1), paint::named(st, "size").and_then(|n| n.parse().ok()).unwrap_or(1.0)), w, h)?.save(&top)?;
             s("[0:v:0][1:v]overlay=format=auto")
         }
         "caption" => {

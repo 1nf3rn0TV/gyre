@@ -41,8 +41,32 @@ pub fn keys(k: [Key; 4], shake: u16, scroll: bool) {
     SCROLL.store(scroll, Relaxed);
 }
 
+/// Something is being searched for, so every key that writes goes to the wheel.
+static FINDING: AtomicBool = AtomicBool::new(false);
+
 pub fn set_typing(on: bool) {
     TYPING.store(on, Relaxed);
+}
+pub fn set_finding(on: bool) {
+    FINDING.store(on, Relaxed);
+}
+
+/// What this key writes on the keyboard of the window in front. Shift and Caps Lock count, and AltGr.
+pub fn written(vk: u16, scan: u32) -> Option<char> {
+    unsafe {
+        let mut state = [0u8; 256];
+        let held = |k: u16| GetAsyncKeyState(k as i32) < 0;
+        if held(VK_SHIFT) { state[VK_SHIFT as usize] = 0x80; }
+        if GetKeyState(VK_CAPITAL as i32) & 1 != 0 { state[VK_CAPITAL as usize] = 1; }
+        if held(VK_RMENU) && held(VK_CONTROL) { (state[VK_CONTROL as usize], state[VK_MENU as usize]) = (0x80, 0x80); }
+        let of = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+        let mut b = [0u16; 8];
+        // 4: ask without changing what the keyboard remembers, so accents in other apps still work
+        let n = ToUnicodeEx(vk as u32, scan, state.as_ptr(), b.as_mut_ptr(), 8, 4, GetKeyboardLayout(of));
+        let c = if n > 0 { char::decode_utf16(b[..n as usize].iter().copied()).next().and_then(Result::ok).filter(|c| !c.is_control()) } else { None };
+        // the tools have Latin names, and other alphabets share the keys with them
+        match c { Some(c) if c.is_alphabetic() && c > '\u{24f}' && (VK_A..=VK_Z).contains(&vk) => Some((vk as u8 as char).to_ascii_lowercase()), c => c }
+    }
 }
 
 /// Back and forth a few times, quickly.
@@ -85,7 +109,13 @@ pub fn set_wheel_open(open: bool) {
     WHEEL_OPEN.store(open, Relaxed);
     if !open {
         LAST_VK.store(0, Relaxed);
+        FINDING.store(false, Relaxed);
     }
+}
+
+/// Is the left button held?
+pub fn is_down() -> bool {
+    LDOWN.load(Relaxed)
 }
 
 /// Where the left button went down. The window there is the one being dragged from.
@@ -175,29 +205,44 @@ fn heard(vk: u16) -> bool {
     if !WHEEL_OPEN.load(Relaxed) {
         return false;
     }
-    if !TYPING.load(Relaxed) {
-        // during a drag the keyboard belongs to the drag, except for going to the next wheel and looking at the file
-        return matches!(vk, VK_TAB | VK_SPACE) && mode_for_vk(vk).is_none();
-    }
     let held = |k: u16| unsafe { GetAsyncKeyState(k as i32) } < 0;
-    let free = !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN);
-    free && matches!(vk, VK_0..=VK_9 | VK_NUMPAD0..=VK_NUMPAD9 | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_RETURN | VK_SPACE | VK_TAB | VK_R)
+    if held(VK_LWIN) || held(VK_RWIN) {
+        return false;
+    }
+    takes(vk, TYPING.load(Relaxed), FINDING.load(Relaxed), held(VK_CONTROL), held(VK_MENU), mode_for_vk(vk).is_some())
+}
+
+/// `alone` is a wheel that stands open without a drag, `own` a key that opens one of the wheels.
+fn takes(vk: u16, alone: bool, finding: bool, ctrl: bool, alt: bool, own: bool) -> bool {
+    let letter = (VK_A..=VK_Z).contains(&vk);
+    // during a drag Shift, Ctrl or Alt is often still down from opening the wheel. AltGr is both
+    let free = !alone || ctrl == alt;
+    if finding {
+        let writes = letter || matches!(vk, VK_0..=VK_9 | VK_NUMPAD0..=VK_DIVIDE | 0xBA..=0xC0 | 0xDB..=0xE2 | VK_SPACE);
+        return vk == VK_BACK || free && (writes || matches!(vk, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_TAB | VK_LEFT | VK_RIGHT));
+    }
+    if !alone {
+        // the keyboard belongs to the drag, except for going to the next wheel, looking at the file and searching
+        return (letter || matches!(vk, VK_TAB | VK_SPACE)) && !own;
+    }
+    vk == VK_R && ctrl && !alt || !ctrl && !alt && (letter || matches!(vk, VK_0..=VK_9 | VK_NUMPAD0..=VK_NUMPAD9 | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_RETURN | VK_SPACE | VK_TAB))
 }
 
 unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
-        let raw_vk = (*(lp as *const KBDLLHOOKSTRUCT)).vkCode as u16;
+        let k = &*(lp as *const KBDLLHOOKSTRUCT);
+        let raw_vk = k.vkCode as u16;
         let canon = canonical_vk(raw_vk);
         match wp as u32 {
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 if raw_vk == VK_ESCAPE && WHEEL_OPEN.load(Relaxed) {
                     LAST_VK.store(0, Relaxed);
                     post(WM_APP_ESC, 0, 0);
-                    if TYPING.load(Relaxed) {
+                    if TYPING.load(Relaxed) || FINDING.load(Relaxed) {
                         return 1; // the window in front must not close as well
                     }
                 } else if heard(raw_vk) {
-                    post(WM_APP_TYPED, raw_vk as usize, 0);
+                    post(WM_APP_TYPED, raw_vk as usize, k.scanCode as isize);
                     return 1;
                 } else if let Some(mode) = mode_for_vk(canon) {
                     // Ignore key auto-repeat while modifier is held down
@@ -205,6 +250,7 @@ unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         let lbutton_down = LDOWN.load(Relaxed)
                             || ((GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0);
                         if lbutton_down || WHEEL_OPEN.load(Relaxed) {
+                            crate::overlay::pace("key");
                             post(WM_APP_WHEEL_KEY, mode, 0);
                         }
                     }
@@ -262,6 +308,19 @@ mod tests {
         assert_eq!(mode_for(all, 5, 0), Some(2));
         assert_eq!(mode_for(all, 0, 0), None);
         assert_eq!(mode_for([k("shift"), k("ctrl"), k("alt"), 0], 0x10, keys::SHIFT), Some(0));
+    }
+
+    #[test]
+    fn letters_search_and_the_rest_stays() {
+        let (drag, alone) = (false, true);
+        assert!(takes(VK_U, drag, false, false, false, false) && takes(VK_U, drag, false, true, false, false), "Ctrl may still be down from opening the wheel");
+        assert!(!takes(VK_Q, drag, false, false, false, true), "a letter that opens a wheel still does");
+        assert!(takes(VK_Q, drag, true, false, false, true), "but it writes in the search");
+        assert!(!takes(VK_1, drag, false, false, false, false) && takes(VK_1, alone, false, false, false, false));
+        assert!(!takes(VK_C, alone, false, true, false, false) && takes(VK_R, alone, false, true, false, false), "Ctrl+C is not for the wheel, Ctrl+R is");
+        assert!(takes(VK_BACK, alone, true, true, false, false) && !takes(VK_BACK, alone, false, false, false, false));
+        assert!(takes(VK_E, alone, true, true, true, false), "AltGr writes too");
+        assert!(!takes(VK_F5, alone, true, false, false, false));
     }
 
     #[test]

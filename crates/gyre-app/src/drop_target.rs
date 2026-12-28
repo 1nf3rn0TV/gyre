@@ -279,7 +279,9 @@ unsafe fn answer(eff: *mut u32) {
 }
 
 unsafe extern "system" fn enter(_: *mut c_void, data: *mut c_void, _: u32, pt: POINTL, eff: *mut u32) -> HRESULT {
+    crate::overlay::pace("Windows says a drag came in");
     *DRAGGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(read(data));
+    crate::overlay::pace("read");
     ALLOWED.store(*eff, Relaxed);
     answer(eff);
     post(WM_APP_ENTER, pt);

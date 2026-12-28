@@ -91,6 +91,18 @@ pub fn words() -> Vec<&'static str> {
     v
 }
 
+/// Other words people use for this recipe.
+pub fn also(recipe: &str) -> impl Iterator<Item = &'static str> + '_ {
+    static T: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
+    T.get_or_init(|| include_str!("../menu/also.txt").lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = ")).collect())
+        .iter().filter(move |(r, _)| recipe.strip_prefix(r).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))).map(|(_, w)| *w)
+}
+
+/// "to TIFF" as a slice of its own.
+pub fn plain(t: &str) -> Slice {
+    Slice { label: show(t), says: format!("to {}", show(t)), recipe: format!("to {t}"), subs: vec![] }
+}
+
 // ---------- what the user changed ----------
 
 /// A slice someone made.
@@ -200,7 +212,6 @@ fn whole(page: Page, files: &[PathBuf], catalogue: bool) -> Vec<Slice> {
             v.truncate(MOST - 1);
             let used: HashSet<String> = v.iter().filter_map(|s| target(&s.recipe)).collect();
             let left: Vec<&str> = to.iter().copied().filter(|t| !used.contains(usual(t)) && !used.contains(*t)).collect();
-            let plain = |t: &str| Slice { label: show(t), says: format!("to {}", show(t)), recipe: format!("to {t}"), subs: vec![] };
             if v.len() + left.len() <= MOST - 1 { v.extend(left.iter().map(|t| plain(t))); return v; }
             // the wheel shows what people use, the ring behind More the next ones, a window all of them
             let room = 6usize.saturating_sub(v.len());
@@ -364,6 +375,15 @@ pub fn sample(ext: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_words_belong_to_real_recipes() {
+        let all: Vec<&str> = table().values().flatten().flat_map(|l| std::iter::once(l.recipe).chain(l.subs.iter().map(|s| s.recipe))).chain(["formats"]).collect();
+        let none: Vec<&str> = include_str!("../menu/also.txt").lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = ")).map(|l| l.0)
+            .filter(|r| !all.iter().any(|a| a.strip_prefix(r).is_some_and(|x| x.is_empty() || x.starts_with(' ')))).collect();
+        assert!(none.is_empty(), "no recipe starts with {none:?}");
+        assert!(also("background blur").count() == 2 && also("backgrounds").count() == 0);
+    }
 
     #[test]
     fn every_slice_is_a_recipe_that_can_be_read() {

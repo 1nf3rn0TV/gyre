@@ -20,18 +20,18 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, Lossless, 200 KB, 500 KB, 1 MB, 2 MB, 5 MB, 8 MB, 25 MB, Other |
-| Resize | By hand, Half, Quarter, 1920, 1280, 1080, 512, Double, 256, 4K |
+| Resize | Options, Half, Quarter, 1920, 1280, 1080, 512, Double, 256, 4K |
 | Rotate | Right, Half turn, Left, Mirror, Flip, Straighten |
-| Crop | By hand, Square, Circle, Round corners, 4:5, 9:16, 16:9, 21:9, 4:3, 3:2, Trim edges |
-| Frame | By hand, Soft, Dark, Glow, Blurred, White, Clear, Window, Polaroid, Border |
-| Edit | Draw, Text, Meme, Caption, Hide, Adjust, Watermark, Signed, Logo |
-| Background | Remove, White, Black, Blur, Colour |
+| Crop | Options, Square, Circle, Round corners, 4:5, 9:16, 16:9, 21:9, 4:3, 3:2, Trim edges |
+| Frame | Options, Soft, Dark, Glow, Blurred, White, Clear, Window, Polaroid, Border |
+| Edit | Draw, Text, Erase, Meme, Caption, Hide, Adjust, Watermark, Signed, Logo |
+| Background | Remove, White, Black, Blur, Colour, Brush |
 | Enhance | Upscale 2x, Upscale 4x, Sharpen, Auto, Denoise, Gray, Sepia, Invert, Scan |
-| Hide | Faces, Private data, All text, By hand |
+| Hide | Faces, Private data, All text, Brush |
 | Read | Copy text, QR code, Text file, Word file, Translate |
 | Info | Edit, Take it all out, Shift the time |
 | Print | 10 x 15, 13 x 18, 20 x 25, A4, Letter, Wallet, Passport 35 x 45, Passport 2 x 2 in, Passport sheet, Wallet sheet, Print now |
-| Together (several files) | One PDF, PDF in your order, Collage, By hand, Side by side, Stack, Contact sheet, GIF, Video |
+| Together (several files) | One PDF, PDF in your order, Collage, Options, Side by side, Stack, Contact sheet, GIF, Video |
 
 ## GIFs
 
@@ -49,15 +49,15 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 256 KB, 1 MB, 5 MB, 8 MB, 10 MB, 15 MB, Other |
-| Resize | By hand, Half, 800, 480, 320, 128 |
+| Resize | Options, Half, 800, 480, 320, 128 |
 | Rotate | Right, Half turn, Left, Mirror, Flip |
-| Crop | By hand, Square, Circle, 16:9, 9:16, 4:3, Black bars |
-| Trim | By hand, First 3 s, Last 3 s, Cut out, Two halves, Parts of 5 s |
+| Crop | Options, Square, Circle, 16:9, 9:16, 4:3, Black bars |
+| Trim | Options, First 3 s, Last 3 s, Cut out, Two halves, Parts of 5 s |
 | Speed | 0.25x, 0.5x, 0.75x, 1.25x, 1.5x, 2x, 4x |
 | Smooth | 50 fps, 33 fps, 2x frames, Slow 2x, Slow 4x, Slow 8x |
 | Reverse | Reverse, Boomerang, Loop forever, Play once, Play 3 times |
 | Edit | Meme, Caption, Text, Draw, Watermark, Logo |
-| Frame | By hand, Soft, Dark, Glow, White, Window, Polaroid, Border |
+| Frame | Options, Soft, Dark, Glow, White, Window, Polaroid, Border |
 | Pictures | First, Middle, Last, Every frame, Sheet |
 | Enhance | Upscale 2x, Upscale 4x, Sharpen, Gray |
 | Join (several files) | One after the other, In your order, Blended |
@@ -81,10 +81,10 @@ MP4, MOV, MKV, WebM, AVI and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 8 MB, 10 MB, 25 MB, 50 MB, 100 MB, Other |
-| Resize | By hand, 4K, 1440p, 1080p, 720p, 540p, 480p, 360p, Half |
+| Resize | Options, 4K, 1440p, 1080p, 720p, 540p, 480p, 360p, Half |
 | Rotate | Right, Half turn, Left, Mirror, Flip |
-| Crop | By hand, 9:16, Square, 4:5, 16:9, 4:3, 21:9, Black bars |
-| Trim | By hand, First 10 s, First 30 s, Last 10 s, Last 30 s, Cut out, Two halves, Parts of 30 s, Parts of 1 min, Other parts |
+| Crop | Options, 9:16, Square, 4:5, 16:9, 4:3, 21:9, Black bars |
+| Trim | Options, First 10 s, First 30 s, Last 10 s, Last 30 s, Cut out, Two halves, Parts of 30 s, Parts of 1 min, Other parts |
 | Speed | 0.25x, 0.5x, 0.75x, 1.25x, 1.5x, 2x, 4x, 10x, Reverse, Boomerang |
 | Smooth | 60 fps, 120 fps, 2x frames, Slow 2x, Slow 4x, Slow 8x |
 | Sound | Mute, Louder, Quieter, Even, Clear voice, Less noise, Replace, Add music, Take the sound |
@@ -114,7 +114,7 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 1 MB, 5 MB, 8 MB, 25 MB, Other |
-| Trim | By hand, First 30 s, Last 30 s, Cut out, Bleep, Loop twice, Two halves, Parts of 10 min, Other parts |
+| Trim | Options, First 30 s, Last 30 s, Cut out, Bleep, Loop twice, Two halves, Parts of 10 min, Other parts |
 | Speed | 0.5x, 0.75x, 1.25x, 1.5x, 1.75x, 2x |
 | Volume | Even, Louder, Quieter |
 | Fade | In and out, In, Out |
@@ -154,13 +154,13 @@ MP3, WAV, FLAC, M4A, OGG and more.
 | Tools | On the outer ring |
 |---|---|
 | Compress | Light, Strong, 1 MB, 2 MB, 5 MB, 10 MB, Other |
-| Pages | By hand, Some of them, Take some out, First, Last, Odd, Even, Backwards, No empty pages, All on A4 |
-| Split | One by one, Two halves, Every so many, Into parts, By hand |
+| Pages | Options, Some of them, Take some out, First, Last, Odd, Even, Backwards, No empty pages, All on A4 |
+| Split | One by one, Two halves, Every so many, Into parts, Which pages |
 | Sheets | 2 on a sheet, 4 on a sheet, 6 on a sheet, 8 on a sheet, 9 on a sheet, Booklet, One long picture |
 | Rotate | Right, Half turn, Left |
 | Password | Lock, Unlock |
 | Stamp | 1, 2, 3, 1 / 9, Page 1, Watermark, Picture, Signature |
-| Look | Gray, Flatten, Clean scan, All as pictures, Trim edges, By hand, For archives, Pictures inside, Edit info, No info |
+| Look | Gray, Flatten, Clean scan, All as pictures, Trim edges, Options, For archives, Pictures inside, Edit info, No info |
 | Read | Copy text, Searchable, QR code, Word count |
 | Edit | Draw, Text, Sign, Hide, Hide private data |
 | Translate | English, French, Spanish, German, Italian, Portuguese, Dutch, Arabic, Chinese, Japanese, Other |
@@ -388,7 +388,7 @@ GeoJSON, KML, GPX and SHP.
 | Copy to | Pick a folder, Desktop, Downloads, Documents, Pictures |
 | Move to | Pick a folder, Desktop, Downloads, Documents, Pictures |
 | Zip | ZIP, 7Z, With a password, TAR.GZ, RAR |
-| Rename | By hand, Numbers, Date, Small letters, No blocking, Shred |
+| Rename | Options, Numbers, Date, Small letters, No blocking, Shred |
 | Share | Shelf, Float on top |
 | Phone |  |
 | Devices |  |

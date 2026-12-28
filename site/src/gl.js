@@ -1,7 +1,7 @@
 // Draws Gyre skins with WebGL 2. The shaders are the app's own, translated by crates/gyre-web.
 // One hidden WebGL canvas draws for every visible canvas, so each shader is compiled once.
 
-import { TAU } from './wheel.js';
+import { TAU, BEND } from './wheel.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const VERTEX = `#version 300 es
@@ -86,10 +86,24 @@ function line(text, family, size, weight) {
   }
   return { text, font, w: Math.max(w, 1) };
 }
-export const forgetFonts = () => fonts.clear();
+export const forgetFonts = () => { fonts.clear(); seats.clear(); };
 
 // full wheels have narrow slices, so all of their labels are a little smaller
 const small = (n) => Math.min(Math.sqrt(9 / n), 1);
+/** How much larger the name of a picked slice is. */
+const GROWS = 1.06;
+/** Where each name stands and how much of it fits, so it is worked out once. */
+const seats = new Map();
+/** A name in two rows, broken where the longer one is shortest. */
+function halves(t) {
+  let best = null;
+  for (let i = 1; i < t.length - 1; i++) {
+    if (t[i] !== ' ' && t[i] !== '-') continue;
+    const rows = [t.slice(0, t[i] === '-' ? i + 1 : i), t.slice(i + 1)], long = Math.max(rows[0].length, rows[1].length);
+    if (!best || long < best[0]) best = [long, rows];
+  }
+  return best && best[1];
+}
 const css = (c, a) => `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${a})`;
 
 /**
@@ -121,24 +135,40 @@ export function draw(ctx, { skin, wheel, labels = [], ring = [], centre = ['', '
   const lines = [];
   if (!only) {
     const n = wheel.count;
-    // how wide a word can be in a slice: the slice's own width at the top, its depth at the side
-    const bent = 1 / (1 + 0.16 * Math.abs(skin.twist));
-    const room = (x, y, chord, deep) => (bent / Math.hypot(y / chord, x / deep)) * Math.max(Math.hypot(x, y), 0.01);
-    const put = (word, scale, [x, y, show, heat], chord, deep, most, slot) => {
-      if (!word) return;
-      const l = line(word, family, size * scale, weight);
-      const fit = Math.min((clamp(room(x, y, chord * 0.84, deep), 0.2, most) * radius) / l.w, 1);
-      frame[slot] = (l.w * fit * 0.5) / radius;
-      lines.push([l, x, y, show, heat, fit]);
+    // every name stays inside its slice, also while it is picked and a little larger
+    const put = (words, on, count) => {
+      const s = size * small(on ? fan.sides : n), fits = [];
+      for (let i = 0; i < count; i++) {
+        if (!words[i]) continue;
+        const key = [on, i, n, wheel.twist, on ? [fan.of, fan.count] : '', skin.label_radius, skin.plated, words[i], family, weight, (s / radius).toFixed(3)].join();
+        let seat = seats.get(key);
+        if (!seat) {
+          const at = (l, tall, out) => wheel.seat(on, i, skin.label_radius + out, (l.w * GROWS) / radius, (s * tall * GROWS) / radius, 0.03, skin.plated);
+          // on a plate a picked name moves out with it
+          const wide = skin.plate ? (skin.plate * 2 * Math.sin(Math.PI / (on ? fan.sides * 2 : Math.max(n, 3))) * (on ? Math.sqrt(skin.label_radius / BEND) : skin.label_radius) * radius) / GROWS : 1e6;
+          const room = (l, tall) => { const a = at(l, tall, 0); return skin.plated ? [0, Math.min(a[1], at(l, tall, 0.045)[1], wide / l.w)] : a; };
+          const one = [[words[i]], ...room(line(words[i], family, s, weight), 0.95)];
+          const rows = one[2] < 0.92 ? halves(words[i]) : null;
+          // two rows only when they make the letters clearly larger
+          const two = rows && [rows, ...room(line(rows.reduce((a, b) => (line(a, family, s, weight).w > line(b, family, s, weight).w ? a : b)), family, s, weight), 1.95)];
+          if (seats.size > 600) seats.clear();
+          seats.set(key, (seat = two && two[2] > one[2] * 1.12 ? two : one));
+        }
+        fits.push([i, ...seat]);
+      }
+      // letters of one size look calm, so everybody follows the tightest slice, down to a point
+      const common = Math.max(0.78, Math.min(1, ...fits.map((f) => f[3])));
+      for (const [i, rows, aside, own] of fits) {
+        const [x, y, show, heat] = on ? wheel.fanLabel(i, skin.label_radius, skin.open_turn, !skin.plated) : wheel.label(i, skin.label_radius, skin.open_turn, !skin.plated);
+        const fit = Math.max(Math.min(own, common), 0.45), l = rows.map((r) => line(r, family, s, weight));
+        frame[SLICES + i * 4 + (on ? 3 : 1)] = (Math.max(...l.map((l) => l.w)) * fit * 0.5) / radius;
+        lines.push([l, x + aside * (on ? fan.open.x : wheel.open.x), y, show, heat, fit, s]);
+      }
     };
-    for (let i = 0; i < n; i++) {
-      frame[SLICES + i * 4] = clamp(wheel.heat[i].x, -0.1, 1.25);
-      put(labels[i], small(n), wheel.label(i, skin.label_radius, skin.open_turn), n > 2 ? 2 * Math.sin(Math.PI / n) * skin.label_radius : 0.8, 0.56, 0.8, SLICES + i * 4 + 1);
-    }
-    for (let i = 0; fan && i < fan.count; i++) {
-      frame[SLICES + i * 4 + 2] = clamp(fan.heat[i].x, -0.1, 1.25);
-      put(ring[i], small(fan.sides), wheel.fanLabel(i, skin.label_radius, skin.open_turn), 2 * Math.sin(Math.PI / fan.sides / 2) * 1.38, 0.43, 0.6, SLICES + i * 4 + 3);
-    }
+    for (let i = 0; i < n; i++) frame[SLICES + i * 4] = clamp(wheel.heat[i].x, -0.1, 1.25);
+    put(labels, false, n);
+    for (let i = 0; fan && i < fan.count; i++) frame[SLICES + i * 4 + 2] = clamp(fan.heat[i].x, -0.1, 1.25);
+    if (fan) put(ring, true, fan.count);
   }
   frame.set(skin.uniforms(), VARS);
 
@@ -168,15 +198,14 @@ export function draw(ctx, { skin, wheel, labels = [], ring = [], centre = ['', '
   const warm = (heat) => cool.map((c, i) => c + (hot[i] - c) * heat);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const [l, x, y, show, heat, fit] of lines) {
+  for (const [rows, x, y, show, heat, fit, s] of lines) {
     if (show <= 0 || Math.hypot(x, y) > reveal || Math.hypot(x, y) < gone) continue;
-    const k = fit * (1 + 0.08 * heat);
+    const k = fit * (1 + (GROWS - 1) * heat);
     ctx.save();
     ctx.translate(at[0] + x * radius, at[1] - y * radius + size * 0.05);
     ctx.scale(k, k);
-    ctx.font = l.font;
     ctx.fillStyle = css(warm(heat), show);
-    ctx.fillText(l.text, 0, 0);
+    rows.forEach((l, i) => { ctx.font = l.font; ctx.fillText(l.text, 0, (i - (rows.length - 1) / 2) * s * 1.08); });
     ctx.restore();
   }
   // a small arrow on every slice that has more to offer

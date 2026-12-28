@@ -8,11 +8,14 @@
 //! button: See the new wheel | https://gyre.rip/
 //! ---
 //! Text with **bold**, lists, links and pictures.
+//! <!-- fr -->
+//! The same in French, with `title.fr` and `button.fr` on top.
 //! ```
 
 use gyre_tools::prefs;
 use pulldown_cmark::{Event as E, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 /// Where pictures of a note are when it names only a file.
@@ -36,8 +39,12 @@ impl Note {
         let raw = raw.replace("\r\n", "\n");
         let mut n = Note { id: id.into(), release, date: date.into(), ..Note::default() };
         let (head, text) = raw.strip_prefix("---\n").and_then(|r| r.split_once("\n---")).unwrap_or(("", &raw));
-        n.text = text.trim().to_string();
-        for (k, v) in head.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim(), v.trim())) {
+        let own = crate::words::now();
+        n.text = spoken(text, own).trim().to_string();
+        let lines: Vec<(&str, &str)> = head.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim(), v.trim())).collect();
+        // what is said in this language comes last, and wins
+        let mine = lines.iter().filter_map(|(k, v)| Some((k.strip_suffix(own)?.strip_suffix('.')?, *v)));
+        for (k, v) in lines.iter().copied().chain(mine) {
             match k {
                 "title" => n.title = v.into(),
                 "date" => n.date = v.into(),
@@ -75,6 +82,12 @@ impl Note {
     }
 }
 
+/// The part of a note in this language. The first part is English, and the others follow a line such as `<!-- fr -->`.
+fn spoken<'a>(text: &'a str, own: &str) -> &'a str {
+    let ends = |t: &'a str| t.split_once("\n<!-- ").map_or(t, |(a, _)| a);
+    text.split_once(&format!("\n<!-- {own} -->")).map_or_else(|| ends(text), |(_, t)| ends(t))
+}
+
 /// `[{"id": "0.2.0", "date": "2026-12-27", "text": "..."}]`
 pub fn list(v: &Value, release: bool) -> Vec<Note> {
     let get = |n: &Value, k: &str| n.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -83,11 +96,19 @@ pub fn list(v: &Value, release: bool) -> Vec<Note> {
 
 /// The notes of this version, which came inside the exe.
 pub fn mine() -> Note {
+    // to see what a build without its notes looks like
+    if cfg!(debug_assertions) && std::env::var_os("GYRE_NO_NOTES").is_some() { return Note::read(env!("CARGO_PKG_VERSION"), true, "", ""); }
     Note::read(env!("CARGO_PKG_VERSION"), true, "", include_str!(concat!(env!("OUT_DIR"), "/notes.md")))
 }
 
 /// Everything known by now: notes of releases and messages, the newest first.
 static KNOWN: Mutex<Vec<Note>> = Mutex::new(Vec::new());
+/// Counts up with everything that is learned, so an open window can follow.
+static TIMES: AtomicU32 = AtomicU32::new(0);
+
+pub fn times() -> u32 {
+    TIMES.load(Relaxed)
+}
 
 pub fn learn(more: Vec<Note>) {
     let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -95,13 +116,19 @@ pub fn learn(more: Vec<Note>) {
         k.retain(|o| (o.release, &o.id) != (n.release, &n.id));
         k.push(n);
     }
+    TIMES.fetch_add(1, Relaxed);
 }
 
 /// Release notes from the newest to the oldest, with those of this version.
 pub fn releases() -> Vec<Note> {
     let mut v: Vec<Note> = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|n| n.release).cloned().collect();
-    if !v.iter().any(|n| n.id == env!("CARGO_PKG_VERSION")) {
-        v.push(mine());
+    // the words inside the exe, unless it was built without them
+    let here = mine();
+    match v.iter_mut().find(|n| n.id == here.id) {
+        None => v.push(here),
+        // they also speak the language of the app, which an older list may not
+        Some(n) if !here.text.is_empty() => *n = Note { date: std::mem::take(&mut n.date), ..here },
+        _ => {}
     }
     v.sort_by_key(|n| std::cmp::Reverse(version(&n.id)));
     v
@@ -119,6 +146,18 @@ pub fn was_read(id: &str) {
         prefs::set("app.read", id);
         crate::app::hand(crate::app::Event::Changed);
     }
+}
+
+/// "2026-12-27" the way people write it. Anything else stays as it is.
+pub fn day(date: &str) -> String {
+    use windows::{core::HSTRING, Win32::Foundation::SYSTEMTIME, Win32::Globalization::{GetDateFormatEx, ENUM_DATE_FORMATS_FLAGS}};
+    let p: Vec<u16> = date.split('-').filter_map(|p| p.parse().ok()).collect();
+    let [y, m, d] = p[..] else { return date.into() };
+    let t = SYSTEMTIME { wYear: y, wMonth: m, wDay: d, ..Default::default() };
+    let mut buf = [0u16; 80];
+    let place = HSTRING::from(if crate::words::now() == "en" { "en-GB" } else { crate::words::now() });
+    let n = unsafe { GetDateFormatEx(&place, ENUM_DATE_FORMATS_FLAGS(0), Some(&t), &HSTRING::from("d MMMM yyyy"), Some(&mut buf), None) } as usize;
+    if n < 2 { date.into() } else { String::from_utf16_lossy(&buf[..n - 1]) }
 }
 
 pub fn version(v: &str) -> [u32; 3] {
@@ -144,6 +183,17 @@ pub enum Block {
     Code(String),
     Picture(String),
     Line,
+}
+
+/// A point of a list that opens with a bold name: that name, and what is said about it.
+pub fn point(b: &Block) -> Option<(String, Vec<Span>)> {
+    let Block::Text { level: 0, deep: 1, quote: false, spans, .. } = b else { return None };
+    let (first, rest) = spans.split_first()?;
+    if !first.bold || first.link.is_some() || rest.is_empty() { return None; }
+    let mut rest = rest.to_vec();
+    let mut c = rest[0].text.trim_start_matches([',', ':', '.', ' ']).chars();
+    rest[0].text = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+    Some((first.text.trim_end_matches(['.', ':', ',', ' ']).into(), rest))
 }
 
 pub fn blocks(md: &str) -> Vec<Block> {
@@ -219,6 +269,21 @@ mod tests {
     }
 
     #[test]
+    fn a_note_speaks_the_language_of_the_app() {
+        let raw = "Hello.\n<!-- fr -->\nBonjour.\n<!-- de -->\nHallo.";
+        assert_eq!((spoken(raw, "en").trim(), spoken(raw, "fr").trim(), spoken(raw, "de").trim(), spoken(raw, "ja").trim()), ("Hello.", "Bonjour.", "Hallo.", "Hello."));
+    }
+
+    #[test]
+    fn a_point_of_a_list_has_a_name_and_words() {
+        let of = |md: &str| point(&blocks(md)[0]).map(|(n, s)| (n, s.iter().map(|s| s.text.as_str()).collect::<String>()));
+        assert_eq!(of("- **More files.** Books and maps."), Some(("More files".into(), "Books and maps.".into())));
+        assert_eq!(of("- **Speech to text**, with subtitles."), Some(("Speech to text".into(), "With subtitles.".into())));
+        assert_eq!(of("- Just words"), None);
+        assert_eq!(of("- **Only a name**"), None);
+    }
+
+    #[test]
     fn markdown_becomes_blocks() {
         let b = blocks("# Big\n\nSome *soft* `code` and [a link](https://x.org) or [not](file:///c).\n\n1. one\n2. two\n   - deep\n\n> quoted\n\n![p](a.png)\n\n```\nlet x;\n```\n\n---\n");
         let text = |i: usize| match &b[i] { Block::Text { spans, mark, level, deep, quote, .. } => (*level, mark.clone(), *deep, *quote, spans.iter().map(|s| s.text.as_str()).collect::<String>()), o => panic!("{o:?}") };
@@ -232,6 +297,11 @@ mod tests {
         assert_eq!(text(5).3, true);
         assert_eq!(b[6], Block::Picture("https://gyre.rip/news/a.png".into()));
         assert_eq!((&b[7], &b[8]), (&Block::Code("let x;".into()), &Block::Line));
+    }
+
+    #[test]
+    fn a_day_is_written_out() {
+        assert_eq!((day("2026-12-27").as_str(), day("soon").as_str(), day("2026-99-99").as_str()), ("27 December 2026", "soon", "2026-99-99"));
     }
 
     #[test]

@@ -102,6 +102,37 @@ fn clean() {
     }
 }
 
+/// How the notes of all versions are doing, for the window that shows them.
+#[derive(Clone, PartialEq)]
+pub enum Fetch {
+    Not,
+    Busy,
+    Here,
+    Failed(String),
+}
+static NOTES: Mutex<Fetch> = Mutex::new(Fetch::Not);
+
+pub fn fetched() -> Fetch {
+    NOTES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Get the notes of all versions, for someone who opens the window before Gyre has looked for a new one.
+pub fn fetch_notes() {
+    let set = |f: Fetch| *NOTES.lock().unwrap_or_else(|e| e.into_inner()) = f;
+    if fetched() == Fetch::Busy { return; }
+    set(Fetch::Busy);
+    std::thread::spawn(move || {
+        let got = gyre_tools::policy::allow("news").and_then(|_| ask(RELEASE)).map(|v| notes::learn(notes::list(v.get("notes").unwrap_or(&Value::Null), true)));
+        set(match got {
+            Ok(()) => Fetch::Here,
+            Err(e) => {
+                crate::app::log(&format!("no notes: {e:#}"));
+                Fetch::Failed(crate::jobs::plain(&e))
+            }
+        });
+    });
+}
+
 /// Look for a newer version and for messages. `asked` when a person pressed the button.
 pub fn look(asked: bool) {
     if gyre_tools::policy::off("updates") && gyre_tools::policy::off("news") {

@@ -1306,8 +1306,8 @@ fn searchable(src: &Path, to: &To, password: &str, cx: Cx) -> Result<PathBuf> {
         for f in &found {
             let Some(t) = latin(&f.text) else { continue };
             let size = (f.at.h * k).max(2.0);
-            let stretch = (f.at.w as f32 * k / (width(&f.text) * size).max(0.1) * 100.0).clamp(20.0, 400.0);
-            o.extend(format!("/{name} {size:.2} Tf {stretch:.1} Tz 1 0 0 1 {:.2} {:.2} Tm (", f.at.x as f32 * k, h - (f.at.y as f32 + f.at.h as f32 * 0.82) * k).into_bytes());
+            let stretch = (f.at.w * k / (width(&f.text) * size).max(0.1) * 100.0).clamp(20.0, 400.0);
+            o.extend(format!("/{name} {size:.2} Tf {stretch:.1} Tz 1 0 0 1 {:.2} {:.2} Tm (", f.at.x * k, h - (f.at.y + f.at.h * 0.82) * k).into_bytes());
             o.extend(t);
             o.extend_from_slice(b" ) Tj ");
         }
@@ -1358,7 +1358,7 @@ fn redact(src: &Path, st: &Step, to: &To, password: &str, cx: Cx) -> Result<Path
     let cover = |i: usize, img: DynamicImage| -> Result<DynamicImage> {
         let (w, h) = (img.width() as f32, img.height() as f32);
         let v: Vec<Area> = areas.get(&i).into_iter().flatten().map(|a| Area { x: (a.0 * w).max(0.0), y: (a.1 * h).max(0.0), w: a.2 * w, h: a.3 * h }).collect();
-        Ok(paint::cover(&img, &v, true))
+        Ok(paint::cover(&img, &v, paint::Cover::Solid))
     };
     let half = |f: f32| (cx.say)(0.4 + f * 0.6);
     let mut d = redraw(src, password, 200.0, 86, false, &|i| areas.contains_key(&i), &cover, Cx { say: &half, cancel: cx.cancel })?;

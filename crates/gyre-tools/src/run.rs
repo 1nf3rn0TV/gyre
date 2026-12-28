@@ -939,7 +939,7 @@ fn needed(files: &[PathBuf], recipe: &Recipe) -> Vec<Helper> {
             "rare" => add(Helper::Rare),
             "upscale" => add(Helper::Upscale),
             "translate" => { add(Helper::Translate); if kinds.iter().any(|k| matches!(k, Kind::Audio | Kind::Video)) && recipe.first() == "translate" { add(Helper::Whisper); } }
-            "background" => add(Helper::Cutout),
+            "background" if paint::named(s, "mask").is_none() => add(Helper::Cutout),
             "to" => for (f, k) in files.iter().zip(&kinds) {
                 let (e, t) = (ext_of(f), usual(s.arg(0)));
                 if !native(*k, &e, t) && rare::can(&e, t) { add(Helper::Rare); }

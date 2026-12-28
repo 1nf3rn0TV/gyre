@@ -68,6 +68,7 @@ vec4 wheel(vec2 p) {
 
 `[wheel]`: what Gyre needs to know to place text and read the pointer. It must match what the shader draws.
 - `label_radius`: how far from the centre the slice text sits. 0.45 to 1.1, the wheel's edge is 1.0.
+- `plate`: only for skins that draw a plate of a fixed size under every name. How much of the slice's width at `label_radius` the plate has, such as 0.6. Names are made small enough for it and stay on it. Leave it out otherwise: Gyre then puts each name in the middle of its slice.
 - `twist`: how much slices curve. 0 for straight slices. If you use it, the shader must turn slices by the same amount:
   `slice_at(p, (1.0 - open) * open_turn + twist * (length(p) - 0.7))`.
 - `open_turn`: how far slices are turned back, in radians, while the wheel opens.

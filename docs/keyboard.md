@@ -14,13 +14,14 @@ Release the shortcut keys first. The wheel stays open.
 | Down | Come back to the main ring |
 | Enter | Use the highlighted choice |
 | 1 to 9, then 0 | Run a main slice straight away. 1 is the top slice, 0 is the tenth |
-| R | Repeat the last choice for this kind of file |
+| Any letter | [Search](wheel.md#search-for-a-tool) everything Gyre can do with the file |
+| Ctrl + R | Repeat the last choice for this kind of file |
 | Space | Preview the first file when available |
 | Esc | Close the wheel |
 
-For example, go to **Tools**, find **Rotate** with Left or Right, press Up, move to **Left** and press Enter. To hear the choices before anything happens, use the arrows. The number keys and R act immediately.
+For example, go to **Tools**, find **Rotate** with Left or Right, press Up, move to **Left** and press Enter. To hear the choices before anything happens, use the arrows. The number keys and Ctrl + R act immediately.
 
-During a mouse drag, Tab changes wheels, Space previews the file and Esc cancels. Release the mouse button over the slice to use it.
+During a mouse drag, letters search, Tab changes wheels, Space previews the file and Esc cancels. Release the mouse button over the slice to use it.
 
 ## In the windows
 
@@ -29,6 +30,18 @@ During a mouse drag, Tab changes wheels, Space previews the file and Esc cancels
 - On a slider, **Right** or **Up** increases the value. **Left** or **Down** decreases it. **Page Up** and **Page Down** take larger steps. **Home** and **End** jump to the limits.
 - On a movable row in **Wheel**, hold **Shift** and press **Up** or **Down** to change its place.
 - On **Skins**, use **Left** and **Right** to browse. **Delete** removes an added skin. **Put it back** undoes that.
+
+## While you edit a picture
+
+| Key | What happens |
+|---|---|
+| + and - | A larger or smaller brush. Ctrl with the scroll wheel does the same |
+| Shift, held | The brush does the opposite: it restores instead of erasing |
+| X | Switch between erasing and restoring |
+| Scroll wheel | Zoom in on the pointer |
+| Space, held | Move the picture while you are zoomed in |
+| Ctrl + Z, Ctrl + Y | Undo and redo |
+| Ctrl + S | Save |
 
 ## Change a shortcut
 

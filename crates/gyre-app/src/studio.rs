@@ -36,21 +36,23 @@ const COL: f32 = 372.0;
 const SIDE: f32 = X + COL + 40.0;
 const SMALLEST: (f32, f32) = (1040.0, 680.0);
 const KINDS: [&str; 4] = ["Convert", "Tools", "Actions", "Your own"];
-pub const TABS: [&str; 7] = ["Skins", "Wheel", "Workshop", "Downloads", "Devices", "Modules", "Settings"];
+pub const TABS: [&str; 8] = ["Skins", "Wheel", "Tools", "Workshop", "Downloads", "Devices", "Modules", "Settings"];
 /// The pages there are, without those the company does not want.
 fn tabs() -> Vec<usize> {
     (0..TABS.len()).filter(|t| !match *t { WORKSHOP => policy::off("workshop"), DOWNLOADS => policy::off("downloads"), DEVICES => policy::off("devices"), _ => false }).collect()
 }
 const SKINS: usize = 0;
 const WHEEL: usize = 1;
-const WORKSHOP: usize = 2;
-const DOWNLOADS: usize = 3;
-const DEVICES: usize = 4;
-const MODULES: usize = 5;
+const TOOLS: usize = 2;
+const WORKSHOP: usize = 3;
+const DOWNLOADS: usize = 4;
+const DEVICES: usize = 5;
+const MODULES: usize = 6;
 
 /// A page other windows can point to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Room {
+    Tools,
     Workshop,
     /// With this link in it.
     Downloads(String),
@@ -226,6 +228,7 @@ pub struct Studio {
     modules: modules::Modules,
     page: tune::Page,
     workshop: workshop::Workshop,
+    tools: crate::rooms::tools::Tools,
     downloads: downloads::Downloads,
     devices: devices::Devices,
     /// Skins from the workshop that are being compiled, by the hash of their text.
@@ -289,6 +292,7 @@ impl Studio {
             time: 0.0,
             todo: vec![],
             tab: SKINS,
+            tools: Default::default(),
             changer: changer::Changer::new(at),
             shelf,
             at,
@@ -353,6 +357,7 @@ impl Studio {
         let what = match &to { Room::Workshop => "workshop", Room::Downloads(_) => "downloads", Room::Devices => "devices", _ => "" };
         if policy::off(what) { return self.tell(policy::WORDS.into(), None); }
         match to {
+            Room::Tools => self.tab = TOOLS,
             Room::Workshop => self.tab = WORKSHOP,
             Room::Downloads(url) => {
                 self.tab = DOWNLOADS;
@@ -372,6 +377,9 @@ impl Studio {
 
     /// Files that were dropped on one of the devices are on their way. Gives back what belongs elsewhere.
     pub fn dropped(&mut self, at: (f32, f32), files: Vec<std::path::PathBuf>) -> Option<Vec<std::path::PathBuf>> {
+        if self.tab == TOOLS && self.welcome.is_none() {
+            return self.tools.dropped(at, files).unwrap_or_else(|why| { self.tell(why, None); None });
+        }
         if self.tab != DEVICES || self.welcome.is_some() { return Some(files); }
         self.devices.dropped(at, files)
     }
@@ -740,7 +748,7 @@ impl Studio {
         speak::part(3);
         let step = self.welcome.as_ref().map(|w| w.step);
         // a page as wide as the window has no room for it
-        let wide_page = step.is_none() && self.tab >= WORKSHOP;
+        let wide_page = step.is_none() && self.tab >= TOOLS;
         let shelf = step.map_or(self.tab == SKINS, |s| s == 1);
         self.changer.all &= shelf;
         let grid = self.changer.all;
@@ -823,6 +831,7 @@ impl Studio {
                 wheel: &self.wheel,
                 labels: &labels,
                 ring: &ring,
+                opens: (&[], &[]),
                 page: None,
                 centre: (&centre.0, &centre.1),
                 at,
@@ -907,6 +916,7 @@ impl Studio {
         let sheet = |ui| Sheet { p: &p, ui, font: &now.skin.page.font, ink, paper };
         let side = area(X + slide, 92.0, COL, h - 92.0 - 32.0);
         let full = area(X + slide, 92.0, w - X * 2.0, h - 92.0 - 18.0);
+        let mut wrong = None;
         match (&mut self.welcome, self.tab) {
             (Some(hi), _) => {
                 match hi.paint(&mut sheet(&mut self.ui), area(X + slide, 44.0, COL, h - 44.0 - 32.0)) {
@@ -919,6 +929,9 @@ impl Studio {
                 if let Some(arrange::Act::Page(i)) = self.arrange.paint(&mut sheet(&mut self.ui), side, self.kind) {
                     self.todo.push(Todo::Wheel(i));
                 }
+            }
+            (_, TOOLS) => {
+                if let Some(why) = self.tools.paint(&mut sheet(&mut self.ui), full) { wrong = Some(why); }
             }
             (_, WORKSHOP) => {
                 for a in self.workshop.paint(&mut sheet(&mut self.ui), gpu, full) {
@@ -936,6 +949,7 @@ impl Studio {
             }
         }
         p.lift();
+        if let Some(why) = wrong { self.tell(why, None); }
         self.ui.finish(self.hwnd, &gpu.d2d);
         unsafe {
             let end = gpu.d2d.EndDraw(None, None);
@@ -992,7 +1006,7 @@ impl Studio {
             speak::aloud(|| p.say(&t, FALLBACK, 13.5, 400.0, X + 16.0, a.y + 13.0, COL - 32.0, true, ink, 1.0));
             p.lift();
             if let Some(f) = fix.filter(|_| grown > tall - 6.0) {
-                let b = area(X + 12.0, a.y + grown - 48.0, 146.0, 36.0);
+                let b = area(X + 12.0, a.y + grown - 48.0, (p.wide("Copy fix prompt", 14.0, 620.0) + 34.0).min(COL - 24.0), 36.0);
                 if self.ui.button(p, 110, b, "Copy fix prompt", 1.0, ink, paper) {
                     self.todo.push(Todo::Fix(f));
                 }
@@ -1599,7 +1613,10 @@ pub mod tests {
         gyre_tools::menu::change(Default::default());
 
         // every other page draws, and can be left again
-        for (x, tab) in [(210.0, WORKSHOP), (296.0, DOWNLOADS), (396.0, DEVICES), (476.0, MODULES), (560.0, 6), (74.0, SKINS)] {
+        let mut x = X + 3.0;
+        let ends: Vec<f32> = TABS.iter().map(|t| { x += wide(&h.text, &tr(t), 1.0) + 28.0; x - 24.0 }).collect();
+        for tab in [TOOLS, WORKSHOP, DOWNLOADS, DEVICES, MODULES, 7, SKINS] {
+            let x = ends[tab];
             h.click(x, 50.0);
             assert_eq!(h.s.tab, tab, "at {x}, held {:?}, scale {}", h.s.ui.held, h.s.ui.scale);
             h.frames(4);

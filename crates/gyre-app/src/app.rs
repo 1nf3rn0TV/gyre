@@ -22,7 +22,7 @@ use crate::give::{self, Give};
 use crate::phone::Phone;
 use crate::rename::{self, Rename};
 use crate::tagger::Tagger;
-use crate::news::News;
+use crate::news::{News, Of};
 use crate::notes::{self, Note};
 use crate::setup::{self, Plan};
 use crate::shelf::Shelf;
@@ -64,7 +64,7 @@ const TOGETHER: Duration = Duration::from_millis(180);
 pub enum Event {
     /// Which wheel, and whether the file was shaken instead of a key pressed.
     Key(usize),
-    Typed(u16),
+    Typed(u16, u32),
     Hotkey,
     Esc,
     Press((i32, i32)),
@@ -208,7 +208,7 @@ pub struct App {
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let at = (wp.0 as i32, lp.0 as i32);
     match m {
-        hook::WM_APP_TYPED => send(Event::Typed(wp.0 as u16)),
+        hook::WM_APP_TYPED => send(Event::Typed(wp.0 as u16, lp.0 as u32)),
         WM_HOTKEY => send(Event::Hotkey),
         WM_TIMER => while_moving(None),
         hook::WM_APP_WHEEL_KEY => send(Event::Key(wp.0)),
@@ -409,8 +409,8 @@ impl App {
         match e {
             Event::Key(k) if !self.settings.paused => self.overlay.key(&self.gpu, &self.dress, k)?,
             Event::Key(_) => {}
-            Event::Typed(k) => {
-                if let Some((s, f)) = self.overlay.typed(k) {
+            Event::Typed(k, scan) => {
+                if let Some((s, f)) = self.overlay.typed(k, scan) {
                     if self.overlay.dragging() { self.look_at(f)?; } else { self.act(&s, f)?; }
                 }
             }
@@ -447,6 +447,7 @@ impl App {
                 "load" => self.load_copied()?,
                 "send" => self.send_copied()?,
                 "devices" => send(Event::Room(Room::Devices)),
+                "tools" => send(Event::Room(Room::Tools)),
                 "workshop" => send(Event::Room(Room::Workshop)),
                 w if w.starts_with("module ") => { if let Some(h) = gyre_tools::helper::Helper::by_id(&w[7..]) { send(Event::Room(Room::Module(h))) } }
                 "phone" => { let p = Phone::new(&self.gpu, vec![])?; self.open(p)?; }
@@ -456,6 +457,7 @@ impl App {
                 "qr" => codes::look(),
                 "shelf" => self.shelf(vec![])?,
                 "note" => self.note(None)?,
+                "news" => send(Event::News),
                 _ => self.studio()?,
             },
             Event::Note(f) => self.note(f)?,
@@ -472,6 +474,7 @@ impl App {
             }
             Event::TrayMenu => match shell::tray_menu(self.main, self.settings.paused) {
                 Some(shell::Pick::Open) => self.studio()?,
+                Some(shell::Pick::Tools) => send(Event::Room(Room::Tools)),
                 Some(shell::Pick::Pause) => {
                     self.settings.paused = !self.settings.paused;
                     self.settings.save()?;
@@ -594,13 +597,12 @@ impl App {
                 if !self.cards.iter().any(Card::is_update) { self.card(About::Update)?; }
             }
             Event::News => {
-                let (new, old) = update::whats_new("");
-                self.news(new, old, false)?;
+                self.news(Of::Since(String::new()), false)?;
             }
             Event::Message(n) => self.card(About::Message(n))?,
             Event::Read(n) => {
                 notes::was_read(&n.id);
-                self.news(vec![*n], notes::releases(), false)?;
+                self.news(Of::Message(n), false)?;
             }
             Event::Restart(calm) => {
                 if calm && !self.at_rest() { return Ok(()); }
@@ -1063,16 +1065,16 @@ impl App {
         self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy() && !crate::loads::busy() && !crate::devices::busy()
     }
 
-    fn news(&mut self, new: Vec<Note>, old: Vec<Note>, calm: bool) -> Result<()> {
+    fn news(&mut self, of: Of, calm: bool) -> Result<()> {
         for p in &mut self.panels {
             if let Some(n) = p.news() {
-                n.say(new, old);
+                n.say(of);
                 p.win().show();
                 p.win().stir();
                 return Ok(());
             }
         }
-        let mut p = News::new(&self.gpu, new, old, calm)?;
+        let mut p = News::new(&self.gpu, of, calm)?;
         if !calm { return self.open(p); }
         // it came by itself, so whoever is typing goes on typing
         p.frame(&self.gpu, &self.text, &self.dress)?;
@@ -1090,8 +1092,7 @@ impl App {
         if had && seen != update::HERE {
             self.settings.save()?;
             if notes::version(&seen) < notes::version(update::HERE) {
-                let (new, old) = update::whats_new(&seen);
-                self.news(new, old, true)?;
+                self.news(Of::Since(seen), true)?;
             }
         }
         Ok(())
@@ -1217,7 +1218,7 @@ impl App {
     }
 
     fn idle(&mut self) -> Result<()> {
-        self.overlay.idle(&self.gpu);
+        self.overlay.idle(&self.gpu, &self.dress);
         if self.overlay.on == On::Hidden {
             if let Some(h) = self.peek.take() { send(Event::Closed(h)); }
         }
@@ -1364,7 +1365,7 @@ impl App {
         app.answer();
         let ready = app.ready();
         let handles: Vec<HANDLE> = ready.iter().map(|r| r.1).collect();
-        let pause = if matches!(app.overlay.on, On::Armed(_)) || app.waited.is_some() { 15 } else if ready.is_empty() { INFINITE } else { 1000 };
+        let pause = if app.overlay.waits() || app.waited.is_some() { 15 } else if ready.is_empty() { INFINITE } else { 1000 };
         // the big window rests between two pictures while nobody uses it
         let rest = app.studio.as_ref().filter(|s| s.visible()).map(|s| s.rests()).filter(|r| !r.is_zero());
         let pause = rest.map_or(pause, |r| pause.min(r.as_millis() as u32 + 1));

@@ -87,12 +87,14 @@ pub fn shot(args: &[String]) -> Result<()> {
     let c = Canvas::on(&gpu, &tex)?;
     gpu.clear(&c, [0.0; 4]);
     let centre = arg(args, "--centre").unwrap_or("IMG_2041,to WebP");
+    let windows: Vec<bool> = arg(args, "--window").map_or_else(Vec::new, |v| (0..12).map(|i| v.split(',').any(|n| n.parse() == Ok(i))).collect());
     let far = side as f32;
     draw(&gpu, &text, &c, &Look {
         dress: &dressed,
         wheel: &w,
         labels: &labels,
         ring: more.as_ref().map_or(&[], |m| &m.1),
+        opens: if more.is_some() { (&[], &windows) } else { (&windows, &[]) },
         page: Some((0, 3)),
         centre: centre.split_once(',').unwrap_or((centre, "")),
         at: (side as f32 / 2.0, side as f32 / 2.0),
@@ -153,7 +155,7 @@ pub fn portrait(gpu: &Gpu, skin: Skin, (w, h): (u32, u32)) -> Result<image::RgbI
     let c = Canvas::on(gpu, &tex)?;
     gpu.clear(&c, [0.0, 0.0, 0.0, 1.0]);
     draw(gpu, &text, &c, &Look {
-        dress: &dressed, wheel: &wheel, labels: &labels, ring: &[], page: None, centre: ("IMG_2041", "to PNG"),
+        dress: &dressed, wheel: &wheel, labels: &labels, ring: &[], opens: (&[], &[]), page: None, centre: ("IMG_2041", "to PNG"),
         at: (w as f32 / 2.0, h as f32 / 2.0), radius, time: 23.0, behind: Behind::Ground { reveal: (w + h) as f32 }, picture: None, only: None,
     })?;
     let (px, w, h) = gpu.read(&tex)?;
@@ -328,7 +330,7 @@ pub fn panel(args: &[String]) -> Result<()> {
             use crate::notes::Note;
             let read = |v: &str, d: &str| -> Result<Note> { Ok(Note::read(v, true, d, &std::fs::read_to_string(files.first().context("which note?")?)?)) };
             let old = |v: &str, d: &str| Note { id: v.into(), title: format!("Gyre {v}"), text: String::new(), picture: String::new(), button: None, ..read(v, d).unwrap_or_default() };
-            Box::new(crate::news::News::new(&gpu, vec![read("0.2.0", "27 December 2026")?], vec![old("0.1.0", "26 December 2026")], false)?)
+            Box::new(crate::news::News::new(&gpu, crate::news::Of::These(vec![read("0.2.0", "27 December 2026")?], vec![old("0.1.0", "26 December 2026")]), false)?)
         }
         "give" => Box::new(crate::give::Give::new(&gpu, crate::give::What::Files(files))?),
         "take" => {

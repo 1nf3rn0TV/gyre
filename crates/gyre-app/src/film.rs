@@ -94,6 +94,7 @@ pub fn wheel(args: &[String]) -> Result<()> {
                     dress: d,
                     wheel: &wheel,
                     labels: if shown { &labels } else { &[] },
+                    opens: (&[], &[]),
                     ring: wheel.fan.of.and_then(|i| more.get(&i)).map_or(&[], |l| l),
                     page: None,
                     centre: (&centre.0, &centre.1),

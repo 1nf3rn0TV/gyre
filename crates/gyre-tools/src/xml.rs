@@ -137,7 +137,7 @@ fn parse(src: &str, html: bool) -> El {
             let raw = html && matches!(e.name.as_str(), "script" | "style" | "textarea" | "title" | "noscript" | "xmp");
             if raw && !own {
                 let stop = format!("</{}", e.name);
-                let low = src[i..].as_bytes().windows(stop.len()).position(|w| w.eq_ignore_ascii_case(stop.as_bytes())).map_or(b.len(), |p| i + p);
+                let low = src.as_bytes()[i..].windows(stop.len()).position(|w| w.eq_ignore_ascii_case(stop.as_bytes())).map_or(b.len(), |p| i + p);
                 let mut e = e;
                 let t = &src[i..low];
                 e.kids.push(Node::Text(if e.name == "title" || e.name == "textarea" { unescape(t, true) } else { t.into() }));

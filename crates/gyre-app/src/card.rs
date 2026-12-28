@@ -65,6 +65,8 @@ pub struct Card {
     /// Seconds since the work ended, not counting while the pointer is on the card.
     ended: f32,
     leaving: bool,
+    /// How wide the button is. Some languages need more room.
+    key: f32,
     pub gone: bool,
 }
 
@@ -83,13 +85,13 @@ impl Card {
         let mut wheel = Wheel::new(6, 0.0);
         wheel.still = no_motion();
         let slide = if wheel.still { Spring::at(1.0) } else { Spring::default() };
-        Ok(Card { hwnd, surface, about, row, wheel, slide, keys: crate::ui::Ui::new(scale), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, leaving: false, gone: false })
+        Ok(Card { hwnd, surface, about, row, wheel, slide, keys: crate::ui::Ui::new(scale), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, key: 78.0, leaving: false, gone: false })
     }
 
     fn button(&self) -> D2D_RECT_F {
         let s = self.scale;
         let (r, y) = ((PAD + W - 14.0) * s, (PAD + H / 2.0) * s);
-        D2D_RECT_F { left: r - 78.0 * s, top: y - 19.0 * s, right: r, bottom: y + 19.0 * s }
+        D2D_RECT_F { left: r - self.key * s, top: y - 19.0 * s, right: r, bottom: y + 19.0 * s }
     }
 
     fn over(&self, r: D2D_RECT_F) -> bool {
@@ -248,6 +250,7 @@ impl Card {
 
         let skin = &dress.skin;
         let (ink, paper) = if desk::high_contrast() { desk::system_colours() } else { (skin.page.ink, skin.page.paper) };
+        self.key = (text.line(&tr(face.button), crate::text::FALLBACK, 14.0 * s, 620.0, W * s, false)?.w / s + 30.0).clamp(78.0, W * 0.5);
         let b = self.button();
         let hover = self.over(b);
         let c = self.surface.canvas(gpu)?;

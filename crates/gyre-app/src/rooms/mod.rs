@@ -5,6 +5,7 @@ pub mod devices;
 pub mod downloads;
 pub mod modules;
 pub mod settings;
+pub mod tools;
 pub mod welcome;
 pub mod workshop;
 

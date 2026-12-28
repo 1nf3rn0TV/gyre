@@ -86,7 +86,7 @@ pub fn tr(text: &str) -> Cow<'_, str> {
     if let Some(t) = KNOWN.with_borrow(|k| if k.0 == now { k.1.get(text).cloned() } else { None }) {
         return t.map_or(text.into(), Cow::Owned);
     }
-    let found = pattern(text, open);
+    let found = small(text, whole).or_else(|| pattern(text, open));
     KNOWN.with_borrow_mut(|k| {
         if k.0 != now || k.1.len() > 3000 { *k = (now, HashMap::new()); }
         k.1.insert(text.into(), found.clone());
@@ -94,8 +94,29 @@ pub fn tr(text: &str) -> Cow<'_, str> {
     found.map_or(text.into(), Cow::Owned)
 }
 
+/// "best" in the middle of a sentence is the "Best" of the list.
+fn small(text: &str, whole: &HashMap<Cow<'static, str>, Cow<'static, str>>) -> Option<String> {
+    let mut c = text.chars();
+    let first = c.next().filter(|f| f.is_lowercase())?;
+    let big: String = first.to_uppercase().chain(c).collect();
+    let t = whole.get(&*big)?;
+    let mut c = t.chars();
+    let first = c.next()?;
+    // GIF stays GIF
+    Some(if c.clone().next().is_some_and(char::is_uppercase) { t.to_string() } else { first.to_lowercase().chain(c).collect() })
+}
+
 fn pattern(text: &str, open: &[Pattern]) -> Option<String> {
     let file = is_file(text);
+    // "to WebP, lossless" is "to WebP" and "Lossless". Sizes and formats such as 1280 or 4K stay as they are
+    let pair = || {
+        let (a, b) = text.rsplit_once(", ").filter(|_| !file)?;
+        let whole = &lists().get(now())?.1;
+        let b = whole.get(b).map(|b| b.to_string()).or_else(|| small(b, whole)).or_else(|| (!b.chars().any(char::is_lowercase)).then(|| b.to_string()))?;
+        Some(format!("{}, {b}", tr(a)))
+    };
+    let sure = open.iter().filter(|p| p.sure).any(|p| fill(text, &p.from).is_some());
+    if let Some(t) = if sure { None } else { pair() } { return Some(t); }
     for p in open.iter().filter(|p| p.sure || !file) {
         if let Some(parts) = fill(text, &p.from) {
             let mut o = p.to.clone();
@@ -155,6 +176,14 @@ fn fill<'a>(text: &'a str, pattern: &str) -> Option<Vec<&'a str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_is_translated_inside_a_sentence() {
+        choose("fr");
+        let t = ["to WebP, lossless", "upscale 2x", "to JPG, 80%", "to GIF", "resize, 1280", "resize, 4K"].map(|t| tr(t).into_owned());
+        choose("en");
+        assert_eq!(t, ["en WebP, sans perte", "agrandir 2x", "en JPG, 80%", "en GIF", "taille, 1280", "taille, 4K"]);
+    }
 
     #[test]
     fn every_list_fits_the_english() {

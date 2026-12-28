@@ -24,7 +24,7 @@ pub fn describe(skin: &Skin) -> Result<Json, SkinError> {
         .collect();
     Ok(json!({
         "id": skin.id, "name": skin.name, "author": skin.author, "about": skin.about, "license": skin.license,
-        "label_radius": skin.shape.label_radius, "twist": skin.shape.twist, "open_turn": skin.shape.open_turn,
+        "label_radius": skin.shape.label_radius, "plated": skin.plated(), "plate": skin.shape.plate, "twist": skin.shape.twist, "open_turn": skin.shape.open_turn,
         "ink": hex(skin.page.ink), "paper": hex(skin.page.paper), "page_font": skin.page.font,
         "vars": vars, "shader": gyre_skin::to_web(skin)?, "text": skin.to_text(),
     }))

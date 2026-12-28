@@ -353,6 +353,20 @@ impl Pen<'_> {
     pub fn wide(&self, t: &str, size: f32, weight: f32) -> f32 {
         self.text.line(&tr(t), FALLBACK, size * self.s, weight, 4000.0, false).map_or(0.0, |l| l.w / self.s)
     }
+    /// The same in the middle of a button or a tile. Other languages have longer words: they get a little smaller, and
+    /// what still does not fit ends in dots, so nothing ever reaches over the edge.
+    pub fn inside(&self, t: &str, size: f32, weight: f32, a: Area, pad: f32, c: Rgb, o: f32) {
+        let t = tr(t);
+        let (room, s) = ((a.w - pad * 2.0).max(8.0), self.s);
+        let Ok(l) = self.text.line(&t, FALLBACK, size * s, weight, 4000.0, false) else { return };
+        let fit = room * s / l.w.max(1.0);
+        #[cfg(debug_assertions)]
+        if fit < 1.0 && std::env::var_os("GYRE_TIGHT").is_some() { eprintln!("tight: {t} needs {:.0}, has {room:.0}", l.w / s); }
+        let (x, y) = a.mid();
+        if fit >= 0.84 { return l.middle(self.d, x * s, y * s, fit.min(1.0), c, o); }
+        let size = size * 0.84;
+        if let Ok(l) = self.text.line(&t, FALLBACK, size * s, weight, room * s, false) { l.middle(self.d, x * s, y * s, 1.0, c, o); }
+    }
     pub fn mid(&self, t: &str, size: f32, weight: f32, x: f32, y: f32, c: Rgb, o: f32) {
         let t = tr(t);
         if let Ok(l) = self.text.line(&t, FALLBACK, size * self.s, weight, 4000.0, false) {
@@ -572,6 +586,12 @@ impl Win {
     }
 }
 
+impl Drop for Win {
+    fn drop(&mut self) {
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
 /// A wheel that looks in from the corner of a window. In pixels.
 pub struct Peek<'a> {
     pub dress: &'a Dressed,
@@ -579,12 +599,6 @@ pub struct Peek<'a> {
     pub radius: f32,
     pub from_right: f32,
     pub top: f32,
-}
-
-impl Drop for Win {
-    fn drop(&mut self) {
-        let _ = unsafe { DestroyWindow(self.hwnd) };
-    }
 }
 
 /// The window's own bar follows the skin.
@@ -1257,7 +1271,7 @@ impl Ui {
         p.wash(b, r, false, &[(0.0, of(lit, t.lit), 1.0), (1.0, of(deep, t.deep), 1.0)]);
         p.glow(b, r, (self.input.at.0.clamp(b.x, b.x + b.w), self.input.at.1.clamp(b.y, b.y + b.h)), 74.0, of(ink, mix(t.lit, WHITE, 0.35)), glow * (0.10 + 0.34 * solid));
         p.rim(b, r, 1.0, WHITE, if dark || solid > 0.5 { 0.16 + 0.16 * solid } else { 0.7 }, 0.03);
-        p.mid(label, if a.h > 44.0 { 15.5 } else { 14.0 }, 620.0, b.x + b.w / 2.0, b.y + b.h / 2.0, of(ink, t.text), 1.0);
+        p.inside(label, if a.h > 44.0 { 15.5 } else { 14.0 }, 620.0, b, 10.0, of(ink, t.text), 1.0);
         click
     }
 
@@ -1525,6 +1539,11 @@ impl Ui {
 
     /// A list in a column, with one marker that glides to the one in use.
     pub fn column(&mut self, p: &Pen, id: u32, a: (f32, f32, f32), names: &[&str], at: usize, ink: Rgb) -> Option<usize> {
+        self.column_from(p, id, a, names, at, ink, 14.0)
+    }
+    /// The same with the names further in, so that something fits in front of them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn column_from(&mut self, p: &Pen, id: u32, a: (f32, f32, f32), names: &[&str], at: usize, ink: Rgb, inset: f32) -> Option<usize> {
         let (x, y, w) = a;
         let row = 40.0;
         let my = self.flow(id, at as f32 * row, 330.0, 30.0);
@@ -1536,7 +1555,7 @@ impl Ui {
             let (over, _, click) = self.touch(id + 10 + i as u32, r);
             self.one_of(id.max(1), i == at, false);
             let g = self.flow(id + 200 + i as u32, (over || i == at) as i32 as f32, 300.0, 30.0).clamp(0.0, 1.0);
-            p.say(n, FALLBACK, 14.5, 600.0, x + 14.0, r.y + 8.5, w - 20.0, false, ink, 0.80 + 0.20 * g);
+            p.say(n, FALLBACK, 14.5, 600.0, x + inset, r.y + 8.5, w - inset - 6.0, false, ink, 0.80 + 0.20 * g);
             if click && i != at { picked = Some(i); }
         }
         picked

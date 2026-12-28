@@ -412,6 +412,7 @@ pub fn remove_tray(hwnd: HWND) {
 
 pub enum Pick {
     Open,
+    Tools,
     Pause,
     Menu,
     Start,
@@ -451,6 +452,7 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
         let line = || AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = add(1, "Open Gyre", false);
         let _ = SetMenuDefaultItem(m, 1, 0);
+        let _ = add(15, "Tools", false);
         let _ = add(7, "Shelf", false);
         let _ = add(9, "New sticky note", false);
         for (id, name, what) in [(12, "Download what I copied", "load"), (13, "Send what I copied", "send"), (14, "Connect a phone", "phone")] {
@@ -487,6 +489,7 @@ pub fn tray_menu(hwnd: HWND, paused: bool) -> Option<Pick> {
             12 => Some(Pick::Load),
             13 => Some(Pick::Send),
             14 => Some(Pick::Phone),
+            15 => Some(Pick::Tools),
             6 => Some(Pick::Quit),
             _ => None,
         }

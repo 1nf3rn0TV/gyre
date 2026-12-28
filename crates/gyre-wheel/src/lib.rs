@@ -22,6 +22,10 @@ impl Spring {
         self.v += ((to - self.x) * stiffness - self.v * damping) * dt;
         self.x += self.v * dt;
     }
+    /// Light comes on at once and goes out softly, so the hand never waits for it.
+    pub fn glow(&mut self, on: bool, dt: f32) {
+        if on { self.step(1.0, 1500.0, 66.0, dt) } else { self.step(0.0, 330.0, 27.0, dt) }
+    }
     pub fn snap(&mut self, to: f32) {
         *self = Spring::at(to);
     }
@@ -64,6 +68,8 @@ pub const FAN_EDGE: f32 = 1.05;
 const FAN_MIDDLE: f32 = 1.36;
 /// Resting this long on a slice opens its ring. Moving outwards opens it at once.
 const REST: f32 = 0.13;
+/// A wheel lights up what is picked from here on, while it still opens.
+const AWAKE: f32 = 0.08;
 
 impl Fan {
     /// How many blades the bent wheel has. A few choices still get blades of a normal width.
@@ -111,6 +117,7 @@ pub struct Wheel {
     /// Where the pointer was, and how fast it goes, in wheel units a second.
     last: Option<(f32, f32)>,
     pace: (f32, f32),
+    brisk: f32,
     pub progress: Spring,
     /// Progress reported by the work, 0 to 1.
     pub goal: f32,
@@ -139,6 +146,7 @@ impl Wheel {
             keyed: None,
             last: None,
             pace: (0.0, 0.0),
+            brisk: 0.0,
             progress: Spring::default(),
             goal: 0.0,
             since: 0.0,
@@ -209,6 +217,8 @@ impl Wheel {
             let k = 1.0 - (-dt / 0.04).exp();
             self.pace.0 += ((x - a) / dt - self.pace.0) * k;
             self.pace.1 += ((y - b) / dt - self.pace.1) * k;
+            // the speed right now: once the hand stops, nothing may hold the pick back
+            self.brisk += ((x - a).hypot(y - b) / dt - self.brisk) * (1.0 - (-dt / 0.008).exp());
         }
         self.last = Some((x, y));
     }
@@ -216,7 +226,7 @@ impl Wheel {
     /// Is the pointer on its way from an open slice to a choice on its ring? It has to go outwards, or be quick.
     fn leaving(&self, x: f32, y: f32) -> bool {
         let speed = self.pace.0.hypot(self.pace.1);
-        if speed < 0.4 {
+        if self.brisk < 0.6 || speed < 0.05 {
             return false;
         }
         let (ux, uy) = (self.pace.0 / speed, self.pace.1 / speed);
@@ -224,7 +234,7 @@ impl Wheel {
         // where it crosses the ring if it goes on like this
         let far = (out * out - r * r + FAN_MIDDLE * FAN_MIDDLE).max(0.0).sqrt() - out;
         let at = self.fan.place(x + ux * far, y + uy * far, self.count, self.twist);
-        at > -0.95 && at < self.fan.count as f32 - 0.05 && (out > 0.5 * r || speed > 2.5)
+        at > -0.95 && at < self.fan.count as f32 - 0.05 && (out > 0.5 * r || self.brisk > 2.5)
     }
 
     fn unfold(&mut self, slice: usize) {
@@ -285,13 +295,12 @@ impl Wheel {
         let d = dt.min(0.05) / n as f32;
         for _ in 0..n {
             if stays {
-                self.fan.open.step(1.0, 260.0, 22.0, d);
+                self.fan.open.step(1.0, 480.0, 31.0, d);
             } else {
                 self.fan.open.step(0.0, 620.0, 50.0, d);
             }
             for (i, h) in self.fan.heat.iter_mut().enumerate() {
-                let hot = self.fan.picked == Some(i) && self.fan.open.x > 0.4;
-                h.step(hot as u8 as f32, 360.0, 27.0, d);
+                h.glow(self.fan.picked == Some(i) && self.fan.open.x > AWAKE, d);
             }
         }
     }
@@ -343,20 +352,77 @@ impl Wheel {
             for _ in 0..2 {
                 let d = d * self.quick / 2.0;
                 if self.phase == Phase::Closing {
-                    self.open.step(0.0, 260.0, 30.0, d);
+                    self.open.step(0.0, 420.0, 38.0, d);
                 } else {
-                    self.open.step(open, 190.0, 18.5, d);
+                    self.open.step(open, 480.0, 31.0, d);
                 }
             }
             self.mouse_on.step(on, 70.0, 16.0, d);
-            self.mouse[0].step(x, 320.0, 32.0, d);
-            self.mouse[1].step(y, 320.0, 32.0, d);
+            self.mouse[0].step(x, 3000.0, 106.0, d);
+            self.mouse[1].step(y, 3000.0, 106.0, d);
             self.progress.step(goal, 90.0, 19.0, d);
             for (i, h) in self.heat.iter_mut().enumerate() {
-                let hot = self.picked == Some(i) && (self.open.x > 0.45 || self.phase != Phase::Open);
-                h.step(hot as u8 as f32, 330.0, 27.0, d);
+                h.glow(self.picked == Some(i) && (self.open.x > AWAKE || self.phase != Phase::Open), d);
             }
         }
+    }
+
+    /// How much larger a wheel is when it has many slices, so each one keeps room for its name.
+    pub fn grown(count: usize) -> f32 {
+        1.0 + 0.055 * count.clamp(8, MAX_SLICES).saturating_sub(8) as f32
+    }
+
+    /// Is this place on slice `i` of the open wheel, or on that choice of its ring, and this far from every edge?
+    pub fn holds(&self, ring: bool, i: usize, x: f32, y: f32, gap: f32) -> bool {
+        let r = x.hypot(y);
+        if ring {
+            let off = (self.fan.place(x, y, self.count, self.twist) - i as f32).abs();
+            // half a choice is this wide out here
+            let half = TAU / self.fan.sides() as f32 / 4.0 * r;
+            return r > FAN_EDGE + 0.02 + gap && r < 1.54 - gap && half * (1.0 - 2.0 * off) > gap;
+        }
+        let w = TAU / self.count.max(1) as f32;
+        let a = x.atan2(y) + self.twist * (r.min(1.0) - 0.7) - i as f32 * w;
+        let off = (a - TAU * (a / TAU).round()).abs();
+        r > 0.40 + gap && r < 0.90 - gap && (w / 2.0 - off) * r > gap
+    }
+
+    /// How far to move a name sideways so it stands in the middle of its slice. Curved slices reach much further to
+    /// one side than to the other.
+    pub fn seat(&self, ring: bool, i: usize, (x, y): (f32, f32), h: f32, gap: f32) -> f32 {
+        const FAR: f32 = 0.15;
+        if self.count < 3 && !ring { return 0.0; }
+        let free = |side: f32| {
+            let mut t = 0.0;
+            while t < 0.6 && [-0.5, 0.0, 0.5].iter().all(|v| self.holds(ring, i, x + side * (t + 0.01), y + v * h, gap)) { t += 0.01; }
+            t
+        };
+        ((free(1.0) - free(-1.0)) / 2.0).clamp(-FAR, FAR)
+    }
+
+    /// How large a box of this size can be drawn around a place on a slice without touching its edges, 1 at most.
+    pub fn room(&self, ring: bool, i: usize, (x, y): (f32, f32), (w, h): (f32, f32), gap: f32) -> f32 {
+        let fits = |s: f32| {
+            let (a, b) = (w * s / 2.0, h * s / 2.0);
+            [(-1.0, -1.0), (-0.5, -1.0), (0.0, -1.0), (0.5, -1.0), (1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0), (-0.5, 1.0), (-1.0, 1.0), (-1.0, 0.0)]
+                .into_iter().all(|(u, v)| self.holds(ring, i, x + u * a, y + v * b, gap))
+        };
+        if fits(1.0) { return 1.0; }
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..7 {
+            let m = (lo + hi) / 2.0;
+            if fits(m) { lo = m } else { hi = m }
+        }
+        lo
+    }
+
+    /// The same wheel once it stands open, for finding out where things will be.
+    pub fn settled(&self) -> Wheel {
+        let mut w = self.clone();
+        (w.open, w.fan.open) = (Spring::at(1.0), Spring::at(1.0));
+        w.heat = [Spring::default(); MAX_SLICES];
+        w.fan.heat = [Spring::default(); MAX_SLICES];
+        w
     }
 
     /// Where slice text goes, how strongly it shows, and how picked it is.
@@ -364,7 +430,7 @@ impl Wheel {
         let h = self.heat[i].x;
         let a = i as f32 / self.count.max(1) as f32 * TAU - (1.0 - self.open.x) * open_turn;
         let r = label_radius * (0.55 + 0.45 * self.open.x) + 0.045 * h;
-        (a.sin() * r, a.cos() * r, ((self.open.x - 0.45) / 0.4).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
+        (a.sin() * r, a.cos() * r, ((self.open.x - 0.25) / 0.45).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
     }
 
     /// The same for a choice on the outer ring.
@@ -375,7 +441,7 @@ impl Wheel {
         let w = TAU / f.sides() as f32;
         let b = (i as f32 - (f.count as f32 - 1.0) / 2.0) * w - self.twist * (label_radius - 0.7) - (1.0 - open) * open_turn;
         let (a, r) = (b / 2.0 + f.middle(self.count, self.twist), (q.max(0.0) / FAN_BEND).sqrt());
-        (a.sin() * r, a.cos() * r, ((open - 0.45) / 0.4).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
+        (a.sin() * r, a.cos() * r, ((open - 0.25) / 0.45).clamp(0.0, 1.0), h.clamp(0.0, 1.0))
     }
 }
 
@@ -426,6 +492,64 @@ mod tests {
             w.step(1.0 / 120.0, x, y);
         }
         assert!((w.open.x - 1.0).abs() < 0.01 && w.heat[2].x > 0.99 && w.heat[3].x.abs() < 0.01);
+    }
+
+    #[test]
+    fn a_flick_right_after_the_key_lights_its_slice_at_once() {
+        let mut w = Wheel::new(8, 1.15);
+        let (x, y) = on(2, 8, 0.7);
+        for _ in 0..10 {
+            w.step(1.0 / 100.0, x, y);
+        }
+        assert!(w.heat[2].x > 0.75, "a tenth of a second after it appeared, got {}", w.heat[2].x);
+        // and an open wheel follows the hand
+        for _ in 0..60 { w.step(1.0 / 100.0, x, y); }
+        let (x, y) = on(5, 8, 0.7);
+        for _ in 0..5 {
+            w.step(1.0 / 100.0, x, y);
+        }
+        assert!(w.heat[5].x > 0.65 && w.mouse[0].x < -0.2, "{} {}", w.heat[5].x, w.mouse[0].x);
+    }
+
+    #[test]
+    fn a_name_that_fits_stays_inside_its_slice() {
+        for twist in [0.0, 1.15] {
+            for n in 1..=MAX_SLICES {
+                let mut w = Wheel::new(n, twist);
+                w.offer(vec![n; n]);
+                (w.fan.of, w.fan.count) = (Some(0), n);
+                let w = w.settled();
+                for i in 0..n {
+                    for ring in [false, true] {
+                        let (x, y, ..) = if ring { w.fan_label(i, 0.73, 1.7) } else { w.label(i, 0.73, 1.7) };
+                        let before = w.room(ring, i, (x, y), (0.7, 0.09), 0.02);
+                        let x = x + w.seat(ring, i, (x, y), 0.09, 0.02);
+                        let s = w.room(ring, i, (x, y), (0.7, 0.09), 0.02);
+                        assert!(s > before - 0.04, "slice {i} of {n}, ring {ring}, twist {twist} lost room: {before} to {s}");
+                        assert!(s > 0.25, "slice {i} of {n}, ring {ring}, twist {twist} has room for {s}");
+                        if !ring && n > 1 {
+                            for side in [-1.0, 1.0] {
+                                assert_eq!(slice_at(x + side * s * 0.35, y, n, twist), Some(i));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_flick_over_an_open_ring_lights_where_it_stops() {
+        for (twist, of, to) in [(1.15, 0, 3), (0.0, 1, 4), (1.15, 6, 1)] {
+            let mut w = Wheel::new(8, twist);
+            w.offer([9; 8]);
+            let (x, y) = on(of, 8, 0.9);
+            for _ in 0..60 { w.step(1.0 / 120.0, x, y); }
+            assert_eq!(w.fan.of, Some(of));
+            let (x, y) = on(to, 8, 0.72);
+            for _ in 0..6 { w.step(1.0 / 120.0, x, y); }
+            assert_eq!(w.picked, slice_at(x, y, 8, twist), "0.05 s after the hand stopped, twist {twist}");
+        }
     }
 
     #[test]
