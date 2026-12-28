@@ -151,12 +151,13 @@ def winget(v, files, folder):
     """The three files that the list of WinGet wants: https://github.com/microsoft/winget-pkgs"""
     top = f"PackageIdentifier: Yume.Gyre\nPackageVersion: {v}\n"
     end = lambda kind: f"ManifestType: {kind}\nManifestVersion: 1.10.0\n"
+    schema = lambda kind: f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json\n\n"
     each = "".join(f"""- Architecture: {a}
   InstallerUrl: {f['exe']['url']}
   InstallerSha256: {f['exe']['sha256'].upper()}
 """ for a, f in files.items())
-    write(f"{folder}/Yume.Gyre.yaml", top + "DefaultLocale: en-US\n" + end("version"))
-    write(f"{folder}/Yume.Gyre.installer.yaml", top + f"""MinimumOSVersion: 10.0.18362.0
+    write(f"{folder}/Yume.Gyre.yaml", schema("version") + top + "DefaultLocale: en-US\n" + end("version"))
+    write(f"{folder}/Yume.Gyre.installer.yaml", schema("installer") + top + f"""MinimumOSVersion: 10.0.18362.0
 InstallerType: exe
 Scope: user
 InstallModes: [interactive, silent]
@@ -168,7 +169,7 @@ UpgradeBehavior: install
 ReleaseDate: {datetime.date.today()}
 Installers:
 {each}""" + end("installer"))
-    write(f"{folder}/Yume.Gyre.locale.en-US.yaml", top + f"""PackageLocale: en-US
+    write(f"{folder}/Yume.Gyre.locale.en-US.yaml", schema("defaultLocale") + top + f"""PackageLocale: en-US
 Publisher: Yume
 PublisherUrl: https://github.com/1nf3rn0TV
 PackageName: Gyre
