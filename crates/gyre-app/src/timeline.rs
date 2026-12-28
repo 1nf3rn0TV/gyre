@@ -75,6 +75,12 @@ pub struct Timeline {
     small: Pictures,
     error: Option<String>,
     copy: crate::clip::CopyKey,
+    /// How far the red line still is from where it belongs, after a jump.
+    lag: f64,
+    /// Where the film has to go next. It gets one place at a time, or it would never arrive while the hand moves.
+    want: Option<f64>,
+    /// The part of the time that will be seen, when the zoom has come to rest.
+    aim: (f64, f64),
 }
 
 /// 75.5 as 1:15.50.
@@ -119,17 +125,31 @@ impl Timeline {
         later(move || { let _ = s.send(av::probe(&f).map_err(|e| jobs::plain(&e))); });
         let ways = if kind == Kind::Gif { vec![Way::Keep, Way::Cut] } else { vec![Way::Keep, Way::Cut, Way::Bleep] };
         let way = match what { "cut" => 1, "bleep" => 2, _ => 0 };
-        Ok(Timeline { win, file, slice: slice.clone(), rest, kind, source, about: Some(r), probe: None, reel: reel_in, waves: None, wave: vec![], ways, way, parts: vec![], picked: None, at: 0.0, playing: false, hold: 0.0, long: 0.0, view: (0.0, 1.0), grab: None, small: Pictures::default(), error: None, copy: Default::default() })
+        Ok(Timeline { win, file, slice: slice.clone(), rest, kind, source, about: Some(r), probe: None, reel: reel_in, waves: None, wave: vec![], ways, way, parts: vec![], picked: None, at: 0.0, playing: false, hold: 0.0, long: 0.0, view: (0.0, 1.0), grab: None, small: Pictures::default(), error: None, copy: Default::default(), lag: 0.0, want: None, aim: (0.0, 1.0) })
     }
 
     fn way(&self) -> Way {
         self.ways[self.way.min(self.ways.len() - 1)]
     }
 
+    /// Go to this moment. The red line glides there.
     fn seek(&mut self, t: f64) {
+        let from = self.at;
+        self.follow(t);
+        self.lag += from - self.at;
+    }
+    /// The same for the hand: the line is exactly under it.
+    fn follow(&mut self, t: f64) {
         self.at = t.clamp(0.0, self.long);
         self.hold = 0.12;
-        if let Source::Film(f) = &mut self.source { f.seek(self.at); }
+        self.want = Some(self.at);
+    }
+    /// Hand the newest place to the film as soon as it has arrived at the last one.
+    fn steer(&mut self) {
+        match &mut self.source {
+            Source::Film(f) => if f.ready() && f.settled() { if let Some(t) = self.want.take() { f.seek(t); } },
+            _ => self.want = None,
+        }
     }
     fn play(&mut self, on: bool) {
         if on {
@@ -187,7 +207,7 @@ impl Panel for Timeline {
             match r {
                 Ok(p) => {
                     self.long = p.seconds.max(0.0);
-                    self.view = (0.0, self.long);
+                    (self.view, self.aim) = ((0.0, self.long), (0.0, self.long));
                     if self.way() == Way::Keep { self.parts = vec![(0.0, self.long)]; }
                     if p.sound.is_none() {
                         self.ways.retain(|w| *w != Way::Bleep);
@@ -221,6 +241,7 @@ impl Panel for Timeline {
 
         let page = &dress.skin.page;
         let (ink, paper) = colours(page);
+        self.steer();
         let shown = self.picture(gpu);
         let (p, w, h) = self.win.begin(gpu, text, dress)?;
         let dt = self.win.ui.dt;
@@ -228,7 +249,12 @@ impl Panel for Timeline {
         self.hold = (self.hold - dt).max(0.0);
         if self.playing {
             match &self.source {
-                Source::Film(f) if self.hold <= 0.0 => { self.at = f.time(); if !f.playing() && self.at >= self.long - 0.1 { self.playing = false; } }
+                Source::Film(f) if self.hold <= 0.0 && self.want.is_none() && f.settled() => {
+                    // the clock of the player goes in small steps. The line runs on by itself and lets the clock correct it
+                    let (now, on) = (f.time(), self.at + if f.playing() && !f.waits() { dt as f64 * f.pace() } else { 0.0 });
+                    self.at = if (now - on).abs() > 0.25 || self.win.ui.still { now } else { on + (now - on) * (1.0 - (-dt as f64 * 7.0).exp()) }.min(self.long);
+                    if !f.playing() && self.at >= self.long - 0.1 { self.playing = false; }
+                }
                 Source::Reel(_) => { self.at += dt as f64; if self.at >= self.long { self.at = 0.0; } }
                 _ => {}
             }
@@ -238,6 +264,10 @@ impl Panel for Timeline {
                 Way::Cut => if let Some((_, b)) = tidy.iter().find(|r| self.at >= r.0 && self.at < r.1 - 0.02).copied() { if b >= self.long - 0.05 { self.play(false); } else { self.seek(b); } }
                 Way::Bleep => {}
             }
+        }
+        self.lag = if self.win.ui.still || self.lag.abs() < 1e-4 { 0.0 } else { self.lag * (-dt as f64 * 20.0).exp() };
+        for (v, to) in [(&mut self.view.0, self.aim.0), (&mut self.view.1, self.aim.1)] {
+            *v = if self.win.ui.still || (*v - to).abs() < self.long * 1e-5 { to } else { to + (*v - to) * (-dt as f64 * 21.0).exp() };
         }
         if let Source::Film(f) = &self.source {
             f.mute(self.way() == Way::Bleep && self.parts.iter().any(|r| self.at >= r.0 && self.at < r.1));
@@ -313,11 +343,61 @@ impl Panel for Timeline {
         let mt = (v0 + (ui.input.at.0 - strip.x) as f64 / k).clamp(0.0, self.long);
         if over && ui.input.turn != 0.0 && self.long > 0.0 {
             let turn = std::mem::take(&mut ui.input.turn) as f64;
-            let span = v1 - v0;
-            let (a, s) = if shift { (v0 - turn * span * 0.15, span) } else { let s = (span * 0.8f64.powf(turn)).clamp(0.4f64.min(self.long), self.long); (mt - (mt - v0) * s / span, s) };
+            let (v0, v1) = self.aim;
+            let (span, f) = (v1 - v0, ((ui.input.at.0 - strip.x) / strip.w) as f64);
+            // what is under the pointer stays under it
+            let (a, s) = if shift { (v0 - turn * span * 0.15, span) } else { let s = (span * 0.8f64.powf(turn)).clamp(0.4f64.min(self.long), self.long); (v0 + f * (span - s), s) };
             let a = a.clamp(0.0, self.long - s);
-            self.view = (a, a + s);
+            self.aim = (a, a + s);
         }
+        // the hand comes first, so that everything is drawn where it is now
+        let keep = self.ways[self.way] == Way::Keep;
+        let mut near = None;
+        for (i, q) in self.parts.iter().enumerate() {
+            for (end, e) in [(true, to_x(q.0)), (false, to_x(q.1))] {
+                if e >= strip.x - 3.0 && e <= strip.x + strip.w + 3.0 && (ui.input.at.0 - e).abs() < 11.0 && strip.grow(6.0).has(ui.input.at) { near = Some((i, end)); }
+            }
+        }
+        if near.is_some() || matches!(self.grab, Some(Grab::End(..))) { ui.cursor = Some(IDC_SIZEWE); } else if over { ui.hand = true; }
+        let (mut to, mut fresh) = (None, false);
+        if ui.input.hit && over && ui.held.is_none() && self.long > 0.0 {
+            ui.held = Some(900);
+            self.grab = Some(match near {
+                Some((i, e)) => { self.picked = Some(i); Grab::End(i, e) }
+                None => {
+                    self.picked = self.parts.iter().position(|q| mt >= q.0 && mt <= q.1).filter(|_| !keep);
+                    if keep || self.picked.is_some() || ui.input.at.1 < strip.y { Grab::Scrub } else { Grab::New(mt) }
+                }
+            });
+            to = Some(mt);
+            fresh = true;
+        }
+        if ui.input.down {
+            match self.grab {
+                Some(Grab::Scrub) => to = Some(mt),
+                Some(Grab::End(i, start)) => if let Some(q) = self.parts.get_mut(i) {
+                    if start { q.0 = mt.min(q.1 - LEAST).max(0.0); } else { q.1 = mt.max(q.0 + LEAST); }
+                    to = Some(if start { q.0 } else { q.1 });
+                },
+                Some(Grab::New(from)) => if (mt - from).abs() * k > 5.0 {
+                    self.parts.push((from.min(mt), from.max(mt)));
+                    self.picked = Some(self.parts.len() - 1);
+                    self.grab = Some(Grab::End(self.parts.len() - 1, mt < from));
+                },
+                None => {}
+            }
+        } else {
+            self.grab = None;
+        }
+        if ui.input.other && over && !keep { if let Some(i) = self.parts.iter().position(|q| mt >= q.0 && mt <= q.1) { self.parts.remove(i); self.picked = None; } }
+
+        if let Some(t) = to {
+            if self.playing && self.grab.is_some() { self.play(false); }
+            // the first touch glides there, after that the line is under the hand
+            if fresh { self.seek(t) } else { self.follow(t) }
+        }
+        let mut to = None;
+        let ui = &mut self.win.ui;
         // seconds above it
         let step = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0].into_iter().find(|s| s * k > 74.0).unwrap_or(7200.0);
         if self.long > 0.0 {
@@ -377,59 +457,24 @@ impl Panel for Timeline {
             Way::Bleep => self.parts.iter().for_each(|q| shade(q.0.min(q.1), q.0.max(q.1), red, 0.52)),
         }
         p.lift();
-        let keep = self.ways[self.way] == Way::Keep;
-        let mut near = None;
         for (i, q) in self.parts.iter().enumerate() {
             let (l, r) = (to_x(q.0), to_x(q.1));
             let on = keep || self.picked == Some(i);
             if on { p.veil_across(area(strip.x - 1.5, strip.y - 3.0, strip.w + 3.0, strip.h + 6.0)); p.ring(area(l, strip.y, r - l, strip.h), 6.0, 2.5, ink, 1.0); p.lift(); }
-            for (end, e) in [(true, l), (false, r)] {
+            for e in [l, r] {
                 if e < strip.x - 3.0 || e > strip.x + strip.w + 3.0 { continue; }
                 p.fill(area(e - 5.0, strip.y - 3.0, 10.0, strip.h + 6.0), 5.0, ink, 1.0);
                 p.fill(area(e - 1.0, strip.y + strip.h / 2.0 - 9.0, 2.0, 18.0), 1.0, paper, 0.9);
-                if (ui.input.at.0 - e).abs() < 11.0 && strip.grow(6.0).has(ui.input.at) { near = Some((i, end)); }
             }
         }
         // where it plays
         if self.long > 0.0 {
-            let hx = to_x(self.at);
+            let hx = to_x(self.at + self.lag);
             if hx >= strip.x - 1.0 && hx <= strip.x + strip.w + 1.0 {
                 p.fill(area(hx - 1.2, strip.y - 14.0, 2.4, strip.h + 18.0), 1.2, red, 1.0);
                 p.dot(hx, strip.y - 14.0, 6.0, red, 1.0);
             }
         }
-        if near.is_some() || matches!(self.grab, Some(Grab::End(..))) { ui.cursor = Some(IDC_SIZEWE); } else if over { ui.hand = true; }
-        let mut to = None;
-        if ui.input.hit && over && ui.held.is_none() && self.long > 0.0 {
-            ui.held = Some(900);
-            self.grab = Some(match near {
-                Some((i, e)) => { self.picked = Some(i); Grab::End(i, e) }
-                None => {
-                    self.picked = self.parts.iter().position(|q| mt >= q.0 && mt <= q.1).filter(|_| !keep);
-                    if keep || self.picked.is_some() || ui.input.at.1 < strip.y { Grab::Scrub } else { Grab::New(mt) }
-                }
-            });
-            to = Some(mt);
-        }
-        if ui.input.down {
-            match self.grab {
-                Some(Grab::Scrub) => to = Some(mt),
-                Some(Grab::End(i, start)) => if let Some(q) = self.parts.get_mut(i) {
-                    if start { q.0 = mt.min(q.1 - LEAST).max(0.0); } else { q.1 = mt.max(q.0 + LEAST); }
-                    to = Some(if start { q.0 } else { q.1 });
-                },
-                Some(Grab::New(from)) => if (mt - from).abs() * k > 5.0 {
-                    self.parts.push((from.min(mt), from.max(mt)));
-                    self.picked = Some(self.parts.len() - 1);
-                    self.grab = Some(Grab::End(self.parts.len() - 1, mt < from));
-                },
-                None => {}
-            }
-        } else {
-            self.grab = None;
-        }
-        if ui.input.other && over && !keep { if let Some(i) = self.parts.iter().position(|q| mt >= q.0 && mt <= q.1) { self.parts.remove(i); self.picked = None; } }
-
         // what to do, and done
         let names: Vec<&str> = self.ways.iter().map(|w| match w { Way::Keep => "Keep a part", Way::Cut => "Take parts out", Way::Bleep => "Bleep" }).collect();
         let (seg, new) = ui.segments(&p, 20, x, h - 54.0, 38.0, &names, self.way, ink, paper, None);
@@ -464,10 +509,10 @@ impl Panel for Timeline {
                 _ => {}
             }
         }
-        if let Some(t) = to { if self.playing && self.grab.is_some() { self.play(false); } self.seek(t); }
+        if let Some(t) = to { self.seek(t); }
         if toggle { self.play(!self.playing); }
         self.win.end(gpu)?;
-        self.win.lively = self.copy.lively() || self.playing || self.about.is_some() || self.reel.is_some() || self.waves.is_some() || self.small.busy() || self.hold > 0.0 || matches!(&self.source, Source::Film(f) if !f.ready()) || matches!(&self.source, Source::Still { coming: Some(_), .. });
+        self.win.lively = self.copy.lively() || self.playing || self.about.is_some() || self.reel.is_some() || self.waves.is_some() || self.small.busy() || self.hold > 0.0 || self.want.is_some() || self.lag != 0.0 || self.view != self.aim || matches!(&self.source, Source::Film(f) if !f.settled()) || matches!(&self.source, Source::Film(f) if !f.ready()) || matches!(&self.source, Source::Still { coming: Some(_), .. });
         if copy { self.copy.start(ready.clone().unwrap_or_default(), &self.rest, &self.slice, "Cut", vec![self.file.clone()]); }
         if let (true, Some(mut r)) = (save, ready) {
             r.0.extend(self.rest.0.clone());
@@ -492,6 +537,57 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The red line and the end of a part are under the hand in the very picture that hears of it.
+    #[test]
+    fn everything_is_under_the_hand() {
+        use crate::ui::Heard;
+        let gpu = Gpu::new().unwrap();
+        let text = Text::new().unwrap();
+        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let mut t = Timeline::new(&gpu, vec!["nothing.wav".into()], "trim", &Slice::default(), Recipe::default()).unwrap();
+        (t.about, t.long, t.view, t.aim, t.parts) = (None, 10.0, (0.0, 10.0), (0.0, 10.0), vec![(0.0, 10.0)]);
+        let k = t.win.ui.scale;
+        t.frame(&gpu, &text, &dress).unwrap();
+        let (w, h) = (t.win.surface.size.0 as f32 / k, t.win.surface.size.1 as f32 / k);
+        // the place of a moment, and the way back
+        let x = |s: f32| ((20.0 + s / 10.0 * (w - 40.0)) * k).round() as i32;
+        let of = |x: i32| ((x as f32 / k - 20.0) / (w - 40.0) * 10.0) as f64;
+        let y = ((h - 66.0 - 18.0 - 20.0) * k) as i32;
+        t.win.hear(Heard::Move(x(5.0), y));
+        t.win.hear(Heard::Down);
+        t.frame(&gpu, &text, &dress).unwrap();
+        assert!((t.at - of(x(5.0))).abs() < 0.02, "{}", t.at);
+        for s in [5.4, 6.1, 7.7, 7.9, 3.0] {
+            let lag = t.lag.abs();
+            t.win.hear(Heard::Move(x(s), y));
+            t.frame(&gpu, &text, &dress).unwrap();
+            assert!((t.at - of(x(s))).abs() < 0.02, "the line is at {} and the hand at {s}", t.at);
+            assert!(t.lag.abs() <= lag, "only the first touch glides");
+        }
+        t.win.hear(Heard::Up);
+        t.frame(&gpu, &text, &dress).unwrap();
+        // the end of the part, taken by its handle
+        t.win.hear(Heard::Move(x(10.0), y));
+        t.win.hear(Heard::Down);
+        t.frame(&gpu, &text, &dress).unwrap();
+        t.win.hear(Heard::Move(x(8.0), y));
+        t.frame(&gpu, &text, &dress).unwrap();
+        assert!((t.parts[0].1 - of(x(8.0))).abs() < 0.02, "{:?}", t.parts);
+        t.win.hear(Heard::Up);
+        // one turn of the wheel: the zoom begins at once, ends where it should, and what is under the pointer stays there
+        t.win.hear(Heard::Move(x(4.0), y));
+        t.frame(&gpu, &text, &dress).unwrap();
+        t.win.hear(Heard::Turn(1.0));
+        t.frame(&gpu, &text, &dress).unwrap();
+        for _ in 0..90 {
+            std::thread::sleep(std::time::Duration::from_millis(7));
+            t.frame(&gpu, &text, &dress).unwrap();
+            let (a, b) = t.view;
+            assert!((a + (b - a) * of(x(4.0)) / 10.0 - of(x(4.0))).abs() < 0.03, "{:?}", t.view);
+        }
+        assert!((t.view.1 - t.view.0 - 8.0).abs() < 0.01, "{:?}", t.view);
+    }
 
     #[test]
     fn times_read_well_and_parts_join() {

@@ -164,6 +164,22 @@ fn vector(m: &Mark, w: f32, h: f32) -> String {
     }
 }
 
+/// One mark by itself on clear ground, and the place of that picture. So it can be moved without drawing everything again.
+pub fn alone(m: &Mark, w: f32, h: f32) -> Result<(RgbaImage, Area)> {
+    let a = m.place(w, h);
+    let line = m.size * w;
+    let room = 3.0 + match m.what { What::Picture(_) => -3.0, What::Text { .. } => line * 0.6, What::Marker(_) | What::Arrow => line * 2.4, _ => line };
+    let (x, y) = (a.x * w - room, a.y * h - room);
+    let (bw, bh) = ((a.w * w + room * 2.0).max(1.0), (a.h * h + room * 2.0).max(1.0));
+    let k = (3000.0 / bw.max(bh)).min(1.0);
+    let (pw, ph) = (((bw * k).ceil() as u32).max(1), ((bh * k).ceil() as u32).max(1));
+    let img = match &m.what {
+        What::Picture(f) => gyre_tools::pic::open(f)?.resize_exact(pw, ph, imageops::FilterType::Triangle).to_rgba8(),
+        _ => svg::draw(&format!("{}<g transform=\"scale({k}) translate({:.3} {:.3})\">{}</g></svg>", svg::open(pw, ph), -x, -y, vector(m, w, h)), pw, ph)?,
+    };
+    Ok((img, area(x / w, y / h, pw as f32 / k / w, ph as f32 / k / h)))
+}
+
 /// Put everything on a picture.
 pub fn draw(img: &mut RgbaImage, marks: &[Mark]) -> Result<()> {
     let (w, h) = img.dimensions();
@@ -213,6 +229,26 @@ mod tests {
         let (mut t, mut shape) = (mark(What::Pen(vec![(0.1, 0.2), (0.3, 0.4)])), 2.0);
         for _ in 0..4 { t.turn(shape); shape = 1.0 / shape; }
         assert!((t.a.0 - 0.25).abs() < 1e-5 && (t.size - 0.02).abs() < 1e-6);
+    }
+
+    /// A mark that is drawn alone and laid over the picture looks the same as one that is drawn into it.
+    #[test]
+    fn a_mark_alone_is_the_same_mark() {
+        let sign = What::Sign(vec![vec![(0.0, 0.0), (0.5, 1.0), (1.0, 0.2)]]);
+        for what in [What::Text { text: "Hello there".into(), font: 1, style: 1 }, What::Text { text: "One\ntwo".into(), font: 2, style: 2 }, What::Box, What::Ring, What::Arrow, sign, What::Marker(vec![(0.3, 0.3), (0.5, 0.6), (0.7, 0.4)])] {
+            let mut m = mark(what.clone());
+            if let What::Text { .. } = what { (m.a, m.size) = ((0.5, 0.5), 0.06); }
+            let (w, h) = (600u32, 400u32);
+            let ground = RgbaImage::from_pixel(w, h, image::Rgba([40, 90, 160, 255]));
+            let (mut all, mut laid) = (ground.clone(), ground);
+            draw(&mut all, std::slice::from_ref(&m)).unwrap();
+            let (img, at) = alone(&m, w as f32, h as f32).unwrap();
+            imageops::overlay(&mut laid, &img, (at.x * w as f32).round() as i64, (at.y * h as f32).round() as i64);
+            let sum = |i: &RgbaImage| i.pixels().map(|p| p[0] as i64 + p[1] as i64 + p[2] as i64).sum::<i64>();
+            let far = all.pixels().zip(laid.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 150)).count();
+            assert!(far < 500, "{what:?}: {far} pixels are far off");
+            assert!((sum(&all) - sum(&laid)).abs() < sum(&all) / 400, "{what:?}: something is cut off");
+        }
     }
 
     #[test]

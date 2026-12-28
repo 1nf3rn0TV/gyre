@@ -318,17 +318,108 @@ fn squares(img: &mut image::RgbaImage) {
     }
 }
 
+/// The picture before anything is written or drawn on it, and what it was made from. While words are typed or a frame is chosen,
+/// that part stays the same.
+type Ground = Mutex<Option<(Arc<DynamicImage>, Option<Arc<GrayImage>>, State, usize, bool, DynamicImage)>>;
+
+/// A mark in the hand. It is drawn by itself over the picture without it, so it follows in every picture.
+struct Air {
+    i: usize,
+    /// The mark as it was drawn for this, with its place then.
+    of: Mark,
+    was: Area,
+    drawn: Option<(ID2D1Bitmap1, Area)>,
+    /// The same at another size, or with its words in other lines.
+    job: Option<Receiver<Option<Alone>>>,
+    /// Its middle and how large it is, on the way to where the hand wants it.
+    mid: Spot,
+    size: f32,
+    there: bool,
+}
+
+type Alone = (Mark, Ready, Area);
+
+/// How large a mark is, in any unit that grows with it.
+fn reach(k: &Mark, at: Area, w: f32, h: f32) -> f32 {
+    if let What::Text { .. } = k.what { k.size * w } else { (at.w * w).hypot(at.h * h) }.max(0.01)
+}
+
+impl Air {
+    fn new(i: usize, old: &Mark, w: f32, h: f32) -> Air {
+        let was = old.place(w, h);
+        Air { i, of: old.clone(), was, drawn: None, job: None, mid: was.mid(), size: reach(old, was, w, h), there: false }
+    }
+    fn wear(&mut self, gpu: &Gpu, (of, px, at): Alone, w: f32, h: f32) {
+        self.was = of.place(w, h);
+        self.of = of;
+        self.drawn = px.bitmap(&gpu.d2d).ok().map(|b| (b, at));
+    }
+    /// Its size now against the one it was drawn with.
+    fn grown(&self, w: f32, h: f32) -> f32 {
+        self.size / reach(&self.of, self.was, w, h)
+    }
+    /// Its place on the way.
+    fn place(&self, w: f32, h: f32) -> Area {
+        let k = self.grown(w, h);
+        area(self.mid.0 - self.was.w * k / 2.0, self.mid.1 - self.was.h * k / 2.0, self.was.w * k, self.was.h * k)
+    }
+    /// One step closer to `k`.
+    fn step(&mut self, k: &Mark, w: f32, h: f32, dt: f32, still: bool) {
+        let at = k.place(w, h);
+        let (mid, size) = (at.mid(), reach(k, at, w, h));
+        let f = if still { 1.0 } else { 1.0 - (-dt * 34.0).exp() };
+        self.mid = (self.mid.0 + (mid.0 - self.mid.0) * f, self.mid.1 + (mid.1 - self.mid.1) * f);
+        self.size += (size - self.size) * f;
+        self.there = ((mid.0 - self.mid.0) * w).hypot((mid.1 - self.mid.1) * h) < 0.35 && (size - self.size).abs() < 0.35;
+        if self.there { (self.mid, self.size) = (mid, size); }
+        // much larger than it was drawn, or its words break elsewhere
+        let lines = |k: &Mark| k.letters(w).map(|l| l.1);
+        let k_ = size / reach(&self.of, self.was, w, h);
+        if self.job.is_none() && (!(0.5..1.3).contains(&k_) || k_ != 1.0 && lines(k) != lines(&self.of)) {
+            let (s, r) = channel();
+            let k = k.clone();
+            later(move || { let _ = s.send(marks::alone(&k, w, h).ok().map(|(i, a)| (k, Ready::from(&i), a))); });
+            self.job = Some(r);
+        }
+    }
+}
+
 struct Shown {
     img: image::RgbaImage,
+    /// The mark that was left out, by itself.
+    alone: Option<Alone>,
     /// The place of the picture itself, inside its frame.
     at: Area,
     /// How much larger it was with everything around it than the cut picture alone, before the size was changed.
     grew: (f32, f32),
 }
 
-fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize, view: View, (full, film): ((u32, u32), bool)) -> Result<Shown> {
+fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize, view: View, look: ((u32, u32), bool)) -> Result<Shown> {
+    let (whole, pic) = ground(base, mask, s, page, view)?;
+    finish(whole, pic, s, page, view, look)
+}
+
+/// The same, and what does not change is kept for the next time.
+fn render_with(kept: &Ground, base: &Arc<DynamicImage>, mask: Option<&Arc<GrayImage>>, s: &State, page: usize, view: View, look: ((u32, u32), bool)) -> Result<Shown> {
+    if view == View::Crop { return render(base, mask.map(|m| &**m), s, page, view, look); }
+    let plain = State { marks: BTreeMap::new(), top: String::new(), bottom: String::new(), loud: 1.0, caption: String::new(), frame: None, size: None, round: 0.0, ..s.clone() };
+    let ghost = view == View::Erase(true);
+    let same = |k: &(Arc<DynamicImage>, Option<Arc<GrayImage>>, State, usize, bool, DynamicImage)| Arc::ptr_eq(&k.0, base) && k.1.as_ref().map(Arc::as_ptr) == mask.map(Arc::as_ptr) && k.3 == page && k.4 == ghost && k.2 == plain;
+    let had = kept.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|k| same(k)).map(|k| k.5.clone());
+    let pic = match had {
+        Some(pic) => pic,
+        None => {
+            let pic = ground(base, mask.map(|m| &**m), s, page, view)?.1;
+            *kept.lock().unwrap_or_else(|e| e.into_inner()) = Some((base.clone(), mask.cloned(), plain, page, ghost, pic.clone()));
+            pic
+        }
+    };
+    finish(DynamicImage::default(), pic, s, page, view, look)
+}
+
+/// The turned picture, and the part of it that stays with everything done to it that is not drawn on top.
+fn ground(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize, view: View) -> Result<(DynamicImage, DynamicImage)> {
     let whole = turned(base, s);
-    let (w, h) = (whole.width() as f32, whole.height() as f32);
     let c = s.crop;
     let mut pic = part(&whole, c);
     if let Some(k) = s.cutout.as_ref().filter(|k| k.counts()) {
@@ -345,6 +436,12 @@ fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize,
         let v: Vec<_> = s.spots(page).iter().map(|a| gyre_tools::win::Area { x: a.x * pw, y: a.y * ph, w: a.w * pw, h: a.h * ph }).collect();
         pic = paint::hide_with(&pic, &v, &painted(&s.veil, pic.dimensions()), s.how, s.coarse);
     }
+    Ok((whole, pic))
+}
+
+fn finish(whole: DynamicImage, mut pic: DynamicImage, s: &State, page: usize, view: View, (full, film): ((u32, u32), bool)) -> Result<Shown> {
+    let (w, h, c) = (whole.width() as f32, whole.height() as f32, s.crop);
+    let (pw, ph) = (pic.width() as f32, pic.height() as f32);
     if !s.marks(page).is_empty() {
         let mut px = pic.to_rgba8();
         marks::draw(&mut px, s.marks(page))?;
@@ -353,12 +450,12 @@ fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize,
     if let View::Erase(_) = view {
         let mut img = pic.to_rgba8();
         squares(&mut img);
-        return Ok(Shown { img, at: WHOLE, grew: (1.0, 1.0) });
+        return Ok(Shown { img, alone: None, at: WHOLE, grew: (1.0, 1.0) });
     }
     if view == View::Crop {
         let mut all = whole.to_rgba8();
         image::imageops::replace(&mut all, &pic.to_rgba8(), (c.x * w).round() as i64, (c.y * h).round() as i64);
-        return Ok(Shown { img: all, at: WHOLE, grew: (1.0, 1.0) });
+        return Ok(Shown { img: all, alone: None, at: WHOLE, grew: (1.0, 1.0) });
     }
     if s.round > 0.0 { pic = paint::round(&pic, s.round / 100.0); }
     if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() {
@@ -385,7 +482,7 @@ fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize,
         pic = img;
         at = area(x + at.x * aw, y + at.y * ah, at.w * aw, at.h * ah);
     }
-    Ok(Shown { img: pic.to_rgba8(), at, grew })
+    Ok(Shown { img: pic.into_rgba8(), alone: None, at, grew })
 }
 
 /// The size of the file after everything but the size, in pixels.
@@ -501,8 +598,14 @@ pub struct Editor {
     next: Vec<State>,
     calm: f32,
     shown: Option<(ID2D1Bitmap1, (f32, f32), Area)>,
-    work: Option<Receiver<Result<Shown>>>,
+    work: Option<Receiver<Result<(Shown, Ready)>>>,
     drawn: Option<(State, View, usize)>,
+    ground: Arc<Ground>,
+    /// Marks in the hand or on their way back into the picture, and the one that the newest picture leaves out.
+    airs: Vec<Air>,
+    left: Option<usize>,
+    /// The newest mark that the picture on screen holds, and how many there are.
+    holds: (usize, Option<Mark>),
     /// What is in front of the background, and whether it was looked for already.
     mask: Option<Arc<GrayImage>>,
     cutting: Option<Receiver<Result<GrayImage, String>>>,
@@ -594,7 +697,7 @@ impl Editor {
         let red = SWATCHES[2];
         let mut e = Editor {
             win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
-            shown: None, work: None, drawn: None, mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
+            shown: None, work: None, drawn: None, ground: Default::default(), airs: vec![], left: None, holds: (0, None), mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
             text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
             picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, each: false, nth: 0, grew: (1.0, 1.0), typed: Default::default(), free: false, into: 1, behind: 0, paper: Picker::on([0.12, 0.12, 0.14]), glide: [Spring::at(0.0); 2], moving: false, pad: vec![], scroll: Scroll::default(), leave: false,
         };
@@ -683,6 +786,7 @@ impl Editor {
             self.free = z.by == By::Free;
             self.into = INTO.iter().position(|i| i.1 == z.how).unwrap_or(1);
         }
+        self.airs.clear();
         self.now = s.clone();
         self.last = s;
         self.picked = None;
@@ -1048,6 +1152,7 @@ impl Editor {
                         }
                     }
                     Some(Grab::Mark { from, old }) => {
+                        if let Some(i) = picked.filter(|_| ((m.0 - from.0) * pa.w).hypot((m.1 - from.1) * pa.h) > 1.0) { self.lift(i, &old); }
                         if let Some(k) = picked.and_then(|i| self.marks().get_mut(i)) {
                             *k = old;
                             k.shift(m.0 - from.0, m.1 - from.1);
@@ -1057,6 +1162,7 @@ impl Editor {
                         let was = old.place(w, h);
                         let k = (((m.0 - corner.0) / was.w.max(1e-4)).max((m.1 - corner.1) / was.h.max(1e-4))).clamp(0.05, 40.0);
                         if let Some(i) = picked {
+                            if k != 1.0 { self.lift(i, &old); }
                             let mut new = old;
                             new.scale(k, corner);
                             if let What::Text { .. } = new.what { self.letters = new.size; }
@@ -1069,23 +1175,56 @@ impl Editor {
                     // a click without a drag draws nothing
                     if self.now.marks(page).last().is_some_and(|k| ((k.a.0 - k.b.0) * pa.w).hypot((k.a.1 - k.b.1) * pa.h) < 3.0) { self.marks().pop(); }
                 }
-                if self.win.ui.input.other && over { if let Some(i) = on { self.marks().remove(i); self.picked = None; } }
-                if let Some(k) = self.picked.filter(|_| moving).and_then(|i| self.now.marks(page).get(i)) {
-                    let a = k.place(w, h);
+                if self.win.ui.input.other && over { if let Some(i) = on { self.marks().remove(i); self.picked = None; self.airs.clear(); } }
+                // what is in the hand, over the picture without it
+                let (dt, still) = (self.win.ui.dt, self.win.ui.still);
+                for a in self.airs.iter_mut().filter(|a| a.drawn.is_some()) {
+                    if let Some(new) = a.job.as_ref().and_then(|r| r.try_recv().ok()) {
+                        a.job = None;
+                        if let Some((of, px, at)) = new { if let Ok(b) = px.bitmap(p.d) { (a.was, a.of, a.drawn) = (of.place(w, h), of, Some((b, at))); } }
+                    }
+                    if let Some(k) = self.now.marks.get(&page).and_then(|v| v.get(a.i)) { a.step(k, w, h, dt, still); }
+                    let (k, was) = (a.grown(w, h), a.was.mid());
+                    let Some((b, at)) = &a.drawn else { continue };
+                    let r = area(a.mid.0 + (at.x - was.0) * k, a.mid.1 + (at.y - was.1) * k, at.w * k, at.h * k);
+                    p.veil_across(pa);
+                    p.image(b, area(pa.x + r.x * pa.w, pa.y + r.y * pa.h, r.w * pa.w, r.h * pa.h), 0.0, 1.0);
+                    p.lift();
+                }
+                if let Some((i, k)) = self.picked.filter(|_| moving).and_then(|i| Some((i, self.now.marks(page).get(i)?))) {
+                    let a = self.airs.iter().find(|a| a.i == i).map_or_else(|| k.place(w, h), |a| a.place(w, h));
                     let r = area(pa.x + a.x * pa.w, pa.y + a.y * pa.h, a.w * pa.w, a.h * pa.h);
                     p.ring(r.grow(6.0), 6.0, 3.0, [0.05; 3], 0.35);
                     p.ring(r.grow(6.0), 6.0, 1.6, [1.0; 3], 1.0);
                     p.dot(r.x + r.w + 5.0, r.y + r.h + 5.0, 8.0, [0.05; 3], 0.45);
                     p.dot(r.x + r.w + 5.0, r.y + r.h + 5.0, 6.5, [1.0; 3], 1.0);
                 }
-                // the line under the pen is there before the picture with it is
-                if let (Some(k), true) = (self.now.marks(page).last(), self.drawn.as_ref().is_none_or(|d| d.0.marks(page) != self.now.marks(page)) && !moving) {
+                // what is being drawn is there before the picture with it is
+                let v = self.now.marks(page);
+                if let (Some(k), false) = (v.last(), moving || (self.holds.0, self.holds.1.as_ref()) == (v.len(), v.last()) || v.len() < self.holds.0) {
+                    p.veil_across(pa);
                     let line = k.size * pa.w;
+                    let r = { let (a, b) = (to(k.a), to(k.b)); area(a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()) };
+                    let all = |v: &[Spot]| v.iter().map(|s| to(*s)).collect::<Vec<_>>();
                     match &k.what {
-                        What::Pen(v) => v.windows(2).for_each(|s| { p.line(to(s[0]), to(s[1]), line, k.colour, 1.0); p.dot(to(s[1]).0, to(s[1]).1, line / 2.0, k.colour, 1.0); }),
-                        What::Line | What::Arrow => p.line(to(k.a), to(k.b), line, k.colour, 1.0),
+                        What::Pen(v) => p.stroke(&all(v), line, k.colour, 1.0),
+                        What::Marker(v) => p.stroke(&all(v), line * 4.0, k.colour, 0.45),
+                        What::Line => p.stroke(&[to(k.a), to(k.b)], line, k.colour, 1.0),
+                        What::Arrow => {
+                            let (a, b) = (to(k.a), to(k.b));
+                            let long = (b.0 - a.0).hypot(b.1 - a.1).max(0.1);
+                            let (ux, uy) = ((b.0 - a.0) / long, (b.1 - a.1) / long);
+                            let head = (line * 4.2).min(long);
+                            let side = head * 0.52;
+                            p.stroke(&[a, (b.0 - ux * head * 0.8, b.1 - uy * head * 0.8)], line, k.colour, 1.0);
+                            p.shape_of(&[b, (b.0 - ux * head - uy * side, b.1 - uy * head + ux * side), (b.0 - ux * head + uy * side, b.1 - uy * head - ux * side)], k.colour, 1.0);
+                        }
+                        What::Box if k.solid => p.fill(r, line * 0.8, k.colour, 1.0),
+                        What::Box => p.ring(r, line * 0.8, line, k.colour, 1.0),
+                        What::Ring => p.oval(r, (!k.solid).then_some(line), k.colour, 1.0),
                         _ => {}
                     }
+                    p.lift();
                 }
             }
             _ => {}
@@ -1097,6 +1236,14 @@ impl Editor {
     /// The button that shows the whole picture again.
     fn fits(&self, view: Area) -> Option<Area> {
         (self.zoom.0 > 1.01).then(|| area(view.x + view.w - 110.0, view.y + view.h - 50.0, 96.0, 36.0))
+    }
+
+    /// The hand moves this mark: from now on it is drawn by itself.
+    fn lift(&mut self, i: usize, old: &Mark) {
+        if self.airs.last().is_some_and(|a| a.i == i) { return; }
+        let (w, h) = self.size_now();
+        self.airs.retain(|a| a.i != i);
+        self.airs.push(Air::new(i, old, w, h));
     }
 
     /// Choose a mark, and show its settings.
@@ -1643,18 +1790,44 @@ impl Panel for Editor {
         if let Some(r) = self.work.as_ref().and_then(|r| r.try_recv().ok()) {
             self.work = None;
             match r {
-                Ok(s) => { self.grew = if self.drawn.as_ref().is_some_and(|d| d.1 != View::Done) { self.grew } else { s.grew }; self.shown = Some((bitmap(&gpu.d2d, &s.img)?, (s.img.width() as f32, s.img.height() as f32), s.at)) }
+                Ok((mut s, ready)) => {
+                    let (w, h) = self.size_now();
+                    let v = self.drawn.as_ref().map_or(&[][..], |d| d.0.marks(d.2));
+                    self.holds = (v.len(), v.last().cloned());
+                    // what this picture holds again need not be drawn over it any more
+                    self.airs.retain(|a| Some(a.i) == self.left);
+                    if let (Some(a), Some(alone)) = (self.airs.first_mut(), s.alone.take()) { a.wear(gpu, alone, w, h); }
+                    self.grew = if self.drawn.as_ref().is_some_and(|d| d.1 != View::Done) { self.grew } else { s.grew }; self.shown = Some((ready.bitmap(&gpu.d2d)?, (s.img.width() as f32, s.img.height() as f32), s.at));
+                }
                 Err(e) => self.say(&jobs::plain(&e)),
             }
         }
         let view = self.view();
+        let count = self.now.marks(self.page).len();
+        self.airs.retain(|a| a.i < count);
+        // what the hand holds is not in the picture, so the picture need not be made again for every move
+        let left = match &self.grab {
+            Some(Grab::Drag | Grab::Stroke) => count.checked_sub(1),
+            Some(Grab::Mark { .. } | Grab::Size { .. }) => self.airs.last().map(|a| a.i),
+            _ => self.airs.last().filter(|a| a.drawn.is_none() || !a.there).map(|a| a.i),
+        };
+        let bare = left.map(|i| { let mut s = self.now.clone(); if let Some(v) = s.marks.get_mut(&self.page) { v.remove(i); } s });
+        let want = bare.as_ref().unwrap_or(&self.now);
         if let (Some(b), None) = (&self.base, &self.work) {
-            if self.drawn.as_ref().is_none_or(|d| d.0 != self.now || d.1 != view || d.2 != self.page) {
+            if self.drawn.as_ref().is_none_or(|d| d.0 != *want || d.1 != view || d.2 != self.page) {
                 let (s, r) = channel();
-                let (b, m, now, page) = (b.clone(), self.mask.clone(), self.now.clone(), self.page);
+                let (b, m, now, page, kept) = (b.clone(), self.mask.clone(), want.clone(), self.page, self.ground.clone());
+                let air = left.filter(|_| self.airs.last().is_some_and(|a| a.drawn.is_none())).map(|i| (self.now.marks(page)[i].clone(), self.size_now()));
+                self.left = left;
                 self.drawn = Some((now.clone(), view, page));
                 let look = (self.full, self.film());
-                later(move || { let _ = s.send(render(&b, m.as_deref(), &now, page, view, look)); });
+                later(move || {
+                    let _ = s.send(render_with(&kept, &b, m.as_ref(), &now, page, view, look).map(|mut d| {
+                        d.alone = air.and_then(|(k, (w, h))| marks::alone(&k, w, h).ok().map(|(i, a)| (k, Ready::from(&i), a)));
+                        let ready = Ready::from(&d.img);
+                        (d, ready)
+                    }));
+                });
                 self.work = Some(r);
             }
         }
@@ -1748,7 +1921,7 @@ impl Panel for Editor {
             }
             if !typing { go += self.win.ui.key(VK_NEXT) as i32 - self.win.ui.key(VK_PRIOR) as i32; }
             let to = (self.page as i32 + go).clamp(0, self.pages as i32 - 1) as usize;
-            if to != self.page && self.coming.is_none() { self.page = to; self.picked = None; self.load(); }
+            if to != self.page && self.coming.is_none() { self.page = to; self.picked = None; self.airs.clear(); self.load(); }
         }
 
         // settings on the right
@@ -1842,7 +2015,7 @@ impl Panel for Editor {
             }
         }
         self.win.end(gpu)?;
-        self.win.lively = self.copy.lively() || self.copying.is_some() || self.moving || self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.cutting.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
+        self.win.lively = self.copy.lively() || self.copying.is_some() || self.moving || self.coming.is_some() || self.work.is_some() || !self.airs.is_empty() || self.finding.is_some() || self.cutting.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
         if copy { self.copy(); }
         if save { self.save(); } else if skip { self.next_one(); } else if close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
@@ -1972,6 +2145,75 @@ mod tests {
             let far = made.pixels().zip(shown.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 24)).count();
             assert!(far <= (want.0 * want.1) as usize / 100, "{far} pixels differ for {r}");
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Words that are dragged follow in every picture, the picture below is not made again for every move, and at the end they are in it.
+    #[test]
+    fn words_follow_the_hand() {
+        use crate::ui::Heard;
+        let d = std::env::temp_dir().join(format!("gyre-air-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.png");
+        image::RgbImage::from_fn(1500, 1000, |x, y| image::Rgb([(x / 6) as u8, (y / 4) as u8, 90])).save(&f).unwrap();
+        let (gpu, text) = (Gpu::new().unwrap(), Text::new().unwrap());
+        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let mut e = Editor::new(&gpu, vec![f], "text", &Slice::default(), Recipe::default()).unwrap();
+        let rest = |e: &mut Editor| for i in 0.. {
+            e.frame(&gpu, &text, &dress).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            if e.shown.is_some() && e.work.is_none() && e.airs.is_empty() && e.drawn.as_ref().is_some_and(|d| d.0 == e.now) { break; }
+            assert!(i < 3000, "it never comes to rest");
+        };
+        let words = |t: &str, a: Spot| Mark { what: What::Text { text: t.into(), font: 0, style: 1 }, a, b: (0.0, 0.0), colour: [1.0; 3], size: 0.06, solid: false };
+        e.now.marks.insert(0, vec![words("Hello", (0.3, 0.3)), words("There", (0.7, 0.7))]);
+        rest(&mut e);
+        // where a place of the picture is in the window
+        let k = e.win.ui.scale;
+        let (w, h) = (e.win.surface.size.0 as f32 / k, e.win.surface.size.1 as f32 / k);
+        let a = fit(area(152.0, 14.0, w - 138.0 - 292.0 - 28.0, h - 28.0).grow(-18.0), (1500.0, 1000.0));
+        let at = |s: Spot| Heard::Move(((a.x + s.0 * a.w) * k).round() as i32, ((a.y + s.1 * a.h) * k).round() as i32);
+        e.win.hear(at((0.3, 0.3)));
+        e.win.hear(Heard::Down);
+        e.frame(&gpu, &text, &dress).unwrap();
+        assert_eq!((e.picked, e.airs.len()), (Some(0), 0), "a click alone lifts nothing");
+        let (mut made, mut was) = (0, 0.3);
+        let mut slow: Vec<f32> = vec![];
+        for n in 1..=60 {
+            let x = 0.3 + n as f32 * 0.005;
+            e.win.hear(at((x, 0.4)));
+            let (before, t) = (e.drawn.clone().map(|d| d.0), std::time::Instant::now());
+            e.frame(&gpu, &text, &dress).unwrap();
+            slow.push(t.elapsed().as_secs_f32() * 1000.0);
+            if e.drawn.clone().map(|d| d.0) != before { made += 1; }
+            let air = &e.airs[0];
+            if air.drawn.is_some() {
+                assert!(air.mid.0 >= was - 1e-4 && air.mid.0 <= x + 1e-3, "{} after {was}, the hand is at {x}", air.mid.0);
+                was = air.mid.0;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(7));
+        }
+        assert!(made <= 1, "the picture was made {made} times");
+        assert!(0.6 - was < 0.05, "it hangs behind: {was}");
+        slow.sort_by(f32::total_cmp);
+        eprintln!("a picture of the window while dragging: {:.1} ms in the middle, {:.1} ms for the slowest", slow[30], slow[59]);
+        e.win.hear(Heard::Up);
+        rest(&mut e);
+        assert!((e.now.marks(0)[0].a.0 - 0.6).abs() < 0.01 && e.holds.0 == 2, "{:?}", e.now.marks(0)[0].a);
+        // the same by its corner
+        let p = e.now.marks(0)[0].place(1500.0, 1000.0);
+        e.win.hear(at((p.x + p.w, p.y + p.h)));
+        e.win.hear(Heard::Down);
+        e.frame(&gpu, &text, &dress).unwrap();
+        for n in 1..=40 {
+            e.win.hear(at((p.x + p.w * (1.0 + n as f32 * 0.02), p.y + p.h * (1.0 + n as f32 * 0.02))));
+            e.frame(&gpu, &text, &dress).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(7));
+        }
+        e.win.hear(Heard::Up);
+        rest(&mut e);
+        let size = e.now.marks(0)[0].size;
+        assert!((size / 0.06 - 1.8).abs() < 0.03, "{size}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

@@ -302,6 +302,39 @@ impl Pen<'_> {
             }
         }
     }
+    /// A smooth line through points, with round ends. It covers itself only once, so it can be see-through.
+    pub fn stroke(&self, v: &[(f32, f32)], width: f32, c: Rgb, o: f32) {
+        let s = self.s;
+        let at = |p: (f32, f32)| Vector2 { X: p.0 * s, Y: p.1 * s };
+        let draw = || unsafe {
+            let f = self.d.GetFactory()?;
+            let g = f.CreatePathGeometry()?;
+            let k = g.Open()?;
+            k.BeginFigure(at(v[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+            for i in 1..v.len().max(1) - 1 {
+                let m = ((v[i].0 + v[i + 1].0) / 2.0, (v[i].1 + v[i + 1].1) / 2.0);
+                k.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: at(v[i]), point2: at(m) });
+            }
+            let z = v[v.len() - 1];
+            k.AddLine(at(if v.len() == 1 { (z.0 + 0.01, z.1) } else { z }));
+            k.EndFigure(D2D1_FIGURE_END_OPEN);
+            k.Close()?;
+            let how = f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 2.0, ..Default::default() }, None)?;
+            let b = self.d.CreateSolidColorBrush(&rgba(c, o), None)?;
+            self.d.DrawGeometry(&g, &b, width * s, &how);
+            Ok::<_, windows::core::Error>(())
+        };
+        if !v.is_empty() { let _ = draw(); }
+    }
+    /// An oval, filled when it has no width.
+    pub fn oval(&self, a: Area, width: Option<f32>, c: Rgb, o: f32) {
+        let e = D2D1_ELLIPSE { point: Vector2 { X: a.mid().0 * self.s, Y: a.mid().1 * self.s }, radiusX: a.w / 2.0 * self.s, radiusY: a.h / 2.0 * self.s };
+        unsafe {
+            if let Ok(b) = self.d.CreateSolidColorBrush(&rgba(c, o), None) {
+                match width { Some(w) => self.d.DrawEllipse(&e, &b, w * self.s, None), None => self.d.FillEllipse(&e, &b) }
+            }
+        }
+    }
     /// The sign for play.
     pub fn triangle(&self, x: f32, y: f32, w: f32, h: f32, c: Rgb, o: f32) {
         self.shape_of(&[(x, y), (x + w, y + h / 2.0), (x, y + h)], c, o);
@@ -404,9 +437,33 @@ pub fn from_hsv([h, s, v]: [f32; 3]) -> Rgb {
 
 /// Copy a picture to the graphics card for drawing.
 pub fn bitmap(d: &ID2D1DeviceContext, img: &image::RgbaImage) -> Result<ID2D1Bitmap1> {
-    let px: Vec<u8> = img.pixels().flat_map(|p| { let a = p[3] as u16; let m = |v: u8| ((v as u16 * a + 127) / 255) as u8; [m(p[2]), m(p[1]), m(p[0]), p[3]] }).collect();
+    Ready::from(img).bitmap(d)
+}
+
+/// The dots of a picture in the order the graphics card wants them. A large one takes a while, so that is done away from the window.
+pub struct Ready {
+    px: Vec<u8>,
+    pub size: (u32, u32),
+}
+
+impl Ready {
+    pub fn from(img: &image::RgbaImage) -> Ready {
+        let mut px = img.as_raw().clone();
+        for p in px.chunks_exact_mut(4) {
+            let a = p[3] as u16;
+            if a < 255 { p[..3].iter_mut().for_each(|v| *v = ((*v as u16 * a + 127) / 255) as u8); }
+            p.swap(0, 2);
+        }
+        Ready { px, size: img.dimensions() }
+    }
+    pub fn bitmap(&self, d: &ID2D1DeviceContext) -> Result<ID2D1Bitmap1> {
+        upload(d, &self.px, self.size)
+    }
+}
+
+fn upload(d: &ID2D1DeviceContext, px: &[u8], (w, h): (u32, u32)) -> Result<ID2D1Bitmap1> {
     let how = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-    Ok(unsafe { d.CreateBitmap(D2D_SIZE_U { width: img.width().max(1), height: img.height().max(1) }, Some(px.as_ptr() as _), img.width() * 4, &how)? })
+    Ok(unsafe { d.CreateBitmap(D2D_SIZE_U { width: w.max(1), height: h.max(1) }, Some(px.as_ptr() as _), w * 4, &how)? })
 }
 
 // ---------- a window ----------
@@ -1052,6 +1109,14 @@ impl Ui {
         (self.press, self.nudge, self.put) = (None, None, None);
     }
 
+    /// Go after something that the hand moves: most of the way in every picture, and never past it.
+    pub fn chase(&mut self, id: u32, to: f32, quick: f32) -> f32 {
+        let (still, dt) = (self.still, self.dt);
+        let s = self.springs.entry(id).or_insert(Spring::at(to));
+        *s = Spring::at(if still || (to - s.x).abs() < 1e-4 { to } else { s.x + (to - s.x) * (1.0 - (-dt * quick).exp()) });
+        s.x
+    }
+
     pub fn flow(&mut self, id: u32, to: f32, k: f32, d: f32) -> f32 {
         let (dt, still) = (self.dt, self.still);
         let s = self.springs.entry(id).or_insert_with(|| Spring::at(to));
@@ -1528,7 +1593,8 @@ impl Ui {
         let key = self.moved(id, now, min, max, step);
         let g = self.flow(id + 1, (over || held) as i32 as f32, 320.0, 24.0);
         let end = (now - min) / (max - min).max(1e-6);
-        let t = self.flow(id + 2, end, if held { 1500.0 } else { 420.0 }, if held { 74.0 } else { 36.0 }).clamp(0.0, 1.0);
+        // the knob is under the finger, and only a click far away from it is seen as a short glide
+        let t = if held { self.chase(id + 2, end, 48.0) } else { self.flow(id + 2, end, 420.0, 36.0) }.clamp(0.0, 1.0);
         let (ty, x) = (a.y + a.h / 2.0, a.x + 8.0 + t * (a.w - 16.0));
         p.fill(area(a.x, ty - 2.5, a.w, 5.0), 2.5, ink, 0.18);
         self.filled(p, area(a.x, ty - 2.5, x - a.x, 5.0));

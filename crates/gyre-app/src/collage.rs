@@ -47,7 +47,7 @@ pub struct Collage {
     clear: bool,
     back: Picker,
     shown: Option<(ID2D1Bitmap1, (f32, f32))>,
-    work: Option<Receiver<Option<image::RgbaImage>>>,
+    work: Option<Receiver<Option<Ready>>>,
     drawn: Option<(Vec<u32>, Board)>,
     drag: Option<(u32, f32, bool)>,
     slide: Scroll,
@@ -108,7 +108,7 @@ impl Panel for Collage {
         }
         if let Some(r) = self.work.as_ref().and_then(|r| r.try_recv().ok()) {
             self.work = None;
-            self.shown = r.and_then(|i| Some((bitmap(&gpu.d2d, &i).ok()?, (i.width() as f32, i.height() as f32))));
+            self.shown = r.and_then(|i| Some((i.bitmap(&gpu.d2d).ok()?, (i.size.0 as f32, i.size.1 as f32))));
         }
         let want = (self.all.iter().filter(|o| o.small.is_some()).map(|o| o.id).collect::<Vec<_>>(), self.board());
         if self.work.is_none() && !want.0.is_empty() && self.drawn.as_ref() != Some(&want) {
@@ -118,7 +118,7 @@ impl Panel for Collage {
             let b = want.1.clone();
             later(move || {
                 let imgs: Vec<DynamicImage> = imgs.iter().map(|i| (**i).clone()).collect();
-                let _ = s.send(paint::together(&imgs, &names, &b).ok().map(|i| if i.width().max(i.height()) > 2000 { i.thumbnail(2000, 2000) } else { i }.to_rgba8()));
+                let _ = s.send(paint::together(&imgs, &names, &b).ok().map(|i| if i.width().max(i.height()) > 2000 { i.thumbnail(2000, 2000) } else { i }.to_rgba8()).map(|i| Ready::from(&i)));
             });
             self.work = Some(r);
             self.drawn = Some(want);

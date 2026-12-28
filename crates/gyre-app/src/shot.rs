@@ -357,6 +357,7 @@ pub fn panel(args: &[String]) -> Result<()> {
         if !p.win().lively { break; }
         std::thread::sleep(std::time::Duration::from_millis(9));
     }
+    let mut took: Vec<f32> = vec![];
     for i in 0.. {
         let k = p.win().ui.scale;
         let steps = arg(args, "--do").map_or(0, |d| d.split(';').count() * 12);
@@ -368,12 +369,17 @@ pub fn panel(args: &[String]) -> Result<()> {
                 p.win().hear(h.1);
             }
         }
+        let t = std::time::Instant::now();
         p.frame(&gpu, &text, &dress)?;
+        // `--time` says how long the pictures took
+        if i > steps + 8 && arg(args, "--time").is_some() { took.push(t.elapsed().as_secs_f32() * 1000.0); }
         if (i > least + steps && !p.win().lively) || i > least + steps + 200 || start.elapsed().as_secs() > 25 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(9));
     }
+    took.sort_by(f32::total_cmp);
+    if !took.is_empty() { println!("{name}: {} pictures, {:.2} ms in the middle, {:.2} ms for the slowest of twenty", took.len(), took[took.len() / 2], took[took.len() * 19 / 20]); }
     let tex = p.win().surface.texture()?;
     let (mut px, w, h) = gpu.read(&tex)?;
     // see-through windows over a plain gray
