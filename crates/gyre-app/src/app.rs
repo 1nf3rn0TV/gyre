@@ -24,7 +24,7 @@ use crate::rename::{self, Rename};
 use crate::tagger::Tagger;
 use crate::news::{News, Of};
 use crate::notes::{self, Note};
-use crate::setup::{self, Plan};
+use crate::setup;
 use crate::shelf::Shelf;
 use crate::sticky::Sticky;
 use crate::codes::{self, Codes};
@@ -132,8 +132,6 @@ pub enum Event {
     Message(Box<Note>),
     /// The same in a window.
     Read(Box<Note>),
-    /// The setup has every answer.
-    Install(Box<Plan>),
     /// A card was pressed with the right button.
     CardAway(isize),
     /// Results are pulled out of a card.
@@ -458,6 +456,11 @@ impl App {
                 "shelf" => self.shelf(vec![])?,
                 "note" => self.note(None)?,
                 "news" => send(Event::News),
+                // after the setup
+                "welcome" => {
+                    self.studio()?;
+                    if let Some(s) = &mut self.studio { s.tour(); }
+                }
                 _ => self.studio()?,
             },
             Event::Note(f) => self.note(f)?,
@@ -615,13 +618,6 @@ impl App {
                         log(&format!("no update: {e:#}"));
                         if !calm || update::failed_quietly() { self.tell("No update", &jobs::plain(&e))?; }
                     }
-                }
-            }
-            Event::Install(p) => {
-                self.settings.save()?;
-                match setup::put(&p).and_then(|exe| setup::start(&exe, &p.modules)) {
-                    Ok(()) => unsafe { DestroyWindow(self.main)? },
-                    Err(e) => if let Some(s) = &mut self.studio { s.setup_failed(jobs::plain(&e)); },
                 }
             }
             Event::Quit => unsafe { DestroyWindow(self.main)? },
@@ -1286,14 +1282,12 @@ pub enum Alone {
 pub fn run_alone(what: Alone) -> Result<()> {
     unsafe { OleInitialize(None)? };
     let mut app = App::new(true).context("The setup could not start")?;
+    // both wear Gyre's own look, whatever skin is on the wheel
+    if let Ok(d) = wear(&app.gpu, &mut Settings::default()) { app.dress = d; }
     match what {
         Alone::Setup => {
-            app.settings.seen = update::HERE.into();
-            let mut s = Studio::new(&app.gpu, &app.text, &app.settings, &app.dress, true, None)?;
-            s.as_setup();
-            app.studio = Some(s);
-            app.draw_studio();
-            if let Some(s) = &app.studio { s.appear(); }
+            let p = crate::installer::Installer::new(&app.gpu)?;
+            app.open(p)?;
         }
         Alone::Leave => {
             let p = crate::leave::Leave::new(&app.gpu)?;

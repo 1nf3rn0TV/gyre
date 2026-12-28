@@ -38,9 +38,9 @@ export function notes() {
 /** What the app asks for at `news.json`. Versions come with the update itself. */
 export const messages = (all) => all.filter((n) => !n.release).map((n) => ({ id: n.id, date: n.date, text: n.raw }));
 
-const picture = (p) => (p.startsWith('https://') ? p : `{root}news/${p}`);
+export const picture = (p) => (p.startsWith('https://') ? p : `{root}news/${p}`);
 /** Width and height of a picture in `news/`, so the page keeps its place while it loads. */
-function sized(p) {
+export function sized(p) {
   const file = `${NEWS}/${p}`;
   if (p.startsWith('https://') || !existsSync(file)) return '';
   const b = readFileSync(file), at = b.indexOf('VP8');

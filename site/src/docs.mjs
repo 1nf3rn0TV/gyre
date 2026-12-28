@@ -2,6 +2,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { Marked } from 'marked';
+import { picture, sized } from './news.mjs';
 import { createHighlighter } from 'shiki';
 import { icon, safe } from './pages.mjs';
 import { paint } from './code.js';
@@ -56,6 +57,11 @@ export async function docsPages() {
           return `<div class="table" data-lenis-prevent-horizontal><table><thead>${row(t.header, 'th')}</thead><tbody>${t.rows.map((r) => row(r, 'td')).join('')}</tbody></table></div>\n`;
         },
         blockquote({ tokens }) { return `<aside class="note">${icon('info-circle', 22)}<div>${this.parser.parse(tokens)}</div></aside>\n`; },
+        // the docs share their pictures with the news
+        image({ href, text }) {
+          const p = href.replace(/^\.\.\/news\//, '');
+          return `<img src="${safe(picture(p))}" alt="${safe(text)}"${sized(p)} loading="lazy">`;
+        },
         link({ href, tokens }) {
           const local = /^([a-z-]+)\.md(#.*)?$/.exec(href);
           return `<a href="${safe(local ? `{root}${place(local[1])}${local[2] ?? ''}` : href)}">${this.parser.parseInline(tokens)}</a>`;

@@ -1,6 +1,6 @@
 //! Putting Gyre on a PC, and taking it off again. The setup is Gyre itself: when its file has "setup" in its name it
-//! shows the welcome, with a place to install to. So there is one program to build and to sign, and the modules and
-//! their settings look the same here as later in the app.
+//! opens the window of `installer.rs`. So there is one program to build and to sign, and the modules and their settings
+//! look the same here as later in the app.
 
 use crate::app::log;
 use crate::text::Wide;
@@ -36,6 +36,16 @@ fn inside(file: &Path, folder: &Path) -> bool {
 /// The folder Gyre is installed in, when it was installed by this setup.
 pub fn installed() -> Option<PathBuf> {
     shell::reg_get(LISTED, "InstallLocation").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// The version of it.
+pub fn version_there() -> Option<String> {
+    installed().filter(|d| d.join("gyre.exe").exists()).and_then(|_| shell::reg_get(LISTED, "DisplayVersion"))
+}
+
+/// The folder of a Gyre that the MSI put here for everyone. Two of them would only fight over the same files and menus.
+pub fn everyones() -> Option<PathBuf> {
+    shell::reg_machine(r"Software\Gyre", "Folder").map(PathBuf::from).filter(|p| p.join("gyre.exe").exists())
 }
 
 /// Where to install when nothing else was said. No admin rights are needed there.
@@ -84,6 +94,8 @@ pub fn modules(list: &str) -> Result<Vec<Helper>> {
     list.split([',', ' ']).filter(|m| !m.is_empty()).map(|m| Helper::ALL.into_iter().find(|h| h.id() == m).with_context(|| format!("There is no module {m}"))).collect()
 }
 
+pub const PARTS: [&str; 3] = ["Gyre itself", "Start menu and Windows search", "Right click menu and links"];
+
 /// Ask a running Gyre to close, and wait for it.
 pub fn close_running() -> Result<()> {
     for i in 0..60 {
@@ -96,9 +108,11 @@ pub fn close_running() -> Result<()> {
     bail!("Gyre is still running. Quit it from its icon next to the clock, then try again")
 }
 
-/// Do it. Answers with the installed exe.
-pub fn put(p: &Plan) -> Result<PathBuf> {
+/// Do it. Answers with the installed exe, and says which part of `PARTS` it comes to.
+pub fn put(p: &Plan, say: &dyn Fn(usize)) -> Result<PathBuf> {
+    if let Some(d) = everyones() { bail!("Gyre is already installed for everyone on this PC, in {}", d.display()); }
     let me = std::env::current_exe()?;
+    say(0);
     close_running()?;
     std::fs::create_dir_all(&p.to).map_err(|_| cannot(&p.to))?;
     let exe = p.to.join("gyre.exe");
@@ -108,6 +122,7 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
         cannot(&p.to)
     })?;
     let text = exe.display().to_string();
+    say(1);
     if let Some(l) = shortcut(false) {
         link(&l, &exe, "")?;
     }
@@ -131,6 +146,7 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
     for (k, v) in [("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", (std::fs::metadata(&exe)?.len() / 1024) as u32)] {
         shell::reg_set_number(LISTED, k, v)?;
     }
+    say(2);
     crate::explorer::set_of(&text, p.in_menu)?;
     shell::set_links_of(&text)?;
     shell::set_at_start_of(&text, p.at_start)?;
@@ -152,7 +168,7 @@ pub fn start(exe: &Path, modules: &[Helper]) -> Result<()> {
 /// Without a window, for WinGet and people with many PCs.
 pub fn quiet(args: &[String]) -> Result<()> {
     let p = Plan::read(args)?;
-    let exe = put(&p).inspect_err(|e| log(&format!("setup: {e:#}")))?;
+    let exe = put(&p, &|_| {}).inspect_err(|e| log(&format!("setup: {e:#}")))?;
     start(&exe, &p.modules)
 }
 

@@ -315,7 +315,7 @@ main[data-page=workshop] > section:nth-child(3) { padding-top: 30px; }
 .new-when > :last-child { color: #ff8f96; font-weight: 520; text-decoration-color: rgba(255, 110, 120, .5); text-underline-offset: 4px; }
 .new-what h2 { font-size: clamp(26px, 2.9vw, 38px); }
 .new-what .text { margin-top: 20px; font-size: 18px; } .new-what .text h3 { margin-top: 32px; } .new-what .text a { color: #ff8f96; text-underline-offset: 3px; }
-.new-what img { max-width: 100%; height: auto; border-radius: 16px; } .new-picture { margin-top: 22px; } .new-what .keys-row { margin-top: 28px; }
+.new-what img, .doc .text img { max-width: 100%; height: auto; border-radius: 16px; } .new-picture { margin-top: 22px; } .new-what .keys-row { margin-top: 28px; }
 
 /* ----- describe a skin ----- */
 .idea { display: grid; justify-items: center; text-align: center; }

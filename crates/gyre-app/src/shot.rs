@@ -237,7 +237,7 @@ pub fn studio(args: &[String]) -> Result<()> {
         tab: if has("--settings") { crate::studio::TABS.len() - 1 } else { arg(args, "--tab").and_then(|t| crate::studio::TABS.iter().position(|n| n.eq_ignore_ascii_case(t))).unwrap_or(0) },
         kind: arg(args, "--kind").and_then(|v| v.parse().ok()).unwrap_or(0),
         welcome: arg(args, "--welcome").and_then(|v| v.parse().ok()),
-        setup: has("--setup"),
+        tour: has("--tour"),
         group: arg(args, "--group").map(String::from),
         hands: arg(args, "--do").map(|d| hands(d, 1.0)).transpose()?.unwrap_or_default(),
         desktop: has("--desktop-on"),
@@ -341,7 +341,8 @@ pub fn panel(args: &[String]) -> Result<()> {
             let c = crate::devices::joins(&*crate::devices::engine()?).into_iter().next().context("nobody waits. GYRE_JOINS=1 makes somebody up")?;
             Box::new(crate::give::LetIn::new(&gpu, c)?)
         }
-        "leave" => Box::new(crate::leave::Leave::new(&gpu)?),
+        "leave" => Box::new(crate::leave::Leave::sample(&gpu, arg(args, "--page").unwrap_or(""))?),
+        "setup" => Box::new(crate::installer::Installer::sample(&gpu, arg(args, "--page").unwrap_or("start"))?),
         n => anyhow::bail!("there is no window called {n}"),
     };
     let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));

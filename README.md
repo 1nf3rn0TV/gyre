@@ -103,9 +103,11 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
 
 <div align="center">
 
+<img src="docs/images/setup.webp" width="760" alt="Recording of the setup: a module is ticked, Gyre installs, and the slices of the wheel light up one after the other until it is ready">
+
 | Download | For |
 |---|---|
-| **[Gyre-Setup-x64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-x64.exe)** | Almost every PC. Lets you pick what to add. No admin rights needed. |
+| **[Gyre-Setup-x64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-x64.exe)** | The installer, for almost every PC. No admin rights needed. |
 | [Gyre-Setup-arm64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-arm64.exe) | Windows on ARM, such as Snapdragon laptops. |
 | [Gyre-x64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-x64.msi) or [Gyre-arm64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-arm64.msi) | Everyone who uses a PC, in Program Files. |
 | [gyre-windows-x64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-x64.zip) or [gyre-windows-arm64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-arm64.zip) | Nothing to install: unpack and start `gyre.exe`. |

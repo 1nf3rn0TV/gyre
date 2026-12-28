@@ -57,6 +57,7 @@ mod timeline;
 mod ui;
 mod watch;
 mod words;
+mod installer;
 mod leave;
 mod news;
 mod notes;

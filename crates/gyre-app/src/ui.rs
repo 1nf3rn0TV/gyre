@@ -520,8 +520,26 @@ impl Win {
     pub fn begin_on<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32) -> Result<(Pen<'a>, f32, f32)> {
         self.start(gpu, text, dress, ink, paper, solid, None)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn start<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
+    /// A frame with a whole wheel in it, on the ground that runs out from it. Its place and size are in the window's units.
+    pub fn begin_round<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, wheel: &gyre_wheel::Wheel, centre: (&str, &str), at: (f32, f32), radius: f32) -> Result<(Pen<'a>, f32, f32)> {
+        let (ink, paper) = colours(&dress.skin.page);
+        let c = self.canvas(gpu, dress, ink, paper, 1.0)?;
+        let s = self.ui.scale;
+        self.grown = if self.ui.still { 1.0 } else { (self.grown + self.ui.dt / 0.9).min(1.0) };
+        let far = (c.size.0 as f32).hypot(c.size.1 as f32) / (radius * s) + 0.6;
+        let behind = if crate::desk::high_contrast() { crate::gpu::Behind::Desktop } else { crate::gpu::Behind::Ground { reveal: 0.5 + (1.0 - (1.0 - self.grown).powi(3)) * far } };
+        if wheel.gone() {
+            // it has folded away, and the ground stays
+            let mut f = crate::gpu::Frame::new(&dress.skin, &self.ground, (at.0 * s, at.1 * s), c.size, radius * s, self.time + 9.0, behind);
+            f.alone(0.0, (0.0, 0.0));
+            gpu.draw(&c, &dress.ps, &f, None, None);
+            return self.pen(gpu, text, &c);
+        }
+        crate::look::draw(gpu, text, &c, &crate::look::Look { dress, wheel, labels: &[], ring: &[], opens: (&[], &[]), page: None, centre, at: (at.0 * s, at.1 * s), radius: radius * s, time: self.time + 9.0, behind, picture: None, only: None })?;
+        self.pen(gpu, text, &c)
+    }
+    /// Take the size of the window and the time, and give what the next picture is drawn on.
+    fn canvas(&mut self, gpu: &Gpu, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32) -> Result<crate::gpu::Canvas> {
         self.ui.dt = self.ui.last.elapsed().as_secs_f32().min(0.05);
         self.ui.last = Instant::now();
         self.time += self.ui.dt;
@@ -537,9 +555,22 @@ impl Win {
         self.ui.start(self.hwnd);
         self.ui.tone = Tone::of(&dress.skin);
         self.ui.inks = (ink, paper);
+        let c = self.surface.canvas(gpu)?.clone();
+        gpu.clear(&c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
+        Ok(c)
+    }
+    fn pen<'a>(&self, gpu: &'a Gpu, text: &'a Text, c: &crate::gpu::Canvas) -> Result<(Pen<'a>, f32, f32)> {
+        unsafe {
+            gpu.d2d.SetTarget(&c.bitmap);
+            gpu.d2d.BeginDraw();
+        }
         let s = self.ui.scale;
-        let c = self.surface.canvas(gpu)?;
-        gpu.clear(c, [paper[0] * solid, paper[1] * solid, paper[2] * solid, solid]);
+        Ok((Pen { d: &gpu.d2d, text, s }, c.size.0 as f32 / s, c.size.1 as f32 / s))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn start<'a>(&mut self, gpu: &'a Gpu, text: &'a Text, dress: &Dressed, ink: Rgb, paper: Rgb, solid: f32, peek: Option<Peek>) -> Result<(Pen<'a>, f32, f32)> {
+        let c = &self.canvas(gpu, dress, ink, paper, solid)?;
+        let s = self.ui.scale;
         if solid >= 1.0 && !crate::desk::high_contrast() {
             // the middle lies outside, to the right, as on the pages of the big window
             self.grown = if self.ui.still { 1.0 } else { (self.grown + self.ui.dt / 0.8).min(1.0) };
@@ -563,11 +594,7 @@ impl Win {
             let f = crate::gpu::Frame::new(&k.dress.skin, k.wheel, at, c.size, k.radius, self.time + 9.0, crate::gpu::Behind::Desktop);
             gpu.draw(c, &k.dress.ps, &f, None, None);
         }
-        unsafe {
-            gpu.d2d.SetTarget(&c.bitmap);
-            gpu.d2d.BeginDraw();
-        }
-        let (p, w, h) = (Pen { d: &gpu.d2d, text, s }, self.surface.size.0 as f32 / s, self.surface.size.1 as f32 / s);
+        let (p, w, h) = self.pen(gpu, text, c)?;
         // on light paper dark patterns fight with the text, so they stay back
         if calm { p.fill(area(0.0, 0.0, w, h), 0.0, paper, 0.62); }
         Ok((p, w, h))
@@ -1305,6 +1332,17 @@ impl Ui {
         let t = self.tone;
         p.wash(a, r, false, &[(0.0, t.lit, o), (1.0, t.deep, o)]);
         p.rim(a, r, 1.0, WHITE, 0.30 * o, 0.04 * o);
+    }
+
+    /// A drawn box with a drawn tick, which is there as far as `t` says.
+    pub fn tick(&self, p: &Pen, b: Area, t: f32, ink: Rgb) {
+        p.ring(b, b.h * 0.32, 1.8, ink, 0.6 * (1.0 - t));
+        self.marker(p, b, b.h * 0.32, t);
+        let (cx, cy) = b.mid();
+        let mid = (cx - 1.2, cy + 3.8);
+        let (p1, p2) = ((t * 2.0).min(1.0), (t * 2.0 - 1.0).max(0.0));
+        p.line((cx - 5.0, cy), (cx - 5.0 + (mid.0 - cx + 5.0) * p1, cy + (mid.1 - cy) * p1), 2.0, self.tone.text, p1);
+        if p2 > 0.0 { p.line(mid, (mid.0 + 6.4 * p2, mid.1 - 7.6 * p2), 2.0, self.tone.text, 1.0); }
     }
 
     /// A row of choices with one marker that slides between them.

@@ -1,6 +1,6 @@
 # Gyre at work
 
-Use the MSI for the PC's architecture to install for everyone. The setup program installs for one user. Test policies on a small group first.
+Use the MSI for the PC's architecture to install for everyone. The setup program installs for one user, and stops when the MSI has put Gyre there already. Test policies on a small group first.
 
 ## Group Policy
 

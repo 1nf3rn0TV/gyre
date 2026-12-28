@@ -335,13 +335,9 @@ impl Studio {
         })
     }
 
-    /// Be the setup: the welcome, with a place to install to.
-    pub fn as_setup(&mut self) {
-        self.welcome = Some(welcome::Welcome::setup());
-        let _ = unsafe { SetWindowTextW(self.hwnd, windows::core::w!("Gyre Setup")) };
-    }
-    pub fn setup_failed(&mut self, why: String) {
-        if let Some(w) = &mut self.welcome { w.failed = Some(why); }
+    /// The welcome after the setup, which asked the rest already.
+    pub fn tour(&mut self) {
+        self.welcome = Some(welcome::Welcome::tour());
     }
 
     pub fn appear(&self) {
@@ -921,7 +917,6 @@ impl Studio {
             (Some(hi), _) => {
                 match hi.paint(&mut sheet(&mut self.ui), area(X + slide, 44.0, COL, h - 44.0 - 32.0)) {
                     welcome::Act::Done => self.todo.push(Todo::Welcome(false)),
-                    welcome::Act::Install(p) => app::send(app::Event::Install(Box::new(p))),
                     welcome::Act::None => {}
                 }
             }
@@ -1308,7 +1303,7 @@ impl Studio {
     pub fn pose(&mut self, gpu: &Gpu, text: &Text, settings: &mut Settings, worn: &mut Dressed, pose: &Pose) -> Result<Vec<u8>> {
         self.tab = pose.tab;
         self.kind = pose.kind;
-        self.welcome = pose.welcome.map(|s| { let mut w = if pose.setup { welcome::Welcome::setup() } else { welcome::Welcome::new() }; w.step = s; w });
+        self.welcome = pose.welcome.map(|s| { let mut w = if pose.tour { welcome::Welcome::tour() } else { welcome::Welcome::new() }; w.step = s; w });
         if let Some(h) = pose.group.as_deref().and_then(Helper::by_id) {
             self.modules.show(h);
         } else if let Some(u) = pose.group.as_deref().filter(|g| gyre_tools::link::is_link(g)) {
@@ -1360,7 +1355,7 @@ pub struct Pose {
     pub tab: usize,
     pub kind: usize,
     pub welcome: Option<usize>,
-    pub setup: bool,
+    pub tour: bool,
     /// A module, or a group of settings.
     pub group: Option<String>,
     pub desktop: bool,
