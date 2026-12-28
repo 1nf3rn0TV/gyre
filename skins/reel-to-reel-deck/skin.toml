@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "NAB Reel Tape Deck"
+author = "Antigravity Swarm"
+about = "Studio reel-to-reel tape flange with three spinning aluminum NAB spoke cutouts, wound ferric magnetic tape, and backlit amber VU-meter sweep."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.71
+twist = 0.0
+open_turn = 0.6283
+
+[page]
+ink = "#f4efe4"
+paper = "#111317"
+font = "Bahnschrift, Segoe UI Variable Display, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "VU lamp amber", value = "#f2b44b" }
+flange_col = { kind = "color", label = "Anodized flange", value = "#2b303a" }
+tape_col = { kind = "color", label = "Oxide tape", value = "#1f120b" }
+vu_red = { kind = "color", label = "Peak redline", value = "#e63b2e" }
+text = { kind = "color", label = "Text", value = "#f5f1e6" }
+text_picked = { kind = "color", label = "Picked text", value = "#140d06" }
+text_center = { kind = "color", label = "Centre text", value = "#f9f3e6" }
+reel_spin = { kind = "number", label = "Tape speed", value = 1.0, min = 0.0, max = 2.5, step = 0.1 }
+vu_bounce = { kind = "number", label = "VU meter swing", value = 1.0, min = 0.0, max = 1.6, step = 0.1 }
+deck_heads = { kind = "toggle", label = "Tape headblock", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

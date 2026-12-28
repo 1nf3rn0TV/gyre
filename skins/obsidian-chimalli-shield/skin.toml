@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Quetzal Chimalli"
+author = "Antigravity Swarm"
+about = "Mesoamerican smoked obsidian mirror Chimalli shield with radiating Quetzal emerald and scarlet feathers and stepped gold mosaic trim."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.65
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f2e5c2"
+paper = "#0b1110"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Sun gold", value = "#e3b23c" }
+quetzal = { kind = "color", label = "Quetzal emerald", value = "#149c6e" }
+scarlet = { kind = "color", label = "Macaw scarlet", value = "#c92c24" }
+obsidian = { kind = "color", label = "Obsidian", value = "#11151e" }
+text = { kind = "color", label = "Text", value = "#f7ecd0" }
+text_picked = { kind = "color", label = "Picked text", value = "#171005" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2cc" }
+iridescence = { kind = "number", label = "Iridescence", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+plumes_on = { kind = "toggle", label = "Feather fringe", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Pyrite Ammonite Fossil"
+author = "Antigravity Swarm"
+about = "Chiseled Jurassic limestone matrix cradling a twisted metallic-gold pyritized ammonite spiral with fluted ribs and ornate suture ridges."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = -0.58
+open_turn = 0.50
+
+[page]
+ink = "#f6ebd6"
+paper = "#12100d"
+font = "Cambria, Georgia"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#f0c862" }
+pyrite_col = { kind = "color", label = "Pyrite Gold", value = "#d9a83c" }
+limestone_col = { kind = "color", label = "Limestone Matrix", value = "#8e826b" }
+patina_col = { kind = "color", label = "Bronze Patina", value = "#302213" }
+text = { kind = "color", label = "Text", value = "#fff5df" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a1106" }
+text_center = { kind = "color", label = "Centre text", value = "#fff6e2" }
+rib_relief = { kind = "number", label = "Fluted Rib Relief", value = 1.05, min = 0.0, max = 1.6, step = 0.05 }
+suture_filigree = { kind = "toggle", label = "Fluted Sutures", value = true }
+font = { kind = "font", label = "Font", value = "Cambria, Georgia" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.65, min = 0.0, max = 3.0, step = 0.1 }

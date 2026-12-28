@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Agitprop Rodchenko"
+author = "Antigravity Swarm"
+about = "Soviet Constructivist avant-garde geometric poster with stark asymmetric red, black, and cream wedges, bold kinetic arrows, industrial cog notches, and aged newsprint grain."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = -0.5236
+
+[page]
+ink = "#161412"
+paper = "#e5d8b8"
+font = "Bahnschrift, Arial Black, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Agitprop red", value = "#b81c18" }
+newsprint = { kind = "color", label = "Newsprint cream", value = "#e8dcc0" }
+ink_black = { kind = "color", label = "Press black", value = "#151413" }
+text = { kind = "color", label = "Text", value = "#141312" }
+text_picked = { kind = "color", label = "Picked text", value = "#f7f0dc" }
+text_center = { kind = "color", label = "Centre text", value = "#f5ecd4" }
+grain_amt = { kind = "number", label = "Paper grain", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+cog_depth = { kind = "number", label = "Cog notch depth", value = 0.075, min = 0.02, max = 0.12, step = 0.005 }
+arrows_on = { kind = "toggle", label = "Kinetic arrows", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Arial Black, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 800, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 220, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0 }

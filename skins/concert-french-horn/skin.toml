@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Concert Brass Horn"
+author = "Antigravity Swarm"
+about = "Coiled concert brass French horn with twisted spiral bell flares, lacquered gold reflections, and responsive mother-of-pearl rotary valves."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.71
+twist = 0.58
+open_turn = 0.7854
+
+[page]
+ink = "#fae7c2"
+paper = "#160b0d"
+font = "Palatino Linotype, Book Antiqua, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Concert lacquer", value = "#f2c45a" }
+brass_col = { kind = "color", label = "Yellow brass", value = "#c99234" }
+velvet_col = { kind = "color", label = "Case velvet", value = "#241114" }
+text = { kind = "color", label = "Text", value = "#fff3d6" }
+text_picked = { kind = "color", label = "Picked text", value = "#1b0e05" }
+text_center = { kind = "color", label = "Centre text", value = "#fff4dc" }
+lacquer_shine = { kind = "number", label = "Brass polish", value = 1.0, min = 0.2, max = 1.6, step = 0.05 }
+bell_bloom = { kind = "number", label = "Bell resonance", value = 0.9, min = 0.0, max = 1.5, step = 0.1 }
+valves_on = { kind = "toggle", label = "Pearl valves", value = true }
+garland_on = { kind = "toggle", label = "Silver garland", value = true }
+font = { kind = "font", label = "Font", value = "Palatino Linotype, Book Antiqua, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

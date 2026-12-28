@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Sumi-e Enso Ink"
+author = "Antigravity Swarm"
+about = "Hand-brushed Japanese Sumi-e Enso calligraphy ring with organic dry-brush kasure bristle streaks, wet ink-wash bleed halos on textured washi rice paper, and a carved vermilion seal stamp."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.665
+twist = 0.0
+open_turn = 0.6283
+
+[page]
+ink = "#1a1714"
+paper = "#ebe2d0"
+font = "Yu Mincho, Georgia, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Vermilion seal", value = "#c8281e" }
+paper_col = { kind = "color", label = "Washi paper", value = "#f3ece0" }
+sumi_col = { kind = "color", label = "Sumi ink", value = "#161514" }
+text = { kind = "color", label = "Text", value = "#161412" }
+text_picked = { kind = "color", label = "Picked text", value = "#faf4e6" }
+text_center = { kind = "color", label = "Centre text", value = "#161412" }
+dry_brush = { kind = "number", label = "Dry-brush kasure", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+ink_bleed = { kind = "number", label = "Ink wash bleed", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+seal_on = { kind = "toggle", label = "Vermilion seal", value = true }
+font = { kind = "font", label = "Font", value = "Yu Mincho, Georgia, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 220, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.6, min = 0.0, max = 3.0 }

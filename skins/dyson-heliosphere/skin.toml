@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Dyson Swarm Heliosphere"
+author = "Antigravity Swarm"
+about = "Interlocking golden hexagonal solar-collector megastructure orbiting a blazing miniature star core with plasma conduits feeding the picked sector."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#ffefd0"
+paper = "#070a12"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Solar gold", value = "#ffbe42" }
+plasma_col = { kind = "color", label = "Coronal plasma", value = "#ff6a1a" }
+panel_col = { kind = "color", label = "Photovoltaic cell", value = "#101926" }
+text = { kind = "color", label = "Text", value = "#fff2d1" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a0c02" }
+text_center = { kind = "color", label = "Centre text", value = "#1a0902" }
+hex_scale = { kind = "number", label = "Hex lattice", value = 10.5, min = 6.0, max = 16.0, step = 0.5 }
+corona_power = { kind = "number", label = "Star corona", value = 0.95, min = 0.2, max = 1.6, step = 0.05 }
+orbital_rings = { kind = "toggle", label = "Orbital trusses", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

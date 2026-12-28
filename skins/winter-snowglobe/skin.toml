@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Alpine Glass Snowglobe"
+author = "Antigravity Swarm"
+about = "Thick curved glass snowglobe refracting the backdrop over a twilight alpine pine rim with mouse-stirred multi-layer snow perched on a turned dark walnut plinth."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.30
+
+[page]
+ink = "#eaf4ff"
+paper = "#0b1322"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Lantern gold", value = "#f0b64d" }
+walnut_col = { kind = "color", label = "Walnut plinth", value = "#52301b" }
+sky_col = { kind = "color", label = "Twilight sky", value = "#102344" }
+glass_tint = { kind = "color", label = "Glass highlight", value = "#bde6ff" }
+text = { kind = "color", label = "Text", value = "#f2f8ff" }
+text_picked = { kind = "color", label = "Picked text", value = "#0e1a2e" }
+text_center = { kind = "color", label = "Centre text", value = "#f5faff" }
+snow_amount = { kind = "number", label = "Snowfall swirl", value = 1.0, min = 0.0, max = 1.8, step = 0.05 }
+refraction = { kind = "number", label = "Glass refraction", value = 0.90, min = 0.0, max = 1.5, step = 0.05 }
+pine_rim = { kind = "toggle", label = "Alpine pine rim", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

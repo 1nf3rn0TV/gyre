@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Obsidian Magma Caldera"
+author = "Antigravity Swarm"
+about = "Fractured black obsidian-basalt tectonic plates floating over incandescent molten magma fissures that flare with heat shimmer on hover."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.38
+
+[page]
+ink = "#fdebd8"
+paper = "#100a09"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Accent", value = "#ff9933" }
+magma_col = { kind = "color", label = "Magma Core", value = "#ff4e0a" }
+obsidian_col = { kind = "color", label = "Obsidian Plate", value = "#19171f" }
+ash_col = { kind = "color", label = "Volcanic Rim", value = "#3d3336" }
+text = { kind = "color", label = "Text", value = "#fff3e2" }
+text_picked = { kind = "color", label = "Picked text", value = "#180904" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2dd" }
+fissure_glow = { kind = "number", label = "Magma Intensity", value = 1.15, min = 0.2, max = 2.0, step = 0.05 }
+heat_shimmer = { kind = "toggle", label = "Heat Shimmer", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.1 }

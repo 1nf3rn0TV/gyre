@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Carbide Hazard Sawblade"
+author = "Antigravity Swarm"
+about = "Machined brushed-steel circular hazard sawblade with directional hooked carbide teeth, yellow-black safety hub, and a ballistic grinding spark shower on the picked sector."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f7e39c"
+paper = "#101215"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Hazard yellow", value = "#f7be16" }
+steel_col = { kind = "color", label = "Brushed steel", value = "#2a3038" }
+spark_col = { kind = "color", label = "Grind sparks", value = "#ff9626" }
+carbide_col = { kind = "color", label = "Carbide tips", value = "#b8c0ca" }
+text = { kind = "color", label = "Text", value = "#f5f8fc" }
+text_picked = { kind = "color", label = "Picked text", value = "#12100a" }
+text_center = { kind = "color", label = "Centre text", value = "#ffe680" }
+spark_amt = { kind = "number", label = "Spark intensity", value = 1.0, min = 0.0, max = 1.5, step = 0.05 }
+spin_teeth = { kind = "toggle", label = "Spinning teeth", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 230.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.1, min = 0.0, max = 3.0, step = 0.1 }

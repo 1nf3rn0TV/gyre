@@ -58,6 +58,20 @@ const SHIPPED: &[(&str, &str, &str)] = shipped![
     "oculus-mirabilis", "moire-kinetic", "abyssal-bathymetry-atlas", "braided-knot",
     "groovy-lava-blossom", "monza-carbon", "cotton-candy-cloud", "iron-thorn-rose",
     "coral-tidepool-cove", "prism-foil-star",
+    "radiolarian-silica", "darkfield-diatom", "peacock-ocellus", "baltic-amber",
+    "beeswax-honeycomb", "spruce-rosette-guitar", "concert-french-horn", "reel-to-reel-deck",
+    "cathedral-pipe-organ", "walnut-kalimba-tines", "aperture-iris", "kodachrome-reel",
+    "darkroom-safelight", "brass-kaleidoscope", "fresnel-lighthouse", "blood-orange-yuzu",
+    "espresso-rosetta-cup", "macaron-wreath", "welsh-slate-charcuterie", "midnight-izakaya-ramen",
+    "winged-scarab-lapis", "imperial-jade-bi", "obsidian-chimalli-shield", "charred-birch-lantern",
+    "clockwork-ouroboros", "cockpit-artificial-horizon", "submarine-bulkhead-porthole", "locomotive-driving-flywheel",
+    "carbide-hazard-sawblade", "bakelite-rotary-dial", "pop-art-halftone", "mucha-art-nouveau",
+    "constructivist-poster", "impasto-palette", "sumi-e-enso", "amethyst-geode",
+    "obsidian-caldera", "bismuth-hopper", "labradorite-opal", "pyrite-ammonite",
+    "parquet-citadel", "astral-d20-core", "pinball-pop-bumper", "sisal-bullseye",
+    "jade-mahjong-wreath", "dyson-heliosphere", "xenomorph-carapace", "voyager-golden-record",
+    "hardlight-aegis", "apollo-dsky-telemetry", "suede-dreamcatcher", "vintage-postage-stamp",
+    "winter-snowglobe", "edo-furin-chime", "cosmic-disco-mirrorball",
 ];
 
 /// The skins that ship with Gyre. The first one is the default.

@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Suede Dreamcatcher"
+author = "Antigravity Swarm"
+about = "Wrapped-suede willow hoop with an adaptive woven radial sinew web, spiderweb turquoise spoke beads, and breeze-swaying painted feathers."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.35
+
+[page]
+ink = "#f7ebd6"
+paper = "#161114"
+font = "Georgia, Palatino Linotype, Cambria"
+
+[vars]
+accent = { kind = "color", label = "Sunlit gold", value = "#e3b25d" }
+suede_col = { kind = "color", label = "Suede wrap", value = "#9c6239" }
+turquoise = { kind = "color", label = "Turquoise beads", value = "#2bc2b5" }
+feather_col = { kind = "color", label = "Feather paint", value = "#d4653d" }
+text = { kind = "color", label = "Text", value = "#faf1df" }
+text_picked = { kind = "color", label = "Picked text", value = "#1e130c" }
+text_center = { kind = "color", label = "Centre text", value = "#fdf4e2" }
+web_tension = { kind = "number", label = "Web tension", value = 0.90, min = 0.35, max = 1.45, step = 0.05 }
+breeze_sway = { kind = "number", label = "Feather breeze", value = 0.85, min = 0.0, max = 1.8, step = 0.05 }
+feathers_on = { kind = "toggle", label = "Dangling feathers", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Palatino Linotype, Cambria" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

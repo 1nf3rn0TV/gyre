@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Imperial Jade Mahjong"
+author = "Antigravity Swarm"
+about = "Scalloped radial wreath of dual-layered bone-ivory and imperial jade Mahjong tiles with engraved borders and lifted hover relief."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.69
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f3ecd8"
+paper = "#0b1a14"
+font = "Georgia, Cambria, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Lacquer crimson", value = "#b82428" }
+jade = { kind = "color", label = "Imperial jade", value = "#186b4c" }
+ivory = { kind = "color", label = "Bone ivory", value = "#efe2c4" }
+baize = { kind = "color", label = "Table baize", value = "#0f3023" }
+text = { kind = "color", label = "Text", value = "#1b1610" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff7de" }
+text_center = { kind = "color", label = "Centre text", value = "#fff6de" }
+tile_lift = { kind = "number", label = "Hover tile lift", value = 1.0, min = 0.0, max = 1.5, step = 0.05 }
+suit_border = { kind = "toggle", label = "Engraved suit border", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

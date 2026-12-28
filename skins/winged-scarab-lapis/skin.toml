@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Khepri Lapis Pectoral"
+author = "Antigravity Swarm"
+about = "Winged Egyptian scarab pectoral in pyrite-flecked ultramarine lapis, hammered gold cloisonne, and turquoise-carnelian bezels."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f7e6bd"
+paper = "#0a1124"
+font = "Cambria, Georgia, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Pharaoh gold", value = "#e6b84c" }
+lapis = { kind = "color", label = "Lapis lazuli", value = "#152e6e" }
+turquoise = { kind = "color", label = "Turquoise", value = "#24a69e" }
+carnelian = { kind = "color", label = "Carnelian", value = "#cc4324" }
+text = { kind = "color", label = "Text", value = "#fdf1cf" }
+text_picked = { kind = "color", label = "Picked text", value = "#1c1205" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2cf" }
+pyrite = { kind = "number", label = "Pyrite glint", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+wings_on = { kind = "toggle", label = "Sun wings", value = true }
+font = { kind = "font", label = "Font", value = "Cambria, Georgia, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

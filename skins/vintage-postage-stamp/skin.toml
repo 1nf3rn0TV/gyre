@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Treasury Postage Stamp"
+author = "Antigravity Swarm"
+about = "Scalloped die-cut perforated postage stamp with engraved intaglio banknote guilloche lattice, wavy postmark cancellation ink, and rich treasury plate work."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.24
+
+[page]
+ink = "#f6eedc"
+paper = "#161918"
+font = "Georgia, Cambria, Palatino Linotype"
+
+[vars]
+accent = { kind = "color", label = "Sealing vermilion", value = "#c9422b" }
+ink_col = { kind = "color", label = "Treasury ink", value = "#124539" }
+paper_col = { kind = "color", label = "Cotton paper", value = "#f2e7ce" }
+cancel_col = { kind = "color", label = "Postmark ink", value = "#232128" }
+text = { kind = "color", label = "Text", value = "#faf3e1" }
+text_picked = { kind = "color", label = "Picked text", value = "#102b23" }
+text_center = { kind = "color", label = "Centre text", value = "#fbf4e3" }
+guilloche = { kind = "number", label = "Guilloche depth", value = 1.0, min = 0.2, max = 1.6, step = 0.05 }
+ink_relief = { kind = "number", label = "Intaglio relief", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+postmark_on = { kind = "toggle", label = "Wavy postmark", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Palatino Linotype" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

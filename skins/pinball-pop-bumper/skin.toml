@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Turbo Pop-Bumper"
+author = "Antigravity Swarm"
+about = "Chrome arcade pinball pop-bumper with ruby-amber starburst skirt, blinking incandescent bulbs, rebound rubber, and electric score flash."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#fff2d1"
+paper = "#110a1a"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Amber starburst", value = "#ffaa24" }
+ruby = { kind = "color", label = "Ruby skirt", value = "#b8142c" }
+chrome = { kind = "color", label = "Chrome cap", value = "#cfd9e6" }
+bulb = { kind = "color", label = "Filament glow", value = "#ffe48a" }
+text = { kind = "color", label = "Text", value = "#fff6e0" }
+text_picked = { kind = "color", label = "Picked text", value = "#1b0d06" }
+text_center = { kind = "color", label = "Centre text", value = "#fff6dc" }
+flash_power = { kind = "number", label = "Score flash", value = 1.0, min = 0.0, max = 1.6, step = 0.05 }
+chase_bulbs = { kind = "toggle", label = "Chasing bulbs", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

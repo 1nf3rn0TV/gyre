@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Voyager Golden Record"
+author = "Antigravity Swarm"
+about = "Anodized gold-plated copper spacecraft disc with mounting tabs, etched pulsar-map rays, binary calibration grooves, and deep-space starlight sheen."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.72
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f8e8c0"
+paper = "#07090f"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Anodized gold", value = "#efc152" }
+copper_tint = { kind = "color", label = "Copper base", value = "#b86e34" }
+starlight = { kind = "color", label = "Starlight sheen", value = "#9ad4ff" }
+text = { kind = "color", label = "Text", value = "#140b02" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff2c6" }
+text_center = { kind = "color", label = "Centre text", value = "#fff0c4" }
+groove_density = { kind = "number", label = "Groove pitch", value = 1.0, min = 0.3, max = 1.6, step = 0.05 }
+etch_depth = { kind = "number", label = "Etch relief", value = 0.9, min = 0.2, max = 1.5, step = 0.05 }
+pulsar_map = { kind = "toggle", label = "Pulsar map", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

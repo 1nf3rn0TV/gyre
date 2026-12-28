@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Imperial Jade Bi"
+author = "Antigravity Swarm"
+about = "Carved Chinese nephrite jade Bi disc refracting the backdrop with cloud-scroll relief, hanging crimson silk tassel, and cinnabar lacquer pick."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#eaf2dc"
+paper = "#0a1713"
+font = "Georgia, Cambria, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Cinnabar", value = "#b8261c" }
+jade = { kind = "color", label = "Imperial jade", value = "#1b6347" }
+celadon = { kind = "color", label = "Celadon mist", value = "#6ab893" }
+silk = { kind = "color", label = "Crimson silk", value = "#b81e24" }
+text = { kind = "color", label = "Text", value = "#f6f8e3" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff9eb" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f7df" }
+refraction = { kind = "number", label = "Jade refraction", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+tassel_on = { kind = "toggle", label = "Silk tassel", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 220, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.05 }

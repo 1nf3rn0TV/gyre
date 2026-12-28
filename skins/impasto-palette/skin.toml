@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Van Gogh Impasto"
+author = "Antigravity Swarm"
+about = "Curved walnut artist thumb-hole paint palette laden with thick sculptural palette-knife cobalt, cadmium, and viridian Van Gogh oil ridges with directional 3D speculars."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.42
+
+[page]
+ink = "#f2e5cb"
+paper = "#1e1612"
+font = "Georgia, Cambria, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Cadmium gold", value = "#f2b824" }
+cobalt_col = { kind = "color", label = "Cobalt blue", value = "#2452b8" }
+viridian_col = { kind = "color", label = "Viridian green", value = "#167a5c" }
+wood_col = { kind = "color", label = "Walnut wood", value = "#5c3720" }
+text = { kind = "color", label = "Text", value = "#fdf6e3" }
+text_picked = { kind = "color", label = "Picked text", value = "#141620" }
+text_center = { kind = "color", label = "Centre text", value = "#fdf4dc" }
+impasto_depth = { kind = "number", label = "Impasto relief", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+wet_sheen = { kind = "toggle", label = "Wet oil sheen", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 700, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0 }

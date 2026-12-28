@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Baltic Amber"
+author = "Antigravity Swarm"
+about = "Fossilized Baltic amber cabochon bending backdrop with micro-bubbles, sun-spangles, and dragonfly wing venation."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.685
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#fae7c3"
+paper = "#160a04"
+font = "Georgia, Palatino Linotype, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Sunlit amber", value = "#f5b93d" }
+resin_deep = { kind = "color", label = "Deep cognac", value = "#3b1304" }
+honey_core = { kind = "color", label = "Amber fire", value = "#d97a16" }
+text = { kind = "color", label = "Text", value = "#fff2d1" }
+text_picked = { kind = "color", label = "Picked text", value = "#1d0c03" }
+text_center = { kind = "color", label = "Centre text", value = "#fff3d6" }
+refraction = { kind = "number", label = "Refraction", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+inclusions = { kind = "number", label = "Inclusions", value = 1.0, min = 0.0, max = 1.5, step = 0.05 }
+wing_veins = { kind = "toggle", label = "Wing venation", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Palatino Linotype, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Light warmth", value = 0.6, min = 0.0, max = 3.0, step = 0.1 }

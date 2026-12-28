@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Raw Honeycomb"
+author = "Antigravity Swarm"
+about = "Raw beeswax honeycomb cluster with translucent golden hex cells, dark propolis rim, and dripping honey."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.1745
+
+[page]
+ink = "#fbeec8"
+paper = "#140b04"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Clover honey", value = "#f7c438" }
+propolis = { kind = "color", label = "Propolis rim", value = "#2a1508" }
+wax_col = { kind = "color", label = "Raw beeswax", value = "#c98c2b" }
+text = { kind = "color", label = "Text", value = "#fff6dc" }
+text_picked = { kind = "color", label = "Picked text", value = "#1f0f04" }
+text_center = { kind = "color", label = "Centre text", value = "#fff4d2" }
+viscosity = { kind = "number", label = "Honey gloss", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+comb_scale = { kind = "number", label = "Cell scale", value = 1.0, min = 0.65, max = 1.45, step = 0.05 }
+drips_on = { kind = "toggle", label = "Honey drips", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Drip flow", value = 0.7, min = 0.0, max = 3.0, step = 0.1 }

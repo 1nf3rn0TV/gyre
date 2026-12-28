@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Citadel Parquetry"
+author = "Antigravity Swarm"
+about = "Crenellated castle-turret chessboard ring in inlaid walnut-and-maple parquetry with gilded brass fillets and royal crimson picked squares."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#f5e6c4"
+paper = "#16110e"
+font = "Georgia, Cambria, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Gilded brass", value = "#dfb662" }
+walnut = { kind = "color", label = "Dark walnut", value = "#2e1b12" }
+maple = { kind = "color", label = "Honey maple", value = "#d8ba88" }
+crimson = { kind = "color", label = "Royal crimson", value = "#821624" }
+text = { kind = "color", label = "Text", value = "#fbf1d9" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff4d4" }
+text_center = { kind = "color", label = "Centre text", value = "#fff2ce" }
+wood_grain = { kind = "number", label = "Wood grain", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+torchlight = { kind = "toggle", label = "Hearth torchlight", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0, step = 0.1 }

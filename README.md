@@ -134,7 +134,7 @@ Releases are not signed yet, so Windows may show a blue "Windows protected your 
 
 <h3>Make it yours</h3>
 
-Gyre comes with 55 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
+Gyre comes with 110 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
 or [try them in your browser](https://gyre.rip/skins/) first.
 
 <br>

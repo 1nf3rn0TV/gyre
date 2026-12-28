@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Apollo DSKY Telemetry"
+author = "Antigravity Swarm"
+about = "Retro-futurist aerospace chamfered titanium bezel with glowing green electroluminescent telemetry bars and amber Caution/Warning annunciator lamps."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.68
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#d6fbe2"
+paper = "#090d0c"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Amber caution", value = "#ffb02e" }
+el_green = { kind = "color", label = "EL phosphor", value = "#3eff8a" }
+titanium = { kind = "color", label = "Titanium bezel", value = "#525c64" }
+text = { kind = "color", label = "Text", value = "#dcffe8" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a0c00" }
+text_center = { kind = "color", label = "Centre text", value = "#d8ffe6" }
+el_glow = { kind = "number", label = "Phosphor glow", value = 1.0, min = 0.2, max = 1.6, step = 0.05 }
+bezel_wear = { kind = "number", label = "Machined sheen", value = 0.65, min = 0.0, max = 1.5, step = 0.05 }
+annunciators = { kind = "toggle", label = "Warning lamps", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 650, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Hard-Light Aegis Matrix"
+author = "Antigravity Swarm"
+about = "Open floating hard-light holographic hexagonal energy-shield plates bending the backdrop with scan-beam edges, projector flare, and dark text backing."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.73
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#dff8ff"
+paper = "#060c14"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Hard-light cyan", value = "#4ceeff" }
+shield_tint = { kind = "color", label = "Field blue", value = "#1d6fff" }
+overdrive = { kind = "color", label = "Scan highlight", value = "#ffae42" }
+text = { kind = "color", label = "Text", value = "#e6fbff" }
+text_picked = { kind = "color", label = "Picked text", value = "#04121c" }
+text_center = { kind = "color", label = "Centre text", value = "#e8fcff" }
+refract_amt = { kind = "number", label = "Backdrop bend", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+hex_density = { kind = "number", label = "Hex matrix", value = 11.0, min = 6.0, max = 18.0, step = 0.5 }
+scan_beam = { kind = "toggle", label = "Scan beam", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 230, min = 140, max = 320, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0, step = 0.05 }
