@@ -520,8 +520,7 @@ impl Studio {
         }
         let most = (self.fonts.len() as f32 * ROW + 12.0 - a.h).max(0.0);
         if open && a.has(self.ui.input.at) && self.ui.input.turn != 0.0 {
-            self.font_to -= self.ui.input.turn * ROW * 3.0;
-            self.ui.input.turn = 0.0;
+            self.font_to -= notch(std::mem::take(&mut self.ui.input.turn), a.h);
         }
         // with the arrow keys the list follows the font in use
         if self.ui.ring.is_some_and(|r| (100_000..110_000).contains(&r)) {
@@ -1327,12 +1326,15 @@ impl Studio {
         self.scroll_to = pose.scroll;
         self.ui.input.at = pose.pointer;
         self.time = 6.0;
+        let mut took: Vec<(f32, usize)> = vec![];
         for i in 0..pose.frames.max(3) {
             for h in pose.hands.iter().filter(|h| h.0 == i) {
                 self.ui.hear(h.1);
             }
             self.ui.dt = 1.0 / 60.0;
+            let t = Instant::now();
             self.paint(gpu, text, settings, worn)?;
+            took.push((t.elapsed().as_secs_f32() * 1000.0, i));
             if i == 0 && !pose.press {
                 self.todo.clear();
             }
@@ -1343,6 +1345,12 @@ impl Studio {
             if self.workshop.busy() || self.downloads.busy() || self.devices.busy() || !self.taking.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(16));
             }
+        }
+        if pose.count {
+            // the first ones make everything there is
+            let mut t = took.split_off(took.len().min(8));
+            t.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!("{} pictures, {:.2} ms in the middle, {:.2} ms for the slowest of twenty, the slowest {:?}", t.len(), t[t.len() / 2].0, t[t.len() * 19 / 20].0, t.iter().rev().take(3).map(|t| format!("{:.1} ms at {}", t.0, t.1)).collect::<Vec<_>>());
         }
         let tex = self.surface.texture()?;
         Ok(gpu.read(&tex)?.0)
@@ -1366,6 +1374,8 @@ pub struct Pose {
     pub moving: bool,
     pub press: bool,
     pub frames: usize,
+    /// Say how long the pictures took.
+    pub count: bool,
     /// What the hand does, and at which frame.
     pub hands: Vec<(usize, Heard)>,
 }

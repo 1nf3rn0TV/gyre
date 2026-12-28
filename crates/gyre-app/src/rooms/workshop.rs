@@ -148,7 +148,9 @@ fn picture(o: &Offer) -> Option<image::RgbaImage> {
     let mut most = image::Limits::default();
     (most.max_image_width, most.max_image_height) = (Some(4000), Some(4000));
     r.limits(most);
-    Some(r.decode().ok()?.to_rgba8())
+    let i = r.decode().ok()?;
+    // no larger than it is ever shown
+    Some(if i.width() > 960 { i.resize(960, 960, image::imageops::FilterType::Triangle) } else { i }.to_rgba8())
 }
 
 /// Slices somebody shared, or the ones from last time when there is no connection. Each one is checked again here.
@@ -350,7 +352,11 @@ impl Workshop {
         }
         for (i, o) in seen.iter().enumerate() {
             let (x, cy) = place(i, off);
-            if !s.ui.sees(view, area(view.x, cy, view.w, ch)) { continue; }
+            if !s.ui.sees(view, area(view.x, cy, view.w, ch)) {
+                // the pictures of the next rows are there before the rows are
+                if cy > view.y && cy < view.y + view.h * 2.0 { let of = (*o).clone(); self.pictures.ask(&format!("{} {}", o.id, o.hash), move || picture(&of)); }
+                continue;
+            }
             let id = 301_000 + list.iter().position(|l| l.id == o.id).unwrap_or(0) as u32 * 10;
             let pic = area(x, cy, cw, ph);
             let (hover, _, click) = s.ui.touch(id, pic);

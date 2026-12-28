@@ -1,12 +1,13 @@
 //! Pictures that are read on another thread and drawn as soon as they are there.
 
 use crate::gpu::Gpu;
-use crate::ui::bitmap;
+use crate::ui::Ready;
 use image::RgbaImage;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use windows::core::HSTRING;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -38,30 +39,41 @@ pub fn later(f: impl FnOnce() + Send + 'static) {
 }
 
 enum Slot {
-    Coming(Receiver<Option<RgbaImage>>),
+    Coming(Receiver<Option<Ready>>),
+    /// Read, and its turn to go to the graphics card comes.
+    Next(Ready),
     Here(ID2D1Bitmap1, (f32, f32)),
     Missing,
 }
 
+/// So many pixels go to the graphics card for one picture of the window. More of them wait for the next one, so nothing stands still.
+const AT_ONCE: u32 = 900_000;
+
 #[derive(Default)]
-pub struct Pictures(HashMap<String, Slot>);
+pub struct Pictures {
+    all: HashMap<String, Slot>,
+    sent: Option<(Instant, u32)>,
+}
 
 impl Pictures {
     /// The picture under this name, once it was read. Asking the first time starts the reading.
     pub fn get(&mut self, gpu: &Gpu, key: &str, read: impl FnOnce() -> Option<RgbaImage> + Send + 'static) -> Option<(ID2D1Bitmap1, (f32, f32))> {
-        if !self.0.contains_key(key) {
-            let (s, r) = channel();
-            later(move || {
-                let _ = s.send(read());
-            });
-            self.0.insert(key.into(), Slot::Coming(r));
-        }
-        let slot = self.0.get_mut(key)?;
+        self.ask(key, read);
+        let slot = self.all.get_mut(key)?;
         if let Slot::Coming(r) = slot {
             match r.try_recv() {
-                Ok(Some(img)) => *slot = bitmap(&gpu.d2d, &img).map_or(Slot::Missing, |b| Slot::Here(b, (img.width() as f32, img.height() as f32))),
+                Ok(Some(img)) => *slot = Slot::Next(img),
                 Ok(None) | Err(TryRecvError::Disconnected) => *slot = Slot::Missing,
                 Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Slot::Next(img) = slot {
+            let (px, size) = (img.size.0 * img.size.1, (img.size.0 as f32, img.size.1 as f32));
+            // what was sent within these milliseconds was for the same picture of the window
+            let had = self.sent.filter(|s| s.0.elapsed().as_millis() < 4);
+            if had.is_none_or(|h| h.1 + px <= AT_ONCE) {
+                self.sent = Some(had.map_or((Instant::now(), px), |h| (h.0, h.1 + px)));
+                *slot = img.bitmap(&gpu.d2d).map_or(Slot::Missing, |b| Slot::Here(b, size));
             }
         }
         match slot {
@@ -69,13 +81,22 @@ impl Pictures {
             _ => None,
         }
     }
+    /// Read it already, it will be looked at soon.
+    pub fn ask(&mut self, key: &str, read: impl FnOnce() -> Option<RgbaImage> + Send + 'static) {
+        if self.all.contains_key(key) { return; }
+        let (s, r) = channel();
+        later(move || {
+            let _ = s.send(read().map(|i| Ready::from(&i)));
+        });
+        self.all.insert(key.into(), Slot::Coming(r));
+    }
     /// What Explorer shows for a file.
     pub fn file(&mut self, gpu: &Gpu, f: &Path, side: u32) -> Option<(ID2D1Bitmap1, (f32, f32))> {
         let p = f.to_path_buf();
         self.get(gpu, &format!("{side} {}", f.display()), move || thumb(&p, side))
     }
     pub fn busy(&self) -> bool {
-        self.0.values().any(|s| matches!(s, Slot::Coming(_)))
+        self.all.values().any(|s| matches!(s, Slot::Coming(_) | Slot::Next(_)))
     }
 }
 

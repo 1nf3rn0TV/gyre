@@ -249,6 +249,7 @@ pub fn studio(args: &[String]) -> Result<()> {
         moving: has("--moving"),
         press: false,
         frames: arg(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(3),
+        count: has("--time"),
     })?;
     let (w, h) = s.surface.size;
     image::save_buffer(out, &px, w, h, image::ColorType::Rgba8)?;

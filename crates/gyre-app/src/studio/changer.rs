@@ -269,8 +269,7 @@ impl Studio {
         let list: Vec<usize> = (0..self.shelf.len()).filter(|i| words.is_empty() || fits(&self.shelf[*i].skin)).collect();
         let sc = &mut self.changer.scroll;
         if on && view.has(self.ui.input.at) && self.ui.input.turn != 0.0 {
-            sc.to -= self.ui.input.turn * 110.0;
-            self.ui.input.turn = 0.0;
+            sc.to -= notch(std::mem::take(&mut self.ui.input.turn), view.h);
         }
         sc.tall = (list.len() as f32 / across).ceil() * ch + 12.0;
         if let Some(p) = list.iter().position(|i| *i == self.at) {
