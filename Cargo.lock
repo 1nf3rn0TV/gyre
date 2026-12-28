@@ -1708,6 +1708,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gyre-menu"
+version = "0.3.0"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "gyre-skin"
 version = "0.3.0"
 dependencies = [

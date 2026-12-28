@@ -22,6 +22,17 @@ pub fn is_setup() -> bool {
     std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("setup")))
 }
 
+/// Opened from inside a zip: WinRAR, 7-Zip and Explorer unpack to a place that is soon gone, and what Gyre would write
+/// about itself into Windows would lead nowhere. So such a copy offers to install itself.
+pub fn fleeting() -> bool {
+    std::env::var_os("GYRE_HOME").is_none() && std::env::current_exe().is_ok_and(|e| !e.with_file_name("portable.txt").exists() && inside(&e, &std::env::temp_dir()))
+}
+
+fn inside(file: &Path, folder: &Path) -> bool {
+    // both the long way round, because Windows may give one of them with short names
+    match (file.canonicalize(), folder.canonicalize()) { (Ok(f), Ok(d)) => f.starts_with(d), _ => false }
+}
+
 /// The folder Gyre is installed in, when it was installed by this setup.
 pub fn installed() -> Option<PathBuf> {
     shell::reg_get(LISTED, "InstallLocation").map(PathBuf::from).filter(|p| p.is_absolute())
@@ -232,6 +243,16 @@ pub fn leave(keep: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_in_a_zip_is_noticed() {
+        let d = std::env::temp_dir().join(format!("7zO{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("gyre.exe");
+        std::fs::write(&f, "").unwrap();
+        assert!(inside(&f, &std::env::temp_dir()) && !inside(&std::env::current_exe().unwrap(), &d));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn a_quiet_setup_reads_its_wishes() {

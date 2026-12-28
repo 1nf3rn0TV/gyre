@@ -2589,3 +2589,7 @@ Every format it can become = Tous les formats possibles
 Many at once, with numbers or dates = Par lots : numéros, dates
 Everything about a file = Tout savoir sur un fichier
 Several pictures on one sheet = Plusieurs images sur une page
+Windows keeps this off. Turn Gyre on in the Task Manager, under Startup apps = Windows garde ce réglage éteint. Activez Gyre dans le Gestionnaire des tâches, sous Applications de démarrage
+Windows did not answer = Windows n'a pas répondu
+This copy was opened from inside a zip and is soon gone. Here Gyre gets a place of its own. = Cette copie a été ouverte depuis un zip et va bientôt disparaître. Ici, Gyre reçoit sa propre place.
+Open in Gyre, when you right click a file or folder = Ouvrir dans Gyre, au clic droit sur un fichier ou un dossier

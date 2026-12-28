@@ -61,17 +61,20 @@ impl Page {
                 let (h, hit) = s.switch(id, (x, y, w), "Start with Windows", "Gyre waits in the tray until you need it", self.at_start);
                 if hit { fail(shell::set_at_start(!self.at_start), &mut self.note); self.at_start = shell::at_start(); }
                 y += h;
-                let (h, hit) = s.switch(id + 10, (x, y, w), "Right click menu", "Gyre in the menus of files, folders and the desktop, in Send to and in Open with", self.in_menu);
+                let (h, hit) = s.switch(id + 10, (x, y, w), "Right click menu", if crate::package::is() { "Open in Gyre, when you right click a file or folder" } else { "Gyre in the menus of files, folders and the desktop, in Send to and in Open with" }, self.in_menu);
                 if hit { fail(shell::set_menu(!self.in_menu), &mut self.note); self.in_menu = shell::in_menu(); }
                 y += h;
-                if desk::windows_11() {
+                if desk::windows_11() && !crate::package::is() {
                     let (h, hit) = s.switch(id + 20, (x, y, w), "The full right click menu", "Windows 11 shows the long menu right away, without Show more options. Explorer restarts once", self.classic);
                     if hit { fail(desk::set_classic_menu(!self.classic), &mut self.note); self.classic = desk::classic_menu(); }
                     y += h;
                 }
-                let (h, hit) = s.switch(id + 40, (x, y, w), "In every console", "Type gyre in a terminal, in any folder. See what it can do with: gyre help", self.typed);
-                if hit { fail(crate::cli::set_everywhere(!self.typed), &mut self.note); self.typed = crate::cli::everywhere(); }
-                y += h;
+                // a package has its name in every console by itself
+                if !crate::package::is() {
+                    let (h, hit) = s.switch(id + 40, (x, y, w), "In every console", "Type gyre in a terminal, in any folder. See what it can do with: gyre help", self.typed);
+                    if hit { fail(crate::cli::set_everywhere(!self.typed), &mut self.note); self.typed = crate::cli::everywhere(); }
+                    y += h;
+                }
                 let (h, hit) = s.switch(id + 30, (x, y, w), "Pause", "No wheel until you turn this off", paused);
                 if hit { acts.push(Act::Pause(!paused)); }
                 y += h;

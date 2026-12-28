@@ -148,6 +148,9 @@ impl Welcome {
                 let top = y - off;
                 y = top;
                 if let Some(p) = &mut self.plan {
+                    if crate::setup::fleeting() {
+                        y += s.body("This copy was opened from inside a zip and is soon gone. Here Gyre gets a place of its own.", x, y, w) + 16.0;
+                    }
                     y += s.p.say("Folder", FALLBACK, 15.0, 600.0, x, y, w, false, s.ink, 1.0).1 + 8.0;
                     let bw = s.wide("Choose");
                     s.p.glass(area(x, y, w - bw - 8.0, 40.0), 12.0, s.ink, s.paper, 1.0);
@@ -175,7 +178,7 @@ impl Welcome {
                     }
                 }
                 y += h;
-                let (h, hit) = s.switch(452_010, (x, y, w), "Right click menu", "Convert, Tools and Actions when you right click a file", menu);
+                let (h, hit) = s.switch(452_010, (x, y, w), "Right click menu", if crate::package::is() { "Open in Gyre, when you right click a file or folder" } else { "Convert, Tools and Actions when you right click a file" }, menu);
                 if hit {
                     match &mut self.plan {
                         Some(p) => p.in_menu = !menu,
@@ -183,8 +186,8 @@ impl Welcome {
                     }
                 }
                 y += h;
-                for (i, o) in options::GENERAL.iter().chain(options::OPENING).filter(|o| matches!(o.key, "app.updates" | "app.sounds" | "wheel.shake")).enumerate() {
-                    y += s.opt(452_100 + i as u32 * 60, (x, y, w), o);
+                for (i, o) in options::GENERAL.iter().chain(options::OPENING).filter(|o| matches!(o.key, "app.updates" | "app.sounds" | "wheel.shake") && options::shown(o.key)).enumerate() {
+                    y += s.opt(452_400 + i as u32 * 60, (x, y, w), o);
                 }
                 self.scroll.tall = y - top + 10.0;
                 s.ui.end_scroll(s.p);

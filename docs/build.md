@@ -71,3 +71,15 @@ It is then on `http://localhost:4190` and builds again whenever you save a file.
 | `site` | This website |
 
 A skin is GLSL. [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) checks it and translates it to HLSL for the app and to WebGL for the website, so both draw the same wheel.
+
+## The package for the Microsoft Store
+
+```
+cargo build --release -p gyre-app
+cargo build --release -p gyre-menu
+python tools/store.py built out
+```
+
+`built` holds `x64/` and `arm64/`, each with `gyre.exe` and `gyre_menu.dll`. One of them is enough to try it. Every release build on GitHub makes the package too and keeps it as the file `store` of that run.
+
+In a package, Windows brings new versions, starts Gyre with the PC and asks `gyre-menu` for the entry in the right click menu. [`package.rs`](https://github.com/1nf3rn0TV/gyre/blob/main/crates/gyre-app/src/package.rs) holds everything that is different there. To try it on a PC in developer mode, run `Add-AppxPackage -Register out/x64/AppxManifest.xml` in PowerShell.

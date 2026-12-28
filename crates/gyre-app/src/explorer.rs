@@ -153,7 +153,7 @@ pub fn follow() {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     std::thread::spawn(|| {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        if !shell::in_menu() { return; }
+        if crate::package::is() || !shell::in_menu() { return; }
         let exe = shell::exe();
         if shell::reg_get(TREES, "mark") != Some(mark(&exe, prefs::get("app.menu") != "short")) {
             if let Err(e) = set_of(&exe, true) { crate::app::log(&format!("The right click menu: {e:#}")); }

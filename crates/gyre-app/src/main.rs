@@ -31,6 +31,7 @@ mod media;
 mod options;
 mod order;
 mod overlay;
+mod package;
 mod page;
 mod pages;
 mod paper;
@@ -78,7 +79,7 @@ fn main() {
     }
     let r = match args.first().map(String::as_str) {
         // the setup is this same program under another name
-        None if setup::is_setup() => app::run_alone(app::Alone::Setup),
+        None if setup::is_setup() || setup::fleeting() => app::run_alone(app::Alone::Setup),
         Some(a) if setup::is_setup() && a.starts_with('/') => setup::quiet(&args),
         Some("--uninstall") if args.iter().any(|a| a == "/S") => setup::leave(true),
         Some("--uninstall") => app::run_alone(app::Alone::Leave),
@@ -110,9 +111,9 @@ fn main() {
         Some("--again") => {
             // started by a Gyre that is closing: wait until it is gone
             std::thread::sleep(std::time::Duration::from_millis(1200));
-            app::run(vec![], true)
+            if setup::fleeting() { app::run_alone(app::Alone::Setup) } else { app::run(vec![], true) }
         }
-        a => app::run(vec![], a == Some("--quiet")),
+        a => app::run(vec![], a == Some("--quiet") || a.is_none() && package::with_windows()),
     };
     if let Err(e) = r {
         eprintln!("{e:#}");

@@ -1,6 +1,7 @@
 //! Everything Gyre does through Windows itself: the clipboard, folders, copying with admin rights,
 //! the right click menu, starting with Windows, and the tray icon.
 
+use crate::package;
 use crate::text::Wide;
 use crate::words::tr;
 use anyhow::{anyhow, Result};
@@ -294,6 +295,7 @@ fn run_command(exe: &str) -> String {
 }
 
 pub fn in_menu() -> bool {
+    if package::is() { return package::in_menu(); }
     reg_get(&format!(r"{MENU}\command"), "") == Some(menu_command(&exe()))
 }
 
@@ -306,14 +308,17 @@ pub fn starts_something() -> bool {
 }
 
 pub fn set_menu(on: bool) -> Result<()> {
+    if package::is() { return package::set_menu(on); }
     crate::explorer::set_of(&exe(), on)
 }
 
 pub fn at_start() -> bool {
+    if package::is() { return package::at_start(); }
     reg_get(RUN, "Gyre") == Some(run_command(&exe()))
 }
 
 pub fn set_at_start(on: bool) -> Result<()> {
+    if package::is() { return package::set_at_start(on); }
     set_at_start_of(&exe(), on)
 }
 
@@ -354,6 +359,7 @@ pub fn remove() -> Result<()> {
 /// Gyre can be moved to another folder. If the old place is gone, the entries follow to the new one.
 /// An entry of another Gyre that is still there is left alone.
 pub fn follow_exe() {
+    if package::is() { return; }
     let lost = |v: Option<String>| v.and_then(|v| Some(!Path::new(v.strip_prefix('"')?.split('"').next()?).exists())).unwrap_or(false);
     if lost(reg_get(&format!(r"{MENU}\command"), "")) {
         let _ = set_menu(true);

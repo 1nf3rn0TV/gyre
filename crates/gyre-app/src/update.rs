@@ -144,6 +144,9 @@ pub fn look(asked: bool) {
     }
     if gyre_tools::policy::off("updates") {
         if asked { set(State::Failed(gyre_tools::policy::WORDS.into())); }
+    } else if crate::package::is() {
+        // the Store brings new versions, and Windows would not let Gyre change its own files
+        if asked { shell::open("ms-windows-store://downloadsandupdates"); }
     } else if !matches!(state(), State::Ready(..)) {
         if asked {
             set(State::Looking);

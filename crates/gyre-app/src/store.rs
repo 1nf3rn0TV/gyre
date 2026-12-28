@@ -13,36 +13,37 @@ fn beside_exe() -> Option<PathBuf> {
     dir.join("portable.txt").exists().then(|| dir.join("data"))
 }
 
+/// Everything in one folder, when there is one for that: for tests, beside a portable Gyre, or in the package of the Store.
+fn own() -> Option<PathBuf> {
+    std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe).or_else(crate::package::data)
+}
+
 fn known(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Gyre")
 }
 
 /// Settings and added skins. A file called `portable.txt` beside the exe keeps them beside it too.
 pub fn home() -> PathBuf {
-    std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe).unwrap_or_else(|| known("APPDATA"))
+    own().unwrap_or_else(|| known("APPDATA"))
 }
 
 pub fn cache_dir() -> PathBuf {
-    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
-    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("shaders")
+    own().unwrap_or_else(|| known("LOCALAPPDATA")).join("shaders")
 }
 
 /// Free programs and models that tools use. They are big, so they stay on this PC.
 pub fn modules_dir() -> PathBuf {
-    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
-    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("modules")
+    own().unwrap_or_else(|| known("LOCALAPPDATA")).join("modules")
 }
 
 /// The list and the pictures of the workshop, so they are there at once next time.
 pub fn workshop_dir() -> PathBuf {
-    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
-    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("workshop")
+    own().unwrap_or_else(|| known("LOCALAPPDATA")).join("workshop")
 }
 
 /// Small pictures of downloads.
 pub fn thumbs_dir() -> PathBuf {
-    let own = std::env::var_os("GYRE_HOME").map(PathBuf::from).or_else(beside_exe);
-    own.unwrap_or_else(|| known("LOCALAPPDATA")).join("thumbs")
+    own().unwrap_or_else(|| known("LOCALAPPDATA")).join("thumbs")
 }
 
 /// Drawings of the editor, until the work with them is done.

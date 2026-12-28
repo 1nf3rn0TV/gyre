@@ -60,13 +60,14 @@ jobs:
           target/release/gyre.exe --bake crates/gyre-app/baked.bin
           test -s crates/gyre-app/baked.bin
           cargo build --release --locked -p gyre-app
+          cargo build --release --locked -p gyre-menu
           # the skins inside must be the ones this version makes
           target/release/gyre.exe --bake target/again.bin
           cmp target/again.bin crates/gyre-app/baked.bin
       - name: Collect the files
         run: |
           mkdir -p out/x64
-          cp target/release/gyre.exe out/x64/
+          cp target/release/gyre.exe target/release/gyre_menu.dll out/x64/
           cp crates/gyre-app/baked.bin out/
           python tools/licences.py out/LICENCES.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,11 +97,39 @@ jobs:
           rustup update stable --no-self-update && rustup default stable
           rustc -vV | grep 'host: aarch64-pc-windows-msvc'
           cargo build --release --locked -p gyre-app
-          mkdir -p out/arm64 && cp target/release/gyre.exe out/arm64/
+          cargo build --release --locked -p gyre-menu
+          mkdir -p out/arm64 && cp target/release/gyre.exe target/release/gyre_menu.dll out/arm64/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arm64
           path: out
+          if-no-files-found: error
+
+  # The package for the Microsoft Store. It is handed in by a person, so it only waits here as a file of this run.
+  store:
+    needs: [x64, arm64]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+          merge-multiple: true
+      - name: Make the package
+        run: |
+          python -m pip install --quiet pillow
+          python tools/store.py built out
+          mkdir store && cp out/*.msixbundle store/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store
+          path: store
           if-no-files-found: error
 
   msi:
