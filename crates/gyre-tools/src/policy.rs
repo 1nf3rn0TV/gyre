@@ -10,9 +10,9 @@ use windows::core::{HSTRING, PWSTR};
 use windows::Win32::System::Registry::*;
 
 /// Everything that can be turned off, with the name of its value in the registry.
-pub const OFF: [(&str, &str); 9] = [
+pub const OFF: [(&str, &str); 10] = [
     ("internet", "NoInternet"), ("ai", "NoAi"), ("modules", "NoModules"), ("downloads", "NoDownloads"), ("devices", "NoDevices"),
-    ("phone", "NoPhone"), ("workshop", "NoWorkshop"), ("updates", "NoUpdates"), ("news", "NoNews"),
+    ("phone", "NoPhone"), ("workshop", "NoWorkshop"), ("updates", "NoUpdates"), ("news", "NoNews"), ("agents", "NoAgents"),
 ];
 pub const WORDS: &str = "Your company has turned this off";
 

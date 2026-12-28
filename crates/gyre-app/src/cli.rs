@@ -34,6 +34,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre devices                           the devices linked with this PC
   gyre send <device> <files or words>    straight to that device
   gyre phone [files]                     a code for the camera of your phone
+  gyre mcp add                           AI agents on this PC can use Gyre
   gyre --version
 
 Files can be written as *.png, and a folder stands for the files in it.
@@ -63,7 +64,7 @@ How to write steps: https://gyre.rip/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "phone" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "phone" | "mcp" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -79,6 +80,11 @@ fn console() {
             if let Ok(h) = CreateFileW(w!("CONOUT$"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None) { let _ = SetStdHandle(k, h); }
         }
     }
+}
+
+/// Is there somebody at the other end of both?
+fn piped() -> bool {
+    unsafe { [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE].into_iter().all(|k| GetStdHandle(k).is_ok_and(|h| !h.is_invalid() && !h.0.is_null() && GetFileType(h) != FILE_TYPE_UNKNOWN)) }
 }
 
 /// A line for whoever reads it. A closed pipe is no reason to stop.
@@ -172,7 +178,7 @@ fn inside(d: &Path, deep: bool, out: &mut Vec<PathBuf>) -> Result<()> {
 }
 
 /// The files that were meant. Folders stay folders when `folders`.
-fn files(names: &[String], deep: bool, folders: bool) -> Result<Vec<PathBuf>> {
+pub fn files(names: &[String], deep: bool, folders: bool) -> Result<Vec<PathBuf>> {
     let mut out = vec![];
     for n in names {
         let p = std::path::absolute(n.trim_end_matches('"'))?;
@@ -216,7 +222,7 @@ fn follow(job: &Arc<Job>, name: &str, quiet: bool) -> Result<Finished, Why> {
 }
 
 /// The few steps of the app that need no window.
-fn own(s: &Step, files: Vec<PathBuf>) -> Result<Arc<Job>> {
+pub fn own(s: &Step, files: Vec<PathBuf>) -> Result<Arc<Job>> {
     let name = jobs::title(&files);
     let arg = s.arg(0).to_string();
     Ok(match s.verb.as_str() {
@@ -225,7 +231,9 @@ fn own(s: &Step, files: Vec<PathBuf>) -> Result<Arc<Job>> {
             jobs::quick(&name, "", files, move |j| rename::go(&j.files, &names::plan(&j.files, &p)))
         }
         "copy-hash" => jobs::quick(&name, "", files, move |j| {
-            for f in &j.files { line(&format!("{}  {}", safe::sum(f, &arg, j.cx(&|f| j.at(f)))?, f.display())); }
+            let mut all = vec![];
+            for f in &j.files { all.push(format!("{}  {}", safe::sum(f, &arg, j.cx(&|f| j.at(f)))?, f.display())); }
+            j.change(|s| s.words = all.join("\r\n"));
             Ok(Finished::default())
         }),
         "unblock" => jobs::quick(&name, "", files, |j| safe::unblock(&j.files, j.cx(&|_| {})).map(|_| Finished::default())),
@@ -270,9 +278,17 @@ fn go(w: &Wish, steps: &str, all: Vec<PathBuf>) -> Result<bool> {
             if let Some(s) = r.0.iter().find(|s| menu::is_app(&s.verb)) { bail!("\"{}\" needs the wheel", s.verb) }
             jobs::start_as(r.clone(), f, &w.password, out.as_deref(), w.replace)
         };
-        good &= tell(w, &from, &follow(&job, &name, w.quiet || w.json));
+        let end = follow(&job, &name, w.quiet || w.json);
+        words(&job);
+        good &= tell(w, &from, &end);
     }
     Ok(good)
+}
+
+/// What was read goes to whoever asked, instead of to the clipboard.
+fn words(job: &Job) {
+    let t = job.look(|s| s.words.clone());
+    if !t.is_empty() { line(&t); }
 }
 
 fn list(w: &Wish) -> Result<()> {
@@ -361,6 +377,7 @@ fn keep_watch(w: &Wish) -> Result<()> {
     watch::keep(&w.password, move |job| {
         std::thread::spawn(move || {
             let end = follow(&job, &job.title, true);
+            words(&job);
             let from = if let [one] = &job.files[..] { one.display().to_string() } else { job.title.clone() };
             tell(&Wish { json, quiet, ..Default::default() }, &from, &end);
             for (f, e) in job.look(|s| s.failed.clone()) { eprintln!("{}: {e}", f.display()); }
@@ -371,6 +388,8 @@ fn keep_watch(w: &Wish) -> Result<()> {
 
 /// Everything a person can type. Gives the number that says how it went.
 pub fn main(args: &[String]) -> i32 {
+    // the AI app that started this talks through the pipes
+    if args == ["mcp"] && !std::io::stdin().is_terminal() && piped() { return crate::mcp::serve(); }
     console();
     let _com = shell::Com::new();
     store::Settings::load();
@@ -382,6 +401,11 @@ pub fn main(args: &[String]) -> i32 {
         let word = args.first().map(String::as_str).unwrap_or("help");
         gyre_tools::policy::allow(word)?;
         if word == "modules" { return modules(&args[1..]); }
+        if word == "mcp" {
+            let (t, good) = crate::agents::typed(&args[1..])?;
+            line(t.trim_end());
+            return Ok(good);
+        }
         let mut w = read(&args[1..])?;
         for (k, v) in &w.set { prefs::set(k, v); }
         match word {

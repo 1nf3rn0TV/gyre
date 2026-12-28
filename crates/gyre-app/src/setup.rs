@@ -215,6 +215,7 @@ pub fn weight(d: &Path) -> u64 {
 /// Take Gyre off this PC. Everything it added to Windows goes; settings and skins stay when `keep`.
 pub fn leave(keep: bool) -> Result<()> {
     close_running()?;
+    crate::agents::forget();
     shell::remove()?;
     for l in [shortcut(false), shortcut(true)].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
@@ -223,7 +224,7 @@ pub fn leave(keep: bool) -> Result<()> {
     let mut gone = vec![store::modules_dir(), store::cache_dir(), store::workshop_dir(), store::home().join("updates")];
     if !keep {
         gone.push(store::skins_dir());
-        for f in ["settings.toml", "problems.txt"] {
+        for f in ["settings.toml", "problems.txt", "agents.jsonl"] {
             let _ = std::fs::remove_file(store::home().join(f));
         }
     }

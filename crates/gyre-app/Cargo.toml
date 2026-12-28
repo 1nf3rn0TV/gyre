@@ -17,6 +17,7 @@ gyre-engines = { workspace = true }
 gyre-tools = { workspace = true }
 gyre-devices = { workspace = true }
 base64 = "0.22"
+serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 toml = { version = "1.2.3", features = ["preserve_order"] }

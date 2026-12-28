@@ -345,6 +345,11 @@ fn say_to_it(text: &str) -> bool {
     }
 }
 
+/// A word for the Gyre on the screen, when there is one.
+pub fn tell_running(what: &str) -> bool {
+    say_to_it(&format!("{GO}{what}"))
+}
+
 /// The chosen skin, or the default when it does not work.
 pub fn wear(gpu: &Gpu, settings: &mut Settings) -> Result<Dressed> {
     let all = store::all_skins();
@@ -466,6 +471,22 @@ impl App {
                 "shelf" => self.shelf(vec![])?,
                 "note" => self.note(None)?,
                 "news" => send(Event::News),
+                // an agent has changed something
+                "reread" => {
+                    let skin = self.settings.skin.clone();
+                    self.settings = Settings::load();
+                    let other = self.settings.skin != skin;
+                    if other { self.dress = wear(&self.gpu, &mut self.settings)?; }
+                    self.apply();
+                    shell::tray(self.main, self.settings.paused);
+                    // the shelf with the skins is read once, so the window starts anew on the page it was on
+                    if let Some(s) = self.studio.take_if(|s| other || s.skins() != store::all_skins().len()) {
+                        let at = s.page();
+                        unsafe { DestroyWindow(s.hwnd)? };
+                        self.studio()?;
+                        if let Some(s) = &mut self.studio { s.turn_to(at); }
+                    }
+                }
                 // after the setup
                 "welcome" => {
                     self.studio()?;

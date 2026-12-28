@@ -90,7 +90,7 @@ pub fn start() {
 /// What an earlier version left behind.
 fn clean() {
     if let Ok(exe) = std::env::current_exe() {
-        for old in ["old", "new"] {
+        for old in ["old", "new"].map(String::from).into_iter().chain((2..=50).map(|n| format!("old{n}"))) {
             let _ = std::fs::remove_file(exe.with_extension(old));
         }
     }
@@ -324,8 +324,9 @@ pub fn on_the_way_out() {
 /// `tries` is how often a file that somebody reads is asked for, ten times a second. When it does not work, the old
 /// program is back where it was.
 pub fn swap(exe: &Path, new: &Path, tries: u32) -> std::io::Result<()> {
-    let (old, next) = (exe.with_extension("old"), exe.with_extension("new"));
-    let _ = std::fs::remove_file(&old);
+    let next = exe.with_extension("new");
+    // an AI app may still run the one before, and a program that runs can not be replaced
+    let old = std::iter::once("old".to_string()).chain((2..).map(|n| format!("old{n}"))).map(|e| exe.with_extension(e)).take(50).find(|o| std::fs::remove_file(o).is_ok() || !o.exists()).unwrap_or_else(|| exe.with_extension("old"));
     let there = exe.exists();
     let done = std::fs::copy(new, &next).and_then(|_| if there { moved(exe, &old, tries) } else { Ok(()) }).and_then(|_| {
         moved(&next, exe, tries).inspect_err(|_| {

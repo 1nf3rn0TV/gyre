@@ -50,10 +50,14 @@ pub static FLOATS: &[Opt] = &[
     switch("float.bar", "Show in the taskbar", "New windows get a button there", "no"),
     slide("float.loud", "Sound", "How loud a film starts", "80", 0.0, 100.0, 5.0, "%"),
 ];
+pub static AGENTS: &[Opt] = &[
+    switch("mcp.on", "AI agents may use Gyre", "Only the AI apps that you added below. Off stops all of them at once", "yes"),
+    pick("mcp.may", "What they may do with files", "Careful: results are always new files, and your own files stay as they are", "new", &[("new", "Only make new ones"), ("all", "Change and replace too")]),
+];
 /// How the next note looks. The notes change these themselves.
 static NOTE: &[Opt] = &[pick("note.paper", "", "", "yellow", &[]), switch("note.top", "", "", "yes")];
 
-pub static ALL: &[(&str, &[Opt])] = &[("Sticky notes", NOTES), ("Floating windows", FLOATS), ("", NOTE), ("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
+pub static ALL: &[(&str, &[Opt])] = &[("Sticky notes", NOTES), ("Floating windows", FLOATS), ("AI agents", AGENTS), ("", NOTE), ("General", GENERAL), ("Opening the wheel", OPENING), ("Saving", SAVING)];
 
 pub fn start() {
     prefs::also(ALL);

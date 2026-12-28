@@ -58,6 +58,8 @@ pub struct State {
     pub end: Option<std::result::Result<Finished, Why>>,
     /// Files that did not work while others did, and why.
     pub failed: Vec<(PathBuf, String)>,
+    /// What was read, when it does not go to the clipboard.
+    pub words: String,
 }
 
 pub struct Job {
@@ -94,7 +96,7 @@ impl Job {
     pub fn look<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(|e| e.into_inner()))
     }
-    fn change(&self, f: impl FnOnce(&mut State)) {
+    pub fn change(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
@@ -316,7 +318,7 @@ impl Place {
 
 // ---------- one after the other ----------
 
-/// Words that were read are written out instead of copied.
+/// Words that were read stay with the work instead of being copied.
 pub static PRINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Work that has not ended, whatever shows it.
@@ -395,7 +397,7 @@ fn work(job: &Job) -> Result<Finished> {
         }
         let words = text.split_whitespace().count();
         if PRINT.load(std::sync::atomic::Ordering::Relaxed) {
-            println!("{text}");
+            job.change(|s| s.words = text);
             return Ok(Finished::default());
         }
         shell::copy_text(&text)?;

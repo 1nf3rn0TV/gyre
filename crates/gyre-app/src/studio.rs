@@ -687,6 +687,10 @@ impl Studio {
         self.workshop.want(id);
     }
 
+    pub fn skins(&self) -> usize { self.shelf.len() }
+    pub fn page(&self) -> usize { self.tab }
+    pub fn turn_to(&mut self, page: usize) { self.tab = page; }
+
     /// Skins in the skins folder reload when their files change, so they can be made in any editor.
     fn watch(&mut self) {
         if self.looked.elapsed().as_millis() < 400 {

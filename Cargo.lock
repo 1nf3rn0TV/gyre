@@ -1658,6 +1658,7 @@ dependencies = [
  "gyre-wheel",
  "image",
  "pulldown-cmark",
+ "serde",
  "serde_json",
  "toml",
  "windows",

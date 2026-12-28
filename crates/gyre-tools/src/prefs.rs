@@ -152,6 +152,11 @@ pub fn also(groups: &'static [Group]) {
     let _ = MORE.set(groups);
 }
 
+/// Every group there is, with those of the app.
+pub fn groups() -> impl Iterator<Item = &'static Group> {
+    ALL.iter().chain(MORE.get().copied().unwrap_or_default())
+}
+
 static SET: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 
 /// Take over what the user chose.
@@ -170,7 +175,7 @@ pub fn saved() -> BTreeMap<String, String> {
     SET.read().map(|s| s.clone()).unwrap_or_default()
 }
 pub fn opt(key: &str) -> Option<&'static Opt> {
-    ALL.iter().chain(MORE.get().copied().unwrap_or_default()).flat_map(|g| g.1).find(|o| o.key == key)
+    groups().flat_map(|g| g.1).find(|o| o.key == key)
 }
 pub fn get(key: &str) -> String {
     let now = chosen(key);

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod app;
 mod ask;
 mod card;
@@ -28,6 +29,7 @@ mod keys;
 mod loads;
 mod look;
 mod marks;
+mod mcp;
 mod media;
 mod options;
 mod order;
