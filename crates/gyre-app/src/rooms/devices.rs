@@ -97,7 +97,6 @@ pub struct Devices {
     asked: u32,
     /// The device that somebody may want to take out, or writes to.
     leave: Option<String>,
-    write: Option<(String, Field)>,
     /// Where each one was drawn, for files that are dropped on it.
     places: Vec<(Area, String)>,
     grip: Option<((f32, f32), Vec<PathBuf>)>,
@@ -139,7 +138,7 @@ impl Devices {
     pub fn new() -> Devices {
         Devices {
             sign: Sign::default(), typing: false, name: Field::new(""), engine: None, adding: false, mine: true, invite: None, code: Field::new(""), link: Link::Nothing, copied: None, scroll: Scroll::default(), pictures: Pictures::default(),
-            born: Instant::now(), asked: 9, leave: None, write: None, places: vec![], grip: None,
+            born: Instant::now(), asked: 9, leave: None, places: vec![], grip: None,
         }
     }
     pub fn busy(&self) -> bool {
@@ -515,45 +514,28 @@ impl Devices {
         s.p.say(mates::way(d.way), FALLBACK, 13.5, 400.0, tx, r.y + 41.0, tw, false, ink, 0.88);
         let (cx, cy) = (r.x + r.w - 29.0, r.y + 31.0);
         let asks = self.leave.as_deref() == Some(&d.id);
-        if round(s, id + 4, (cx, cy), ("Unlink", &d.name), |p, c| p.cross(cx, cy, 4.5, c, 1.0)) { self.leave = if asks { None } else { Some(d.id.clone()) }; self.write = None; }
+        if round(s, id + 4, (cx, cy), ("Unlink", &d.name), |p, c| p.cross(cx, cy, 4.5, c, 1.0)) { self.leave = if asks { None } else { Some(d.id.clone()) }; }
         let by = r.y + TALL - 50.0;
-        // three faces of the lower half slide over each other
-        let writes = self.write.as_ref().is_some_and(|w| w.0 == d.id);
-        let at = s.ui.flow(id + 7, if asks { 2.0 } else if writes { 1.0 } else { 0.0 }, 240.0, 29.0);
+        // two faces of the lower half slide over each other
+        let at = s.ui.flow(id + 7, asks as i32 as f32, 240.0, 29.0);
         s.p.veil(area(r.x, by - 4.0, r.w, 44.0), 0.0, 0.0);
         let slide = |n: f32| ((n - at) * 30.0, (1.0 - (n - at).abs() * 1.6).clamp(0.0, 1.0));
         let x = r.x + 14.0;
         let (dy, o) = slide(0.0);
-        if o > 0.01 && !asks && !writes {
-            let bw = s.wide("Send files");
-            if s.button(id + 8, area(x, by + dy, bw, 38.0), "Send files", 1.0) {
+        if o > 0.01 && !asks {
+            let names = ["Send files", "Send text", "Clipboard"];
+            let need: f32 = names.iter().map(|n| s.wide(n)).sum::<f32>() + 16.0;
+            // the three fill the card when their words are long
+            let k = ((r.w - 28.0) / need).min(1.0);
+            let mut bx = x;
+            let mut key = |s: &mut Sheet, n: u32, t: &str, solid: f32| { let bw = s.wide(t) * k; let hit = s.button(id + n, area(bx, by + dy, bw, 38.0), t, solid); bx += bw + 8.0 * k; hit };
+            if key(s, 8, names[0], 1.0) {
                 if let Ok(f) = desk::pick_files(&format!("Send to {}", d.name), &[], true) { if !f.is_empty() { give::go(&d.id, What::Files(f), false); } }
             }
-            if s.button(id + 11, area(x + bw + 8.0, by + dy, s.wide("Send text"), 38.0), "Send text", 0.0) {
-                let had = shell::paste_text().filter(|t| t.len() < 4000 && !t.contains('\n')).unwrap_or_default();
-                let mut f = Field::new(&had);
-                f.all();
-                self.write = Some((d.id.clone(), f));
-                s.ui.focus = Some(id + 14);
-            }
+            if key(s, 11, names[1], 0.0) { app::send(app::Event::Write(d.id.clone(), d.name.clone())); }
+            if key(s, 14, names[2], 0.0) { give::go_copied(&d.id); }
         }
         let (dy, o) = slide(1.0);
-        if writes && o > 0.01 {
-            let bw = s.wide("Send");
-            let mut end = false;
-            if let Some((_, f)) = &mut self.write {
-                s.ui.field(s.p, id + 14, area(x, by + dy, r.w - 28.0 - bw - 8.0, 38.0), f, "Words or a link", 14.5, ink, paper);
-                let has = !f.text.trim().is_empty();
-                let on = s.ui.flow(id + 15, has as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
-                if (s.button(id + 16, area(r.x + r.w - 14.0 - bw, by + dy, bw, 38.0), "Send", on) || s.ui.focus == Some(id + 14) && s.ui.key(VK_RETURN)) && has {
-                    give::go(&d.id, What::Words(f.text.trim().into()), false);
-                    end = true;
-                }
-                end |= s.ui.key(VK_ESCAPE);
-            }
-            if end { self.write = None; s.ui.focus = None; }
-        }
-        let (dy, o) = slide(2.0);
         if asks && o > 0.01 {
             let bw = s.wide("Unlink");
             if s.button(id + 19, area(x, by + dy, bw, 38.0), "Unlink", 1.0) { e.drop_device(&d.id); self.leave = None; }

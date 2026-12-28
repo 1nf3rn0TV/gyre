@@ -41,6 +41,20 @@ pub fn folder() -> PathBuf {
     Some(PathBuf::from(own.trim())).filter(|d| d.is_absolute()).or_else(|| desk::known("downloads")).unwrap_or_else(std::env::temp_dir)
 }
 
+/// What was copied waits here until it is sent. Old things go when Gyre starts.
+pub fn outbox() -> Result<PathBuf> {
+    let d = store::home().join("sent");
+    std::fs::create_dir_all(&d)?;
+    Ok(d)
+}
+fn tidy(e: &Devices) {
+    let still: Vec<PathBuf> = e.parcels().iter().filter(|p| p.out && !p.is().over()).flat_map(|p| p.files()).collect();
+    for f in std::fs::read_dir(store::home().join("sent")).into_iter().flatten().flatten() {
+        let old = f.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t > Duration::from_secs(7 * 86_400)));
+        if old && !still.contains(&f.path()) { let _ = std::fs::remove_file(f.path()); }
+    }
+}
+
 fn set() -> Set {
     let reach = match prefs::get("dev.reach").as_str() { "near" => Reach::Near, "off" => Reach::Off, _ => Reach::Everywhere };
     Set { reach: if STILL.load(Relaxed) { Reach::Off } else { reach }, relay: prefs::get("dev.relay").trim().into(), folder: folder(), ask_mine: prefs::on("dev.ask"), ask_friends: true }
@@ -52,7 +66,7 @@ pub fn engine() -> Result<Arc<Devices>> {
     if let Some(e) = e.as_ref() { return Ok(e.clone()); }
     let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "My PC".into());
     let new = Arc::new(Devices::open(&store::home(), &name, set(), |n| match n {
-        News::Changed => app::wake(),
+        News::Changed => { app::wake(); crate::explorer::follow_devices(); }
         News::Comes(p) => app::hand(app::Event::Parcel(p, false)),
         News::Over(p) => app::hand(app::Event::Parcel(p, true)),
         News::Linked(c) => app::hand(app::Event::Tell("Linked".into(), format!("with {}", c.name))),
@@ -62,7 +76,7 @@ pub fn engine() -> Result<Arc<Devices>> {
         News::SignedOut => app::hand(app::Event::Tell("Signed out".into(), "This PC is not in your account any more".into())),
         News::Out => app::hand(app::Event::Tell("Not linked any more".into(), "Another device took this one out".into())),
     })?);
-    if !STILL.load(Relaxed) { sign_in_at(&new); }
+    if !STILL.load(Relaxed) { sign_in_at(&new); tidy(&new); }
     // a parcel that waited for an answer looks like it again in a picture
     if STILL.load(Relaxed) { new.parcels().iter().filter(|p| !p.out && p.is() == Is::Waits).for_each(|p| p.pose(Is::Asks)); }
     *e = Some(new.clone());

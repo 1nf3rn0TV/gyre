@@ -202,7 +202,11 @@ pub fn reg_set_all(all: &[(String, &'static str, String)]) -> Result<()> {
         unsafe {
             let mut k = HKEY::default();
             RegCreateKeyExW(HKEY_CURRENT_USER, Wide::new(&all[at].0).ptr(), None, None, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut k, None).ok()?;
-            let r = all[at..end].iter().try_for_each(|(_, name, value)| RegSetValueExW(k, Wide::new(name).ptr(), None, REG_SZ, Some(&utf16(value))).ok());
+            let r = all[at..end].iter().try_for_each(|(_, name, value)| match value.parse::<u32>() {
+                // the one thing in a menu that has to be a number
+                Ok(n) if *name == "CommandFlags" => RegSetValueExW(k, Wide::new(name).ptr(), None, REG_DWORD, Some(&n.to_le_bytes())).ok(),
+                _ => RegSetValueExW(k, Wide::new(name).ptr(), None, REG_SZ, Some(&utf16(value))).ok(),
+            });
             let _ = RegCloseKey(k);
             r?;
         }

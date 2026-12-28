@@ -332,7 +332,9 @@ pub fn panel(args: &[String]) -> Result<()> {
             let old = |v: &str, d: &str| Note { id: v.into(), title: format!("Gyre {v}"), text: String::new(), picture: String::new(), button: None, ..read(v, d).unwrap_or_default() };
             Box::new(crate::news::News::new(&gpu, crate::news::Of::These(vec![read("0.2.0", "27 December 2026")?], vec![old("0.1.0", "26 December 2026")]), false)?)
         }
-        "give" => Box::new(crate::give::Give::new(&gpu, crate::give::What::Files(files))?),
+        "give" => Box::new(crate::give::Give::new(&gpu, crate::give::What::Files(files), None)?),
+        // the words of a file
+        "words" => Box::new(crate::give::Give::new(&gpu, crate::give::What::Words(std::fs::read_to_string(&files[0])?), arg(args, "--to").map(|n| ("1".into(), n.to_string())))?),
         "take" => {
             let p = crate::devices::engine()?.parcels().into_iter().find(|p| p.wants()).context("nobody wants to send anything")?;
             Box::new(crate::give::Take::new(&gpu, p)?)

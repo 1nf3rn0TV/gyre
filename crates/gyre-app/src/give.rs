@@ -6,7 +6,7 @@ use crate::look::Dressed;
 use crate::pictures::{later, Pictures};
 use crate::text::{Text, FALLBACK};
 use crate::ui::*;
-use crate::{app, jobs};
+use crate::{app, desk, jobs};
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::path::PathBuf;
@@ -20,6 +20,40 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum What {
     Files(Vec<PathBuf>),
     Words(String),
+}
+
+/// Exactly these words as a file.
+fn filed(t: &str) -> Result<What> {
+    let first: String = t.trim().lines().next().unwrap_or_default().chars().take(40).collect();
+    let name = gyre_tools::mail::clean(first.trim());
+    let f = gyre_tools::free_name(&devices::outbox()?, if name.is_empty() { "Text" } else { &name }, "txt");
+    std::fs::write(&f, t)?;
+    Ok(What::Files(vec![f]))
+}
+
+/// What was copied, just as it is.
+pub fn copied() -> Result<Option<What>> {
+    Ok(match desk::clipboard() {
+        Some(desk::Clip::Files(f)) => Some(What::Files(f)),
+        Some(desk::Clip::Picture(p)) => {
+            let f = gyre_tools::free_name(&devices::outbox()?, &desk::named_now("Screenshot"), "png");
+            p.save(&f)?;
+            Some(What::Files(vec![f]))
+        }
+        Some(desk::Clip::Text(t)) => Some(What::Words(t)),
+        None => None,
+    })
+}
+
+/// The same to a device, in one go.
+pub fn go_copied(to: &str) {
+    let to = to.to_string();
+    // a large picture takes its time
+    later(move || match copied() {
+        Ok(Some(w)) => go(&to, w, false),
+        Ok(None) => app::hand(app::Event::Tell("Nothing was copied".into(), "Copy files, a picture or words first".into())),
+        Err(e) => app::hand(app::Event::Tell("Not sent".into(), jobs::plain(&e))),
+    });
 }
 
 /// A small picture of the first file, for the other side to see before it says yes.
@@ -59,6 +93,9 @@ pub fn go(to: &str, what: What, card: bool) {
     });
 }
 
+/// Words that are longer are a file and nothing to look through.
+const LONG: usize = 200_000;
+
 pub struct Give {
     win: Win,
     what: What,
@@ -66,17 +103,39 @@ pub struct Give {
     weight: Receiver<u64>,
     bytes: u64,
     scroll: Scroll,
+    /// The words, to look at and to change.
+    words: Option<Field>,
+    /// They go as a text file.
+    file: bool,
+    /// Where they go, when that is known already: its number and its name.
+    to: Option<(String, String)>,
 }
 
 impl Give {
-    pub fn new(gpu: &Gpu, what: What) -> Result<Give> {
-        let win = Win::new(gpu, "Send", (420.0, 460.0), (360.0, 120.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
+    pub fn new(gpu: &Gpu, what: What, to: Option<(String, String)>) -> Result<Give> {
+        let what = match what { What::Words(t) if t.len() > LONG => filed(&t)?, w => w };
+        let size = if matches!(what, What::Words(_)) { (540.0, 520.0) } else { (420.0, 460.0) };
+        let win = Win::new(gpu, "Send", size, (360.0, 120.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
         let (s, weight) = channel();
-        let title = match &what {
-            What::Files(f) => { let f = f.clone(); let t = jobs::title(&f); later(move || { let _ = s.send(f.iter().map(|f| jobs::weight(f)).sum()); }); t }
-            What::Words(t) => t.split_whitespace().collect::<Vec<_>>().join(" "),
-        };
-        Ok(Give { win, what, title, weight, bytes: 0, scroll: Scroll::default() })
+        let (mut title, mut words) = (String::new(), None);
+        match &what {
+            What::Files(f) => { let f = f.clone(); title = jobs::title(&f); later(move || { let _ = s.send(f.iter().map(|f| jobs::weight(f)).sum()); }); }
+            What::Words(t) => {
+                let mut f = Field::new(&t.replace("\r\n", "\n"));
+                (f.lines, f.mono) = (true, t.trim().contains('\n'));
+                f.all_from_top();
+                words = Some(f);
+            }
+        }
+        let mut g = Give { win, what, title, weight, bytes: 0, scroll: Scroll::default(), words, file: false, to };
+        if g.words.is_some() { g.win.ui.focus = Some(20); }
+        Ok(g)
+    }
+    /// What goes out now. The words are the ones that were copied, down to the ends of their lines.
+    fn out(&self) -> Result<What> {
+        let (What::Words(had), Some(f)) = (&self.what, &self.words) else { return Ok(self.what.clone()) };
+        let t = if had.contains("\r\n") { f.text.replace('\n', "\r\n") } else { f.text.clone() };
+        if self.file { filed(&t) } else { Ok(What::Words(t)) }
     }
 }
 
@@ -92,13 +151,36 @@ impl Panel for Give {
         let (x, room) = (28.0, w - 56.0);
         if let Ok(b) = self.weight.try_recv() { self.bytes = b; }
         let mut close = ui.key(VK_ESCAPE);
+        let mut goes: Option<String> = None;
         let mut y = 20.0;
-        y += p.say("Send to", &page.font, 26.0, 600.0, x, y, room, false, ink, 1.0).1 + 2.0;
-        let t = if self.bytes > 0 { format!("{}, {}", self.title, crate::words::tr(&gyre_tools::size(self.bytes))) } else { self.title.clone() };
-        y += p.name(&t, FALLBACK, 13.5, 400.0, x, y, room, false, ink, 0.86).1 + 16.0;
-        let list = devices::engine().map(|e| devices::all(&e)).unwrap_or_default();
+        match &self.to {
+            Some((_, name)) => { let t = format!("{} {name}", crate::words::tr("Send to")); y += p.name(&t, &page.font, 26.0, 600.0, x, y, room, false, ink, 1.0).1 + 14.0; }
+            None => y += p.say("Send to", &page.font, 26.0, 600.0, x, y, room, false, ink, 1.0).1 + 2.0,
+        }
+        let mut any = true;
+        if let Some(f) = &mut self.words {
+            if self.to.is_none() { y += 10.0; }
+            let rows = f.text.matches('\n').count().clamp(2, 10) as f32 + 1.0;
+            let tall = ui.flow(18, rows * 19.0 + 24.0, 260.0, 30.0);
+            ui.field(&p, 20, area(x, y, room, tall), f, "Words, a link or code", 14.0, ink, paper);
+            any = !f.text.trim().is_empty();
+            y += tall + 12.0;
+            let names = ["To paste", "As a text file"];
+            if let (_, Some(i)) = ui.segments(&p, 30, x, y, 38.0, &names, self.file as usize, ink, paper, Some(room)) { self.file = i == 1; }
+            y += 38.0 + 16.0;
+        } else {
+            let t = if self.bytes > 0 { format!("{}, {}", self.title, crate::words::tr(&gyre_tools::size(self.bytes))) } else { self.title.clone() };
+            y += p.name(&t, FALLBACK, 13.5, 400.0, x, y, room, false, ink, 0.86).1 + 16.0;
+        }
+        let list = if self.to.is_some() { vec![] } else { devices::engine().map(|e| devices::all(&e)).unwrap_or_default() };
         let mut add = false;
-        if list.is_empty() {
+        if let Some((id, _)) = &self.to {
+            let on = ui.flow(41, any as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
+            let enter = ui.input.keys.contains(&VK_RETURN.0) && unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+            if (ui.button(&p, 40, area(x, y, 140.0, 44.0), "Send", on, ink, paper) || enter) && any { goes = Some(id.clone()); }
+            if ui.button(&p, 44, area(x + 150.0, y, 120.0, 44.0), "Cancel", 0.0, ink, paper) { close = true; }
+            y += 44.0 + 24.0;
+        } else if list.is_empty() {
             y += devices::hint(&p, "No other device is linked yet. Link one with a short code, and files go straight there, as large as you like.", x, y, room, ink) + 18.0;
             add = ui.button(&p, 5, area(x, y, 160.0, 44.0), "Link a device", 1.0, ink, paper);
             y += 44.0 + 24.0;
@@ -117,10 +199,7 @@ impl Panel for Give {
                 devices::face(&p, (&d.kind, d.way), area(r.x + 9.0, r.y + 8.0, 44.0, 44.0), ink, paper, there);
                 p.name(&d.name, FALLBACK, 15.0, 600.0, r.x + 68.0, r.y + 11.0, r.w - 84.0, false, ink, 1.0);
                 p.say(devices::way(d.way), FALLBACK, 13.0, 400.0, r.x + 68.0, r.y + 32.0, r.w - 84.0, false, ink, 0.86);
-                if click {
-                    go(&d.id, self.what.clone(), true);
-                    close = true;
-                }
+                if click && any { goes = Some(d.id.clone()); }
             }
             self.scroll.tall = list.len() as f32 * ROW + 6.0;
             ui.end_scroll(&p);
@@ -129,6 +208,12 @@ impl Panel for Give {
         self.win.end(gpu)?;
         self.win.fit(w, y);
         self.win.lively = list.iter().any(|d| d.way == devices::Way::Looking);
+        if let Some(id) = goes {
+            match self.out() {
+                Ok(what) => { go(&id, what, true); close = true; }
+                Err(e) => app::hand(app::Event::Tell("Not sent".into(), jobs::plain(&e))),
+            }
+        }
         if add { app::send(app::Event::Room(crate::studio::Room::Devices)); }
         if close || add { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
@@ -245,5 +330,30 @@ impl Panel for LetIn {
         let there = self.born < 1.0 || devices::joins(&e).iter().any(|c| c.id == self.card.id);
         if yes || no || later || !there { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Code arrives letter by letter as it was copied: tabs, empty lines and the ends of the lines.
+    #[test]
+    fn words_stay_as_they_are() {
+        let gpu = Gpu::new().unwrap();
+        let words = |g: &Give| match g.out().unwrap() { What::Words(t) => t, w => panic!("{w:?}") };
+        for code in ["\tif a {\r\n\t\tb();\r\n\r\n\t}\r\n", "  one\n    two  \n", " x "] {
+            let mut g = Give::new(&gpu, What::Words(code.into()), Some(("id".into(), "Laptop".into()))).unwrap();
+            assert_eq!(words(&g), code);
+            g.file = true;
+            let What::Files(f) = g.out().unwrap() else { panic!() };
+            assert_eq!((std::fs::read_to_string(&f[0]).unwrap().as_str(), f[0].extension().unwrap()), (code, "txt".as_ref()));
+            std::fs::remove_file(&f[0]).unwrap();
+        }
+        // too much to look through is a file from the start
+        let g = Give::new(&gpu, What::Words("a line\n".repeat(LONG / 5)), None).unwrap();
+        let What::Files(f) = g.out().unwrap() else { panic!() };
+        assert_eq!((std::fs::metadata(&f[0]).unwrap().len() as usize, f[0].file_name().unwrap()), (LONG / 5 * 7, "a line.txt".as_ref()));
+        std::fs::remove_file(&f[0]).unwrap();
     }
 }

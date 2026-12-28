@@ -886,6 +886,10 @@ pub struct Field {
     pub lines: bool,
     calm: f32,
     slide: f32,
+    /// How far down it was scrolled.
+    pub down: Scroll,
+    /// Every letter as wide as the next, for code.
+    pub mono: bool,
 }
 
 impl Field {
@@ -905,6 +909,10 @@ impl Field {
     /// Pick everything, so the next letter replaces it.
     pub fn all(&mut self) {
         (self.mark, self.at) = (0, self.text.chars().count());
+    }
+    /// The same, with the first line in sight.
+    pub fn all_from_top(&mut self) {
+        (self.mark, self.at) = (self.text.chars().count(), 0);
     }
     /// The text up to this letter.
     pub fn upto(&self, i: usize) -> &str {
@@ -1529,9 +1537,20 @@ impl Ui {
         if speak::on() {
             if let Kind::Type { text, at, mark, .. } = &mut self.told[me].kind { (*text, *at, *mark) = (f.masked_all(), f.at, f.mark); }
         }
-        let row = p.text.line("Ag", FALLBACK, size * p.s, 500.0, 1000.0, false).map_or(size * 1.35, |l| l.h / p.s);
-        let width = |t: &str| p.text.line(&format!("{t}\u{200b}."), FALLBACK, size * p.s, 500.0, 20_000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", FALLBACK, size * p.s, 500.0, 100.0, false).map_or(0.0, |l| l.w / p.s);
+        let face = if f.mono { crate::text::CODE } else { FALLBACK };
+        let row = p.text.line("Ag", face, size * p.s, 500.0, 1000.0, false).map_or(size * 1.35, |l| l.h / p.s);
+        let width = |t: &str| p.text.line(&format!("{t}\u{200b}."), face, size * p.s, 500.0, 20_000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", face, size * p.s, 500.0, 100.0, false).map_or(0.0, |l| l.w / p.s);
         let top = if f.lines { a.y + 11.0 } else { a.y + (a.h - row) / 2.0 };
+        let (caret, tall) = (f.at, a.h - 22.0);
+        if f.lines {
+            f.down.tall = f.text.matches('\n').count() as f32 * row + row;
+            let most = (f.down.tall - tall).max(0.0);
+            if inside && most > 0.0 && self.input.turn != 0.0 { f.down.to -= notch(std::mem::take(&mut self.input.turn), a.h); }
+            f.down.to = f.down.to.clamp(0.0, most);
+            let to = f.down.to;
+            glide(&mut f.down.at, to, self.dt, self.still);
+        }
+        let top = top - f.down.at.x;
         let (cr, before) = f.place(f.at);
         let cx = width(&before);
         let room = a.w - 28.0;
@@ -1553,6 +1572,11 @@ impl Ui {
             f.calm = 0.0;
         }
         let (cr, cx) = if self.held == Some(id) { let (r, b) = f.place(f.at); (r, width(&b)) } else { (cr, cx) };
+        // keep it in sight up and down as well, but only when it went somewhere
+        if f.lines && (changed || f.at != caret || f.calm == 0.0) {
+            let y = cr as f32 * row;
+            f.down.to = f.down.to.min(y).max(y + row - tall).max(0.0);
+        }
         let still = self.still || !mine;
         for (c, to) in f.caret.iter_mut().zip([cx, cr as f32 * row]) {
             if still || (c.x == 0.0 && c.v == 0.0) { *c = Spring::at(to) } else { for _ in 0..4 { c.step(to, 900.0, 58.0, self.dt / 4.0); } }
@@ -1560,9 +1584,11 @@ impl Ui {
         f.calm += self.dt;
         p.veil_across(area(a.x + 8.0, a.y + 2.0, a.w - 16.0, a.h - 4.0));
         let x = a.x + 14.0 - f.slide;
+        // a long text costs no more than the lines that show
+        let seen = |r: usize| { let y = top + r as f32 * row; y + row > a.y && y < a.y + a.h };
         if mine && f.at != f.mark {
             let ((r0, b0), (r1, b1)) = (f.place(f.picked().0), f.place(f.picked().1));
-            for (r, l) in f.text.split('\n').enumerate().skip(r0).take(r1 - r0 + 1) {
+            for (r, l) in f.text.split('\n').enumerate().skip(r0).take(r1 - r0 + 1).filter(|x| seen(x.0)) {
                 let from = if r == r0 { width(&b0) } else { 0.0 };
                 let to = if r == r1 { width(&b1) } else { width(&f.masked(l)) + 6.0 };
                 p.fill(area(x + from, top + r as f32 * row, to - from, row), 4.0, ink, 0.24);
@@ -1571,8 +1597,8 @@ impl Ui {
         if f.text.is_empty() {
             p.say(hint, FALLBACK, size, 400.0, x, top, room, false, ink, 0.55);
         }
-        for (r, l) in f.text.split('\n').enumerate() {
-            if let Ok(l) = p.text.line(&f.masked(l), FALLBACK, size * p.s, 500.0, 20_000.0, false) {
+        for (r, l) in f.text.split('\n').enumerate().filter(|x| seen(x.0)) {
+            if let Ok(l) = p.text.line(&f.masked(l), face, size * p.s, 500.0, 20_000.0, false) {
                 l.draw(p.d, x * p.s, (top + r as f32 * row) * p.s, ink, 1.0);
             }
         }

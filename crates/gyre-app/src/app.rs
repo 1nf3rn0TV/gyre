@@ -62,6 +62,8 @@ const GO: &str = "\u{1}go ";
 const TOGETHER: Duration = Duration::from_millis(180);
 
 pub enum Event {
+    /// Words for this device, its number and its name.
+    Write(String, String),
     /// Which wheel, and whether the file was shaken instead of a key pressed.
     Key(usize),
     Typed(u16, u32),
@@ -564,6 +566,11 @@ impl App {
                 }
             }
             Event::Tell(a, b) => self.tell(&a, &b)?,
+            Event::Write(id, name) => {
+                let t = match desk::clipboard() { Some(desk::Clip::Text(t)) => t, _ => String::new() };
+                let p = Give::new(&self.gpu, give::What::Words(t), Some((id, name)))?;
+                self.open(p)?;
+            }
             Event::Words(t) => {
                 shell::copy_text(&t)?;
                 self.tell("Ready to paste", "from your phone")?;
@@ -757,13 +764,8 @@ impl App {
 
     /// What was copied, to another device.
     fn send_copied(&mut self) -> Result<()> {
-        let what = match desk::clipboard() {
-            Some(desk::Clip::Files(f)) => give::What::Files(f),
-            Some(desk::Clip::Picture(p)) => give::What::Files(vec![desk::keep_picture(&p)?]),
-            Some(desk::Clip::Text(t)) => give::What::Words(t),
-            None => return self.tell("Nothing was copied", "Copy files, a picture or words first"),
-        };
-        let p = Give::new(&self.gpu, what)?;
+        let Some(what) = give::copied()? else { return self.tell("Nothing was copied", "Copy files, a picture or words first") };
+        let p = Give::new(&self.gpu, what, None)?;
         self.open(p)
     }
 
@@ -1024,7 +1026,7 @@ impl App {
                 let what = give::What::Files(files);
                 match crate::devices::find(to) {
                     Some(id) => give::go(&id, what, true),
-                    None => { let p = Give::new(&self.gpu, what)?; self.open(p)?; }
+                    None => { let p = Give::new(&self.gpu, what, None)?; self.open(p)?; }
                 }
             }
             "phone" => {

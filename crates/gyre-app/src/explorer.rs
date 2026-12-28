@@ -14,6 +14,7 @@ const FILES: &str = r"Software\Classes\*\shell\Gyre";
 const FOLDERS: &str = r"Software\Classes\Directory\shell\Gyre";
 const DESKTOP: &str = r"Software\Classes\Directory\Background\shell\Gyre";
 const TREES: &str = r"Software\Classes\Gyre.Menu";
+const SEND: &str = "send";
 const APP: &str = r"Software\Classes\Applications\gyre.exe";
 
 fn of_kind(ext: &str) -> String {
@@ -100,6 +101,70 @@ fn plan(exe: &str, full: bool) -> (Writes, Vec<String>) {
     (w, exts.into_iter().map(String::from).collect())
 }
 
+/// The devices that things can go to, with their numbers. None while nothing is linked.
+fn devices() -> Vec<(String, String)> {
+    if policy::stops("send") { return vec![]; }
+    gyre_devices::linked(&crate::store::home()).into_iter().map(|(c, _)| (c.name, c.id)).collect()
+}
+
+/// "Send to" with every device in it, for all files and folders. It is a list of its own, so a new device does not write the whole menu again.
+fn sends(exe: &str, all: &[(String, String)]) -> Writes {
+    let mut w: Writes = vec![];
+    if all.is_empty() { return w; }
+    for root in [FILES, FOLDERS] {
+        let at = format!("{root}{SEND}");
+        w.push((at.clone(), "Icon", format!("\"{exe}\",0")));
+        w.push((at.clone(), "MultiSelectModel", "Player".into()));
+        w.push((at.clone(), "MUIVerb", format!("Gyre: {}", tr("Send to"))));
+        w.push((at, "ExtendedSubCommandsKey", format!(r"Gyre.Menu\{SEND}")));
+    }
+    let mut one = |i: usize, name: String, recipe: &str, line: bool| {
+        let at = format!(r"{TREES}\{SEND}\shell\{i:02}");
+        w.push((at.clone(), "MUIVerb", name));
+        w.push((at.clone(), "MultiSelectModel", "Player".into()));
+        // a line above it
+        if line { w.push((at.clone(), "CommandFlags", "32".into())); }
+        w.push((format!(r"{at}\command"), "", format!("{} \"%1\"", command(exe, "--do", recipe))));
+    };
+    // Windows shows 16 at most
+    let good: Vec<_> = all.iter().filter(|d| !d.1.is_empty() && d.1.chars().all(|c| c.is_ascii_alphanumeric())).take(14).collect();
+    for (i, (name, id)) in good.iter().enumerate() { one(i, plain(name), &format!("send {id}"), false); }
+    one(good.len(), tr("Choose a device").into(), "send", !good.is_empty());
+    w
+}
+
+/// Somebody else gave a device its name. With an @ in front Windows would go and look for the words in a file.
+fn plain(name: &str) -> String {
+    let t: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let t = t.trim().trim_start_matches('@').trim().replace('&', "&&");
+    if t.is_empty() { tr("Device").into() } else { t }
+}
+
+fn mark_of(w: &Writes) -> String {
+    let mut h = std::hash::DefaultHasher::new();
+    w.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn write_sends(exe: &str) -> Result<()> {
+    let w = sends(exe, &devices());
+    for k in [format!("{FILES}{SEND}"), format!("{FOLDERS}{SEND}"), format!(r"{TREES}\{SEND}")] { shell::reg_remove(&k)?; }
+    shell::reg_set_all(&w)?;
+    shell::reg_set(TREES, "devices", &mark_of(&w))
+}
+
+/// A device may have come, gone or got another name. Many calls in a row are one.
+pub fn follow_devices() {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static SOON: AtomicBool = AtomicBool::new(false);
+    if cfg!(test) || SOON.swap(true, Relaxed) { return; }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        SOON.store(false, Relaxed);
+        follow();
+    });
+}
+
 /// What the menu of the desktop has. The words after are for `gyre --go`.
 pub const GO: &[(&str, &str)] = &[("Wheel for what I copied", "copied"), ("New sticky note", "note"), ("Download what I copied", "load"), ("Send what I copied", "send"), ("Connect a phone", "phone"), ("Float what I copied", "float"), ("Read a QR code on the screen", "qr"), ("Shelf", "shelf"), ("Open Gyre", "gyre")];
 
@@ -127,6 +192,7 @@ pub fn set_of(exe: &str, on: bool) -> Result<()> {
         shell::reg_set_all(&w)?;
         shell::reg_set(TREES, "for", &exts.join(" "))?;
         shell::reg_set(TREES, "mark", &mark(exe, full))?;
+        if full { write_sends(exe)?; }
         if let Some(l) = send_to() { setup::link(&l, std::path::Path::new(exe), "--open")?; }
     }
     shell::menus_changed();
@@ -144,6 +210,7 @@ fn clear() -> Result<()> {
     }
     for p in Page::ALL { shell::reg_remove(&format!("{FOLDERS}{}", p.key()))?; }
     for k in [FILES, FOLDERS, DESKTOP, TREES, APP] { shell::reg_remove(k)?; }
+    for k in [FILES, FOLDERS] { shell::reg_remove(&format!("{k}{SEND}"))?; }
     if let Some(l) = send_to() { let _ = std::fs::remove_file(l); }
     Ok(())
 }
@@ -155,9 +222,15 @@ pub fn follow() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         if crate::package::is() || !shell::in_menu() { return; }
         let exe = shell::exe();
-        if shell::reg_get(TREES, "mark") != Some(mark(&exe, prefs::get("app.menu") != "short")) {
-            if let Err(e) = set_of(&exe, true) { crate::app::log(&format!("The right click menu: {e:#}")); }
-        }
+        let full = prefs::get("app.menu") != "short";
+        let r = if shell::reg_get(TREES, "mark") != Some(mark(&exe, full)) {
+            set_of(&exe, true)
+        } else if full && shell::reg_get(TREES, "devices") != Some(mark_of(&sends(&exe, &devices()))) {
+            write_sends(&exe).map(|_| shell::menus_changed())
+        } else {
+            Ok(())
+        };
+        if let Err(e) = r { crate::app::log(&format!("The right click menu: {e:#}")); }
     });
 }
 
@@ -187,7 +260,23 @@ mod tests {
         assert_eq!(command("g", "--do", r#"text "50%""#), r#""g" --do "text \"50%%\"""#);
     }
 
+    #[test]
+    fn devices_are_a_click_away() {
+        assert!(sends("g", &[]).is_empty(), "nothing is linked, nothing is shown");
+        let d = |n: &str, id: &str| (n.to_string(), id.to_string());
+        let w = sends(r"C:\a b\gyre.exe", &[d("Laptop", "ab12"), d("@shell32.dll,-1", "cd34"), d("Tom & Ann", "ef56"), d("bad", "x\" --do shred")]);
+        let value = |at: &str, name: &str| w.iter().find(|x| x.0.ends_with(at) && x.1 == name).map(|x| x.2.as_str());
+        assert_eq!(value(r"\send\shell\00\command", ""), Some(r#""C:\a b\gyre.exe" --do "send ab12" "%1""#));
+        assert_eq!((value(r"shell\00", "MUIVerb"), value(r"shell\01", "MUIVerb"), value(r"shell\02", "MUIVerb")), (Some("Laptop"), Some("shell32.dll,-1"), Some("Tom && Ann")));
+        assert_eq!((value(r"shell\03", "MUIVerb"), value(r"shell\03", "CommandFlags"), value(r"shell\02", "CommandFlags")), (Some("Choose a device"), Some("32"), None));
+        assert_eq!(value(r"shell\03\command", ""), Some(r#""C:\a b\gyre.exe" --do "send" "%1""#));
+        let many: Vec<_> = (0..40).map(|i| d(&format!("PC {i}"), &format!("a{i}"))).collect();
+        assert!(sends("g", &many).iter().filter(|x| x.1 == "MUIVerb" && x.0.starts_with(TREES)).count() <= 16);
+        assert_ne!(mark_of(&w), mark_of(&sends("g", &many)));
+    }
+
     /// What Explorer itself shows for a file. `cargo test -p gyre-app explorer_shows -- --ignored`, only while no Gyre is installed.
+    /// With GYRE_HOME at a folder with devices it looks for those as well.
     #[test]
     #[ignore]
     fn explorer_shows_the_submenus() {
@@ -237,6 +326,13 @@ mod tests {
         println!("{} values written in {wrote:?}", plan("x", true).0.len());
         assert!(!shell::menu_of_something() && shell::reg_long(TREES, "for").is_empty());
         let has = |i: usize, l: &str| all[i].1.iter().any(|x| x == l);
+        for (name, _) in devices() {
+            // the names, a line, and the way to all of them
+            assert!([0, 2, 3].iter().all(|i| has(*i, &format!("  {}", plain(&name)))), "{name}");
+            let v = &all[2].1;
+            let end = v.iter().position(|x| x == "  Choose a device").unwrap();
+            assert_eq!((v[end - 1].trim(), &v[end - devices().len() - 2]), ("", &"Gyre: Send to".to_string()));
+        }
         assert!(has(0, "  PNG") && has(0, "  Rotate") && has(0, "Open in Gyre") && has(3, "Open in Gyre") && has(1, "  MP3") && has(3, "  ZIP") && has(2, "Open in Gyre"));
     }
 }
