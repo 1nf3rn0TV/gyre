@@ -2,6 +2,8 @@
 
 Open Gyre's main window, go to **Tools**, pick a tool and choose a file. Or drag a file, press Ctrl and point at **Edit**. All tools for a picture share one window, so you can crop, erase and write in one go. Nothing is saved until you press **Save**, and your original stays as it is.
 
+To paste the edited picture into a chat, press **Copy** under **Save**. You can keep editing without saving a file.
+
 ## Erase the background or anything else
 
 **Erase** looks for the subject by itself and takes the rest away. Then correct it with the brush:

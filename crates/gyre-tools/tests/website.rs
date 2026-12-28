@@ -1,5 +1,5 @@
 //! The website shows the wheels of the app: a live one on its first page, and a page of the docs with all of them.
-//! Both are written here. After a change to `menu/menu.txt`, this writes them again:
+//! They are written here. After a change to `menu/menu.txt` or `menu/steps.txt`, this writes them again:
 //!
 //!     GYRE_WRITE=1 cargo test -p gyre-tools --test website
 
@@ -97,4 +97,24 @@ fn the_docs_list_every_slice() {
     }
     t.push_str("\nFolders have their own wheels as well: every archive format in Convert, and One PDF, Contact sheet, Collage and Slideshow in Tools.\n");
     same("docs/slices.md", &t);
+}
+
+#[test]
+fn the_docs_list_every_step() {
+    let mut t = String::from("# Every step\n\nThe wheel offers ready-made choices. A step can take your own numbers and words too, on a slice you [make yourself](recipes.md), on the command line and for [AI agents](agents.md).\n\nWrite them in a row with a bar between them: `resize 1920 max | strip | to webp 82`. `gyre list photo.jpg` shows the steps behind the slices, and `gyre steps photo.jpg` the ones on this page.\n");
+    for l in include_str!("../menu/steps.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if let Some(h) = l.strip_prefix('[') {
+            let names: Vec<&str> = h.trim_end_matches(']').split(' ').map(|k| match k {
+                "image" => "Pictures", "gif" => "GIFs", "video" => "Films", "audio" => "Sound", "pdf" => "PDFs", "sheet" => "Tables", "subs" => "Subtitles",
+                "doc" => "Documents", "slides" => "Slides", "code" => "Code", "any" => "Any file", k => panic!("{k} has no name yet"),
+            }).collect();
+            let (last, first) = names.split_last().unwrap();
+            t.push_str(&format!("\n## {}\n\n| Step | What it does |\n|---|---|\n", if first.is_empty() { last.to_string() } else { format!("{} and {}", first.join(", "), last.to_lowercase().replace("gifs", "GIFs").replace("pdfs", "PDFs")) }));
+        } else {
+            let (s, says) = l.split_once(" ; ").unwrap();
+            let mut c = says.chars();
+            t.push_str(&format!("| `{}` | {}{} |\n", s.replace('|', "\\|"), c.next().unwrap().to_uppercase(), c.as_str().replace('|', "\\|")));
+        }
+    }
+    same("docs/steps.md", &t);
 }

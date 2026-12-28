@@ -544,7 +544,7 @@ mod tests {
         use crate::ui::Heard;
         let gpu = Gpu::new().unwrap();
         let text = Text::new().unwrap();
-        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let dress = crate::shot::test_dress(&gpu).unwrap();
         let mut t = Timeline::new(&gpu, vec!["nothing.wav".into()], "trim", &Slice::default(), Recipe::default()).unwrap();
         (t.about, t.long, t.view, t.aim, t.parts) = (None, 10.0, (0.0, 10.0), (0.0, 10.0), vec![(0.0, 10.0)]);
         let k = t.win.ui.scale;

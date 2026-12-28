@@ -461,7 +461,7 @@ fn call(talk: &Talk, name: &str, a: &Args, token: Option<Value>, stop: &CancelTo
         "watched_folders" => watched(a),
         o => bail!("Gyre has no tool called {o}"),
     };
-    agents::note(&lock(&talk.who), name, &a.text("steps"), &[a.list("files"), a.list("file"), a.list("link")].concat(), r.is_ok());
+    agents::note(&lock(&talk.who), name, &if name == "convert_files" { format!("to {}", a.text("to")) } else { a.text("steps") }, &[a.list("files"), a.list("file"), a.list("link")].concat(), r.is_ok());
     r
 }
 

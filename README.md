@@ -124,6 +124,7 @@ Releases are not signed yet, so Windows may show a blue "Windows protected your 
 
 - Resize a photo, add a frame or join PDFs. Save a [recipe](https://gyre.rip/docs/recipes/) and use it in a [watched folder](https://gyre.rip/docs/watched-folders/).
 - Add [modules](https://gyre.rip/docs/modules/) for smooth motion, speech and translation. Paste a media link into [Downloads](https://gyre.rip/docs/downloads/).
+- [Connect your AI app](https://gyre.rip/docs/agents/) in **Settings → AI agents**, or run `gyre mcp add`. See [every step](https://gyre.rip/docs/steps/) an agent can combine.
 - Sign in with your mail to connect [another PC, or use a phone](https://gyre.rip/docs/devices/). Use the [keyboard](https://gyre.rip/docs/keyboard/) or switch [languages](https://gyre.rip/docs/languages/).
 
 <p align="right"><a href="#top">Back to top</a></p>

@@ -1036,9 +1036,9 @@ mod tests {
     #[test]
     fn the_search_stays_when_the_file_is_let_go() {
         let gpu = Gpu::new().unwrap();
-        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
-        crate::app::class(windows::core::w!("GyreWheel"), Some(quiet)).unwrap();
-        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, windows::core::w!("GyreWheel"), None, WS_POPUP, 0, 0, 8, 8, None, None, None, None).unwrap() };
+        let dress = crate::shot::test_dress(&gpu).unwrap();
+        crate::app::class(windows::core::w!("GyreSearchTestWheel"), Some(quiet)).unwrap();
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, windows::core::w!("GyreSearchTestWheel"), None, WS_POPUP, 0, 0, 8, 8, None, None, None, None).unwrap() };
         let mut o = Overlay::new(&gpu, h).unwrap();
         let far = (-9000, -9000);
         let open = |o: &mut Overlay| { o.click = false; o.open(&dress, vec!["a.jpg".into()], Later::Nothing); o.wheel.begin(Phase::Open); };

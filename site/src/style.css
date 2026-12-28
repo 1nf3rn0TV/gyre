@@ -318,6 +318,19 @@ main[data-page=workshop] > section:nth-child(3) { padding-top: 30px; }
 .new-what img, .doc .text img { max-width: 100%; height: auto; border-radius: 16px; } .new-picture { margin-top: 22px; } .new-what .keys-row { margin-top: 28px; }
 
 /* ----- describe a skin ----- */
+.agents { display: grid; grid-template-columns: 1fr 1.14fr; align-items: center; gap: clamp(32px, 5vw, 72px); }
+.agents strong { color: var(--white); font-weight: 650; }
+.agents .keys-row { margin-top: 30px; }
+.agent-demo { min-width: 0; }
+.agent-demo blockquote { margin: 0 0 24px auto; width: fit-content; max-width: 90%; padding: 14px 21px; border-radius: 22px 22px 5px 22px; background: linear-gradient(110deg, #451013dd, #7d1219dd); box-shadow: inset 0 1px 0 #ffffff2b; color: var(--white); font-size: clamp(17px, 1.65vw, 21px); line-height: 1.4; }
+.agent-demo img { width: 100%; height: auto; border-radius: 16px; outline: 1px solid var(--line); }
+.agent-demo figcaption { margin-top: 13px; display: grid; grid-template-columns: 1fr 1fr; text-align: center; font: 500 clamp(11px, 1.1vw, 14px)/1.5 var(--code); color: var(--soft); }
+@media (max-width: 920px) {
+  .agents { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
+  .agent-demo blockquote { max-width: 96%; }
+  .agents .keys-row { gap: 12px; }
+  .agents .push { font-size: 15px; padding-inline: 1em; }
+}
 .idea { display: grid; justify-items: center; text-align: center; }
 .idea-box { width: min(100%, 800px); margin-top: 40px; text-align: left; }
 .idea-box label { display: block; margin: 0 0 9px 4px; font-weight: 600; color: #e7e8ed; }

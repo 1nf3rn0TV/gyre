@@ -148,9 +148,10 @@ impl Agents {
                 let t = ago(d.when);
                 let tw = s.p.wide(&t, 13.0, 400.0) + 4.0;
                 s.p.say(&t, FALLBACK, 13.0, 400.0, x + w - tw, y + 3.0, tw + 2.0, false, s.ink, 0.84);
-                // what it did belongs to the AI, so it is not translated
-                s.p.name(&if d.on.is_empty() { d.what.clone() } else { format!("{}   {}", d.on, d.what) }, FALLBACK, 14.5, 500.0, x, y, w - tw - 20.0, false, s.ink, 0.98);
-                let who = if d.who.is_empty() { "An AI app" } else { &d.who };
+                // steps are the same in every language
+                let what = agents::plain(&d.what).map_or(d.what.clone(), |t| tr(t).to_string());
+                s.p.name(&if d.on.is_empty() { what } else { format!("{}   {what}", d.on) }, FALLBACK, 14.5, 500.0, x, y, w - tw - 20.0, false, s.ink, 0.98);
+                let who = if d.who.is_empty() { tr("An AI app") } else { agents::called(&d.who).into() };
                 s.p.name(&if d.ok { who.to_string() } else { format!("{who}, {}", tr("did not work")) }, FALLBACK, 13.0, 400.0, x, y + 20.0, w - tw - 20.0, false, s.ink, 0.84);
                 y += 46.0;
             }

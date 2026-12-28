@@ -216,6 +216,20 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 <p>The prompt teaches any AI chat how skins work. Paste the answer into Gyre with one button.</p></div>
 </section>
 
+<section class="agents wrap" id="agents" aria-labelledby="agents-title">
+<div class="rise">
+<h2 id="agents-title">Give your AI the wheel</h2>
+<p class="under">Ask for a smaller photo, subtitles or a searchable PDF. Gyre does the work on your PC. Your AI app can see what it reads.</p>
+<p class="under">Open <strong>Settings → AI agents</strong> and click <strong>Add</strong> next to Claude, Codex, Cursor, Antigravity or another supported app.</p>
+<div class="keys-row"><a class="push" href="{root}docs/agents/">Set up MCP</a><button type="button" class="push push-dark agent-copy" aria-live="polite">${icon('copy', 18)}<span class="word">Copy setup prompt</span></button></div>
+</div>
+<figure class="agent-demo rise" style="--d:.12s">
+<blockquote>“Warm up this photo, round the corners and save it as WebP.”</blockquote>
+<img loading="lazy" src="{root}news/agents-dog.webp" width="1600" height="534" alt="A black puppy on a wooden floor, before and after the edit">
+<figcaption><span>dog.jpg</span><span>dog for the site.webp</span></figcaption>
+</figure>
+</section>
+
 <section class="more wrap">
 <h2 class="rise">Good to know</h2>
 <div class="cells">

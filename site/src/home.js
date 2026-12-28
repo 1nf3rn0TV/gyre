@@ -11,6 +11,10 @@ export function enter() {
   const slot = $('.wheel-slot'), { signal } = page;
   stage.onReady = () => { slot.dataset.on = ''; };
   hero();
+  const setup = $('.agent-copy');
+  setup.addEventListener('click', () => copy(
+    'Connect Gyre as a local MCP server for this AI app only. Find my installed gyre.exe (usually in %LOCALAPPDATA%\\Programs\\Gyre). Run it with "mcp list" and use "mcp add" followed by this app’s ID. Keep other settings unchanged. For manual setup see https://gyre.rip/docs/agents/. Tell me how to reload and test what_can_gyre_do for PNG without changing my files.',
+    setup), { signal });
   stage.hold(slot, 0.56);
 
   // what each key opens

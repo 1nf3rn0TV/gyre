@@ -39,6 +39,16 @@ pub fn dress(gpu: &Gpu, skin: Skin) -> Result<Dressed> {
     Ok(Dressed { skin, ps })
 }
 
+/// A test runner can't serve --compile-skin. Compile just this trusted, built-in
+/// skin here so the UI tests also work on machines with an empty shader cache.
+#[cfg(test)]
+pub fn test_dress(gpu: &Gpu) -> Result<Dressed> {
+    let skin = gyre_skin::built_in().remove(0);
+    let h = gyre_skin::to_hlsl(&skin)?;
+    let ps = gpu.program(&crate::gpu::compile(&h.source, &h.entry, "ps_5_0")?)?;
+    Ok(Dressed { skin, ps })
+}
+
 /// `gyre --shot out.png --skin id --wheel "JPG,PNG" --pointer 0.4,0.6 --open 1 --time 20 --side 760 --desktop picture.png`
 pub fn shot(args: &[String]) -> Result<()> {
     let out = args.first().context("where should the picture go?")?;

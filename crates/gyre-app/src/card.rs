@@ -419,15 +419,25 @@ mod tests {
     fn cards_drop_down_when_one_goes() {
         let gpu = Gpu::new().unwrap();
         let text = Text::new().unwrap();
-        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let dress = crate::shot::test_dress(&gpu).unwrap();
         let card = |t: &str| Card::new(&gpu, crate::app::floating_for_tests(), About::Say(t.into(), "is up to date".into()), 0).unwrap();
         let mut all = vec![card("One"), card("Two"), card("Three")];
         for i in 0..3 { let r = row(&all, i); all[i].stand(r); }
+        // The first present can take longer than the whole entrance on a software GPU.
+        // Start measuring after all three surfaces have actually presented a frame.
+        for c in &mut all {
+            c.wheel.still = false;
+            c.frame(&gpu, &text, &dress).unwrap();
+        }
         let run = |all: &mut Vec<Card>, secs: f32| {
             let t = Instant::now();
             let mut tops = vec![];
-            while t.elapsed().as_secs_f32() < secs {
-                for i in 0..all.len() { all[i].row = row(all, i); all[i].frame(&gpu, &text, &dress).unwrap(); }
+            while t.elapsed().as_secs_f32() < secs || tops.len() < 60 {
+                for i in 0..all.len() {
+                    all[i].ended = 0.0;
+                    all[i].row = row(all, i);
+                    all[i].frame(&gpu, &text, &dress).unwrap();
+                }
                 all.retain(|c| !c.gone);
                 tops.push(all.last().unwrap().place.1);
                 std::thread::sleep(Duration::from_millis(6));

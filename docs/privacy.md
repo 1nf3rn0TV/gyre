@@ -4,6 +4,8 @@ Ordinary conversions, editing, text recognition and built-in AI inference run on
 
 ## Connections to expect
 
+- **[AI agents](agents.md).** Connecting an app lets it request local file contents, previews and conversions. Results go back to that app and may reach its AI provider. Gyre keeps a local activity list in **Settings > AI agents**. You can clear the list, remove an app or turn off agent access there.
+
 - **Updates and news.** Gyre can check GitHub for versions and fetch news and pictures from the Gyre site automatically. In Settings turn Updates to Off and disable Messages from the maker to stop these checks.
 - **Modules and workshop.** Gyre fetches lists, previews, skins, tools and models from the project and their providers. Sharing through a GitHub form makes what you submit public.
 - **Downloads and floating links.** The source site and its media hosts receive requests for the link and media. Optional browser cookies may identify your account. SponsorBlock uses an external service when enabled.

@@ -8,6 +8,8 @@ Give each PC a name you will recognise. For two computers on the same network ch
 2. Compare the names and approve only the device you expect. Your own paired devices can receive files without another prompt.
 3. Choose **Send to** and the destination. Check Downloads on the receiving PC. Keep both computers awake during the transfer.
 
+Use **Clipboard** to send what you copied. For code, choose **Send text** and **As a text file** to keep indentation and line breaks. You can also right click files in Explorer and choose a linked device.
+
 ## Sign in with your mail
 
 1. Set **Find my devices** to **Everywhere**. Open **Devices**, type your mail address and choose **Send code**.

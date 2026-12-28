@@ -19,7 +19,7 @@ pub struct App {
     pub id: &'static str,
     pub name: &'static str,
     kind: Kind,
-    /// Its folder shows that the app is there. Then the file, inside it or not.
+    /// What shows that the app is there. Then the file, which may be somewhere else.
     places: &'static [(Base, &'static str, &'static str)],
     /// What a person does so the app sees it.
     pub then: &'static str,
@@ -28,14 +28,18 @@ pub struct App {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Base { Home, Roaming, Local, Copilot }
 
+const ANTIGRAVITY: &str = ".gemini/config/mcp_config.json";
+
 /// Every place here stands in the documentation of the app.
-pub static APPS: [App; 7] = [
+pub static APPS: [App; 8] = [
     App { id: "claude-code", name: "Claude Code", kind: Kind::Json(&[("type", "stdio")]), places: &[(Base::Home, ".claude", ".claude.json")], then: "Start a new session" },
     App { id: "claude", name: "Claude", kind: Kind::Json(&[]), places: &[(Base::Roaming, "Claude", "Claude/claude_desktop_config.json"), (Base::Local, "Packages/Claude_pzs8sxrjxfjjc", "Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/claude_desktop_config.json")], then: "Quit Claude from its tray icon and open it again" },
     App { id: "codex", name: "Codex", kind: Kind::Toml, places: &[(Base::Home, ".codex", ".codex/config.toml")], then: "Start a new session" },
     App { id: "cursor", name: "Cursor", kind: Kind::Json(&[]), places: &[(Base::Home, ".cursor", ".cursor/mcp.json")], then: "Restart Cursor" },
+    // the app, the editor and the command line have a folder each, and one list for all of them
+    App { id: "antigravity", name: "Antigravity", kind: Kind::Json(&[]), places: &[(Base::Home, ".gemini/antigravity", ANTIGRAVITY), (Base::Home, ".gemini/antigravity-ide", ANTIGRAVITY), (Base::Home, ".gemini/antigravity-cli", ANTIGRAVITY)], then: "Restart Antigravity" },
     App { id: "copilot", name: "VS Code and Copilot", kind: Kind::Json(&[("type", "stdio"), ("tools", "*")]), places: &[(Base::Copilot, "", "mcp-config.json")], then: "Reload the window, or start a new session" },
-    App { id: "gemini", name: "Gemini CLI", kind: Kind::Json(&[]), places: &[(Base::Home, ".gemini", ".gemini/settings.json")], then: "Start it again" },
+    App { id: "gemini", name: "Gemini CLI", kind: Kind::Json(&[]), places: &[(Base::Home, ".gemini/settings.json", ".gemini/settings.json")], then: "Start it again" },
     App { id: "lmstudio", name: "LM Studio", kind: Kind::Json(&[]), places: &[(Base::Home, ".lmstudio", ".lmstudio/mcp.json")], then: "Turn Gyre on in the Program tab" },
 ];
 
@@ -112,19 +116,28 @@ fn json_text(o: &Map<String, Value>, was: &str) -> Result<String> {
     Ok(String::from_utf8(b)? + if was.is_empty() || was.ends_with('\n') { "\n" } else { "" })
 }
 
-/// Without `[mcp_servers.gyre]` and what hangs on it. Every other line stays, letter by letter.
-fn toml_without(t: &str) -> String {
-    let mut out = String::with_capacity(t.len());
-    let mut ours = false;
-    for l in t.split_inclusive('\n') {
-        let h = l.trim();
-        if h.starts_with('[') {
-            let name = h.trim_start_matches('[').split(']').next().unwrap_or_default().replace(['"', '\'', ' '], "");
-            ours = name == "mcp_servers.gyre" || name.starts_with("mcp_servers.gyre.");
-        }
-        if !ours { out.push_str(l); }
+/// Keep comments and unrelated tables, even if a multiline string looks like a table header.
+fn codex_config(t: &str, exe: Option<&str>) -> Result<String> {
+    use toml_edit::{DocumentMut, Item, Table, value};
+    let mut doc = t.parse::<DocumentMut>().map_err(|e| anyhow::anyhow!("{}", e.message()))?;
+    if !doc.contains_key("mcp_servers") {
+        if exe.is_none() { return Ok(t.into()); }
+        let mut group = Table::new();
+        group.set_implicit(true);
+        doc["mcp_servers"] = Item::Table(group);
     }
-    out
+    let servers = doc["mcp_servers"].as_table_like_mut().context("mcp_servers is not a table")?;
+    if let Some(exe) = exe {
+        let mut server = Table::new();
+        server.insert("command", value(exe));
+        server.insert("args", value(["mcp"].into_iter().collect::<toml_edit::Array>()));
+        servers.insert("gyre", Item::Table(server));
+    } else {
+        servers.remove("gyre");
+    }
+    let updated = doc.to_string();
+    updated.parse::<toml::Table>().map_err(|e| anyhow::anyhow!("{}", e.message()))?;
+    Ok(updated)
 }
 
 impl App {
@@ -133,7 +146,9 @@ impl App {
     }
     /// The files of this app on this PC.
     fn files(&self, r: &Roots) -> Vec<PathBuf> {
-        self.places.iter().filter(|p| r.of(p.0).join(p.1).is_dir()).map(|p| r.of(p.0).join(p.2)).collect()
+        let mut v: Vec<PathBuf> = self.places.iter().filter(|p| r.of(p.0).join(p.1).exists()).map(|p| r.of(p.0).join(p.2)).collect();
+        v.dedup();
+        v
     }
 
     fn command(&self, t: &str) -> Result<Option<String>> {
@@ -177,17 +192,7 @@ impl App {
                 }
                 json_text(&o, t)
             }
-            Kind::Toml => {
-                self.command(t)?;
-                let mut n = toml_without(t);
-                if let Some(exe) = exe {
-                    if !n.is_empty() && !n.ends_with('\n') { n.push('\n'); }
-                    if !n.is_empty() && !n.ends_with("\n\n") { n.push('\n'); }
-                    n += &format!("[mcp_servers.gyre]\ncommand = {}\nargs = [\"mcp\"]\n", toml::Value::String(exe.into()));
-                }
-                n.parse::<toml::Table>().map_err(|e| anyhow::anyhow!("{}", e.message()))?;
-                Ok(n)
-            }
+            Kind::Toml => codex_config(t, exe),
         }
     }
 
@@ -248,8 +253,12 @@ pub fn forget() {
 
 // ---------- words to copy ----------
 
+fn powershell(path: &str) -> String {
+    format!("& '{}' mcp add | Out-Host", path.replace('\'', "''"))
+}
+
 pub fn command() -> String {
-    format!("claude mcp add --scope user gyre -- \"{}\" mcp", exe())
+    powershell(&exe())
 }
 
 /// The part for `mcpServers`, which nearly every AI app understands.
@@ -259,8 +268,8 @@ pub fn by_hand() -> String {
 
 /// For an AI that sets it up by itself.
 pub fn prompt() -> String {
-    let exe = exe();
-    format!("Add Gyre to your MCP servers, so you can work on my files with it: convert, compress, edit and read pictures, films, sound, PDFs and documents. Gyre is already on this PC.\n\nIn a terminal this command adds it to every AI app on this PC:\n& \"{exe}\" mcp add | Out-Host\n\nWithout a terminal, add this to your MCP settings:\n{}\n\nThen reload your MCP servers, or tell me how to. To see that it works, call what_can_gyre_do with the ending png. More: https://gyre.rip/docs/agents/", by_hand())
+    let install = command();
+    format!("Add Gyre to your MCP servers, so you can work on my files with it: convert, compress, edit and read pictures, films, sound, PDFs and documents. Gyre is already on this PC.\n\nIn a terminal this command adds it to every AI app on this PC:\n{install}\n\nWithout a terminal, add this to your MCP settings:\n{}\n\nThen reload your MCP servers, or tell me how to. To see that it works, call what_can_gyre_do with the ending png. More: https://gyre.rip/docs/agents/", by_hand())
 }
 
 // ---------- what they did ----------
@@ -276,7 +285,7 @@ fn log() -> PathBuf {
 pub fn note(who: &str, tool: &str, steps: &str, on: &[String], ok: bool) {
     use std::io::Write;
     // asking again is no news
-    if tool == "job" || cfg!(test) && std::env::var_os("GYRE_HOME").is_none() { return; }
+    if matches!(tool, "job" | "what_can_gyre_do") || cfg!(test) && std::env::var_os("GYRE_HOME").is_none() { return; }
     let name = |f: &String| Path::new(f).file_name().map_or(f.clone(), |n| n.to_string_lossy().into_owned());
     let files = match on { [] => String::new(), [one] => name(one), [one, more @ ..] => format!("{} + {}", name(one), more.len()) };
     let l = json!({"when": std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs()), "who": who, "what": if steps.is_empty() { tool } else { steps }, "on": files, "ok": ok});
@@ -288,6 +297,22 @@ pub fn note(who: &str, tool: &str, steps: &str, on: &[String], ok: bool) {
         let _ = store::write(&f, &(v[v.len().saturating_sub(200)..].join("\n") + "\n"));
     }
     if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = o.write_all(format!("{l}\n").as_bytes()); }
+}
+
+/// What a tool did, in words. Steps say it themselves, and stay as they are.
+pub fn plain(what: &str) -> Option<&'static str> {
+    Some(match what {
+        "file_info" => "details read", "read_text" => "text read", "view_file" => "looked at", "download_media" => "saved from the internet",
+        "open_in_gyre" => "opened in Gyre", "devices" => "Devices", "send_to_device" => "sent to a device", "modules" => "Modules",
+        "settings" => "Settings", "skins" => "Skins", "own_actions" => "Your own actions", "watched_folders" => "Watched folders",
+        _ => return None,
+    })
+}
+
+/// The name of an app that calls itself `claude-code`.
+pub fn called(who: &str) -> &str {
+    let same = |a: &&App| a.id == who || a.name.eq_ignore_ascii_case(who) || who.strip_suffix("-mcp-client").is_some_and(|w| w == a.id);
+    APPS.iter().find(same).map_or(who, |a| a.name)
 }
 
 /// The last ones, newest first.
@@ -315,7 +340,7 @@ pub const HELP: &str = r#"AI agents can use Gyre through the Model Context Proto
   gyre mcp config            what to write by hand into another app
   gyre mcp                   the server itself, which the AI apps start
 
-Apps: claude-code, claude, codex, cursor, copilot, gemini, lmstudio
+Apps: claude-code, claude, codex, cursor, antigravity, copilot, gemini, lmstudio
 How it works: https://gyre.rip/docs/agents/
 "#;
 
@@ -374,7 +399,11 @@ mod tests {
         for a in &APPS {
             assert_eq!(a.state(&r, exe), State::Away, "{}", a.id);
             assert!(a.write(&r, Some(exe)).is_err());
-            for p in a.places { std::fs::create_dir_all(r.of(p.0).join(p.1)).unwrap(); }
+            for p in a.places {
+                let sign = r.of(p.0).join(p.1);
+                std::fs::create_dir_all(if p.1.ends_with(".json") { sign.parent().unwrap() } else { &sign }).unwrap();
+                if p.1.ends_with(".json") { std::fs::write(sign, "").unwrap(); }
+            }
             assert_eq!(a.state(&r, exe), State::Without, "{}", a.id);
             for p in a.places { std::fs::create_dir_all(r.of(p.0).join(p.2).parent().unwrap()).unwrap(); }
             let new = a.changed("", Some(exe)).unwrap();
@@ -384,6 +413,35 @@ mod tests {
             assert_eq!(a.command(&a.changed(&new, None).unwrap()).unwrap(), None, "{}", a.id);
         }
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Both keep their things in `.gemini`.
+    #[test]
+    fn antigravity_is_not_gemini() {
+        let (d, r) = roots("google");
+        let (a, g) = (App::by_id("antigravity").unwrap(), App::by_id("gemini").unwrap());
+        for n in ["antigravity", "antigravity-ide"] { std::fs::create_dir_all(r.home.join(".gemini").join(n)).unwrap(); }
+        assert_eq!((a.state(&r, "x"), g.state(&r, "x")), (State::Without, State::Away));
+        assert_eq!(a.files(&r).len(), 1);
+        let real = r.home.join(".gemini/config/mcp_config.json");
+        a.write(&r, Some("x")).unwrap();
+        assert!(real.is_file() && a.state(&r, "x") == State::Here);
+        a.write(&r, None).unwrap();
+        assert_eq!(a.state(&r, "x"), State::Without);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn copied_command_is_for_all_apps() {
+        assert_eq!(powershell(r"C:\O'Neil\$apps\gyre.exe"), r"& 'C:\O''Neil\$apps\gyre.exe' mcp add | Out-Host");
+        assert!(prompt().contains(&command()));
+    }
+
+    #[test]
+    fn codex_multiline_values_stay_intact() {
+        let was = "instructions = \"\"\"\n[mcp_servers.gyre]\nkeep this line\n\"\"\"\n";
+        let new = codex_config(was, Some("x")).unwrap();
+        assert_eq!(codex_config(&new, None).unwrap().trim(), was.trim());
     }
 
     #[test]
@@ -400,7 +458,7 @@ mod tests {
         let c = App::by_id("codex").unwrap();
         let was = "# my settings\nmodel = \"o\"\n\n[mcp_servers.docs]\ncommand = \"npx\" # keep\n\n[features]\na = true\n";
         let new = c.changed(was, Some(r"C:\Program Files\Gyre\gyre.exe")).unwrap();
-        assert!(new.starts_with(was), "{new}");
+        assert!(new.contains("command = \"npx\" # keep") && new.contains("[features]\na = true"), "{new}");
         assert_eq!(c.command(&new).unwrap().as_deref(), Some(r"C:\Program Files\Gyre\gyre.exe"));
         assert_eq!(c.changed(&new, None).unwrap().trim_end(), was.trim_end());
         // in the middle, with a table of its own, and in quotes

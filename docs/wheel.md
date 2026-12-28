@@ -20,7 +20,7 @@ To cancel, press Esc or let go in the centre. Press Space to preview the first f
 
 ## Search for a tool
 
-Start typing while the wheel is open. It folds into a search field with a list below it: write `upscale`, `gif`, `blur` or `convert`. English and French words both work, and so do small typing mistakes. This works while you still hold the file: type, then let go on a line.
+Start typing while the wheel is open. Try `upscale`, `gif`, `blur` or `convert`. English and French words both work, and so do small typing mistakes. Once you start typing you can let go away from the results and use both hands. Ctrl + A selects the search text. Dropping on a result chooses it.
 
 Press Enter to use the first result, or pick another one with the arrow keys. Esc goes back to the wheel. If you opened the wheel without dragging, you can also press the magnifier next to it.
 

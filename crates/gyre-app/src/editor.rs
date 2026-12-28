@@ -375,7 +375,7 @@ impl Air {
         // much larger than it was drawn, or its words break elsewhere
         let lines = |k: &Mark| k.letters(w).map(|l| l.1);
         let k_ = size / reach(&self.of, self.was, w, h);
-        if self.job.is_none() && (!(0.5..1.3).contains(&k_) || k_ != 1.0 && lines(k) != lines(&self.of)) {
+        if self.drawn.is_some() && self.job.is_none() && (!(0.5..1.3).contains(&k_) || k_ != 1.0 && lines(k) != lines(&self.of)) {
             let (s, r) = channel();
             let k = k.clone();
             later(move || { let _ = s.send(marks::alone(&k, w, h).ok().map(|(i, a)| (k, Ready::from(&i), a))); });
@@ -1178,7 +1178,9 @@ impl Editor {
                 if self.win.ui.input.other && over { if let Some(i) = on { self.marks().remove(i); self.picked = None; self.airs.clear(); } }
                 // what is in the hand, over the picture without it
                 let (dt, still) = (self.win.ui.dt, self.win.ui.still);
-                for a in self.airs.iter_mut().filter(|a| a.drawn.is_some()) {
+                // Follow the pointer even while the worker is separating the mark.
+                // Its first visible frame should be here, not back at the starting point.
+                for a in &mut self.airs {
                     if let Some(new) = a.job.as_ref().and_then(|r| r.try_recv().ok()) {
                         a.job = None;
                         if let Some((of, px, at)) = new { if let Ok(b) = px.bitmap(p.d) { (a.was, a.of, a.drawn) = (of.place(w, h), of, Some((b, at))); } }
@@ -2157,7 +2159,7 @@ mod tests {
         let f = d.join("a.png");
         image::RgbImage::from_fn(1500, 1000, |x, y| image::Rgb([(x / 6) as u8, (y / 4) as u8, 90])).save(&f).unwrap();
         let (gpu, text) = (Gpu::new().unwrap(), Text::new().unwrap());
-        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let dress = crate::shot::test_dress(&gpu).unwrap();
         let mut e = Editor::new(&gpu, vec![f], "text", &Slice::default(), Recipe::default()).unwrap();
         let rest = |e: &mut Editor| for i in 0.. {
             e.frame(&gpu, &text, &dress).unwrap();
@@ -2187,14 +2189,19 @@ mod tests {
             slow.push(t.elapsed().as_secs_f32() * 1000.0);
             if e.drawn.clone().map(|d| d.0) != before { made += 1; }
             let air = &e.airs[0];
-            if air.drawn.is_some() {
-                assert!(air.mid.0 >= was - 1e-4 && air.mid.0 <= x + 1e-3, "{} after {was}, the hand is at {x}", air.mid.0);
-                was = air.mid.0;
-            }
+            assert!(air.mid.0 >= was - 1e-4 && air.mid.0 <= x + 1e-3, "{} after {was}, the hand is at {x}", air.mid.0);
+            was = air.mid.0;
             std::thread::sleep(std::time::Duration::from_millis(7));
         }
         assert!(made <= 1, "the picture was made {made} times");
         assert!(0.6 - was < 0.05, "it hangs behind: {was}");
+        let wait = std::time::Instant::now();
+        while e.airs[0].drawn.is_none() {
+            assert!(wait.elapsed().as_secs() < 15, "the text never appeared");
+            e.frame(&gpu, &text, &dress).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(0.6 - e.airs[0].mid.0 < 0.05, "the text jumped back when it appeared");
         slow.sort_by(f32::total_cmp);
         eprintln!("a picture of the window while dragging: {:.1} ms in the middle, {:.1} ms for the slowest", slow[30], slow[59]);
         e.win.hear(Heard::Up);
