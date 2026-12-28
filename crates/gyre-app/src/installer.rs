@@ -593,8 +593,10 @@ impl Panel for Installer {
         let mut ui = std::mem::replace(&mut self.win.ui, Ui::new(1.0));
         let t = self.turn.x.clamp(0.0, 1.0);
         let x = 452.0 + (296.0 - 452.0) * (self.page == Page::More) as i32 as f32;
-        let a = area(x + (1.0 - self.turn.x) * 30.0, 54.0, w - x - 48.0, h);
-        let foot = h - 48.0 - 40.0;
+        // a small screen with large letters leaves less than the 600 it wants
+        let top = (54.0 - (600.0 - h).max(0.0) * 0.5).max(18.0);
+        let a = area(x + (1.0 - self.turn.x) * 30.0, top, w - x - 48.0, h);
+        let foot = h - 48.0 - top.min(40.0);
         let enter = ui.key(VK_RETURN);
         p.dim(area(0.0, 0.0, w, h), t);
         {

@@ -346,6 +346,9 @@ pub fn panel(args: &[String]) -> Result<()> {
         n => anyhow::bail!("there is no window called {n}"),
     };
     let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)));
+    if let Some((w, h)) = arg(args, "--inside").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?))) {
+        unsafe { windows::Win32::UI::WindowsAndMessaging::SetWindowPos(p.win().hwnd, None, 0, 0, w + 16, h + 39, windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE)? };
+    }
     let least = arg(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(40);
     let start = std::time::Instant::now();
     // let it read its files first
