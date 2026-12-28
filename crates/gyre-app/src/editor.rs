@@ -2189,7 +2189,11 @@ mod tests {
             slow.push(t.elapsed().as_secs_f32() * 1000.0);
             if e.drawn.clone().map(|d| d.0) != before { made += 1; }
             let air = &e.airs[0];
-            assert!(air.mid.0 >= was - 1e-4 && air.mid.0 <= x + 1e-3, "{} after {was}, the hand is at {x}", air.mid.0);
+            // The grab and move are both rounded to physical pixels. Check the
+            // actual destination, then check it against the ideal drag within one pixel.
+            let goal = e.now.marks(0)[0].a.0;
+            assert!((goal - x).abs() * a.w * k <= 1.001, "the cursor is at {x}, destination {goal}");
+            assert!(air.mid.0 >= was - 1e-4 && air.mid.0 <= goal + 1e-4, "{} after {was}, destination {goal}", air.mid.0);
             was = air.mid.0;
             std::thread::sleep(std::time::Duration::from_millis(7));
         }
