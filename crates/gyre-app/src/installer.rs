@@ -400,7 +400,7 @@ impl Installer {
         let main = match title { "Install Gyre" => "Install", "Repair Gyre" => "Repair", _ => "Update" };
         let iw = (s.wide(main) + 40.0).max(170.0);
         let go = s.button(10, area(x, foot, iw, 48.0), main, 1.0) || enter;
-        if s.button(40, area(x + iw + 10.0, foot, s.wide("Customise") + 10.0, 48.0), "Customise", 0.0) { self.go(Page::More); } else if go { self.install(); }
+        if s.button(80, area(x + iw + 10.0, foot, s.wide("Customise") + 10.0, 48.0), "Customise", 0.0) { self.go(Page::More); } else if go { self.install(); }
     }
 
     fn more_page(&mut self, s: &mut Sheet, a: Area, foot: f32) {
@@ -644,6 +644,21 @@ mod tests {
         let got: BTreeMap<_, _> = chosen(&had, &mine).into_iter().collect();
         assert_eq!(got.get("app.language").map(String::as_str), Some("en"));
         assert!(got.contains_key("wheel.shake") && !got.contains_key("app.read"));
+    }
+
+    #[test]
+    fn every_control_has_its_own_number() {
+        let (gpu, text) = (Gpu::new().unwrap(), Text::new().unwrap());
+        let code = crate::gpu::compile("float4 main(float4 p : SV_Position) : SV_Target { return float4(0.2, 0.0, 0.0, 1.0); }", "main", "ps_5_0").unwrap();
+        let dress = Dressed { skin: gyre_skin::built_in().remove(0), ps: gpu.program(&code).unwrap() };
+        for page in ["start", "more", "update", "zip", "msi", "work", "done", "missed", "failed"] {
+            let mut i = Installer::sample(&gpu, page).unwrap();
+            for _ in 0..3 { i.frame(&gpu, &text, &dress).unwrap(); }
+            assert_eq!(i.win.ui.twice(), None, "{page}");
+            let h = i.win.hwnd;
+            drop(i);
+            let _ = unsafe { DestroyWindow(h) };
+        }
     }
 
     #[test]

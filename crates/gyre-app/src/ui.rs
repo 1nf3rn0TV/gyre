@@ -1259,6 +1259,14 @@ impl Ui {
         had
     }
 
+    /// A number that two controls of the last picture share. The keyboard would press both.
+    #[cfg(test)]
+    pub fn twice(&self) -> Option<u32> {
+        let all = if self.told.is_empty() { &self.was } else { &self.told };
+        assert!(!all.is_empty(), "there is nothing to press");
+        all.iter().enumerate().find(|(i, t)| all[..*i].iter().any(|o| o.id == t.id)).map(|(_, t)| t.id)
+    }
+
     /// Hover, held, clicked.
     pub fn touch(&mut self, id: u32, a: Area) -> (bool, bool, bool) {
         let p = self.input.at;
