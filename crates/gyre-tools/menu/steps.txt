@@ -1,0 +1,86 @@
+# Steps with numbers and words of your own, which a window of Gyre asks for on the wheel.
+# AI agents and `gyre steps` show them. A test runs every one of them.
+#
+#   [kinds]
+#   step ; what it does, and what else can stand there
+
+[image gif video]
+adjust light=10 contrast=15 colour=20 warmth=5 shadows=20 highlights=-20 fade=10 vignette=40 ; brightness, exposure, contrast, saturation, temperature and dark edges, each from -100 to 100, fade and vignette from 0. Name only what should change
+resize 800x600 fill ; exactly this size, with the edges cut off. pad adds a background instead, such as pad back=blur, black, white, clear or #102030, and stretch pulls it
+resize x720 ; this height. 1280x is a width, 1280 the longer side, 50% and 2x a share. max at the end never makes it larger
+crop 10%,5%,80%,90% ; the part to keep: left, top, width and height, in percent or pixels
+crop 5:4 ; any shape, around what matters
+straighten 2.5 ; so many degrees, without empty corners
+frame back=#334155-#0f172a pad=10 radius=3 shadow=50 shape=16:9 ; a background with room around the picture. back is a colour, two for a fade, auto, dark, glow, blur, white or clear. kind=window adds a title bar
+meme "top words" "bottom words" size=1.1 ; white words with a black edge. Either can be empty, as ""
+caption "words above" ; a white band with words on top
+stamp text "words" at=bottom-right ; words in a corner. Without at they go all over it. stamp picture "C:\logo.png" at=top-left puts a logo there
+hide 10,20,30,5 50,50,10,10 pixels ; cover these places, blur, censor: left, top, width and height in percent. solid makes them black, and without a word they are blurred
+overlay "C:\drawing.png" ; a PNG with clear parts laid over it, best in the same size. For words, arrows or drawings you made yourself
+
+[image]
+rotate 12 ; any angle
+round 12 ; round corners, in percent of the shorter side
+sharpen 80 ; up to 100. denoise 60 takes noise away
+background #f2323a ; any colour behind what is in front
+to jpg 80 1920px ; quality and longest side at once, for every format
+to webp 82 | called "{name} web" ; the name of the result. called comes last, and works after any step
+info title="Holiday" author="Ada" copyright="Ada" comment="By the sea" taken="2026-07-14 18:30" ; what the photo says about itself. Empty takes it out
+together grid gap=10 round=8 back=#101014 shape=1:1 ; a collage of all of them. Also tiles, side, stack and sheet
+film mp4 2 ; a slide show, so many seconds for each picture
+
+[video gif audio]
+trim 1:02 1:30 ; keep what is between these times. trim start 5, trim -10 end, trim first 10 and trim last 10 work too
+cut 3-4.5 10-12 ; take these times out
+speed 1.35 ; from 0.05 to 20
+split 45 ; pieces of 45 seconds. Also split half, split 3 parts and split 25mb
+
+[video audio]
+trim first 10 | called "{name} short" ; the name of the result. called comes last, and works after any step
+bleep 3-4.5 ; a tone over these times
+sound volume -3 ; so many decibels. Also louder 6, bass 8, treble 5, and pitch 2 for half tones up
+compress 9.5mb ; the largest size it may have
+
+[video]
+fade 1.5 ; seconds in and out, picture and sound
+pictures 12.5 ; the picture at this second. pictures every 10 takes one every ten seconds
+smooth 60 ; so many pictures a second
+slow 3 ; slow motion with new pictures in between, up to 16
+sound replace "C:\song.mp3" ; another sound. mix keeps the old one too
+subs burn "C:\words.srt" ; write subtitles into the picture. add puts them in as a track, take 1 gets the first track out. Without a file Gyre listens and writes them
+subs write en ; listen and write an SRT, in this language
+lut "C:\look.cube" ; the colours of a LUT file
+info title="Holiday" artist="Ada" date=2026 comment="By the sea" ; what the film says about itself
+
+[audio]
+fade in 2 ; seconds. fade out 2, or fade 2 for both
+slowed 0.8 ; slower and deeper with some echo. nightcore 1.25 goes the other way
+loop 3 ; so many times
+info title="Song" artist="Ada" album="Tide" track=3 genre="Ambient" cover="C:\cover.jpg" ; what the song says about itself. cover=none takes the picture out
+
+[pdf]
+pages first | called "{name} cover" ; the name of the result. called comes last, and works after any step
+pages keep 1-3,7-last ; only these pages, in this order. pages remove 2,4 takes some away. odd, even, first, last and -1 work too
+pages order 3,1,2 ; put pages in this order
+pages split 1-3 4-last ; a file for each part. pages split 5 makes files of five pages, pages split 3 parts three files
+rotate right 2-4 ; only these pages. left and half work too
+crop 5 ; take this much off every edge, in percent. crop 5,5,90,90 is left, top, width and height
+stamp text "Draft" colour=#cc2222 clear=20 pages=1-3 ; words across the page. at=top-right and size=24 put them in a corner
+stamp numbers 1/9 at=bottom-right from=3 pages=2-last ; page numbers. page writes Page 1
+stamp picture "C:\logo.png" at=top-right size=18 clear=90 ; a logo on the pages
+sign "C:\signature.png" last 60,82,30,8 ; a signature on this page: left, top, width and height in percent
+redact 1:10,20,30,5 2:0,0,100,8 ; black out places for good, as page:left,top,width,height in percent. redact personal finds mail addresses and numbers
+password set "the password" ; lock it. password remove takes it off, with the password sent along
+info title="Report" author="Ada" subject="Sales" keywords="2026" ; what the PDF says about itself
+
+[sheet]
+sort 2 down ; by this column. Without down the smallest comes first
+
+[subs]
+shift -1.5 ; seconds. shift 2 1.04 also stretches the time
+
+[doc slides sheet code subs image audio video pdf]
+translate fr ; into this language, on this PC
+
+[any]
+parts 25mb ; pieces of this size. glue puts them together again

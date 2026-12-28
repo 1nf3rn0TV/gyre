@@ -51,8 +51,8 @@ pub static FLOATS: &[Opt] = &[
     slide("float.loud", "Sound", "How loud a film starts", "80", 0.0, 100.0, 5.0, "%"),
 ];
 pub static AGENTS: &[Opt] = &[
-    switch("mcp.on", "AI agents may use Gyre", "Only the AI apps that you added below. Off stops all of them at once", "yes"),
-    pick("mcp.may", "What they may do with files", "Careful: results are always new files, and your own files stay as they are", "new", &[("new", "Only make new ones"), ("all", "Change and replace too")]),
+    switch("mcp.on", "AI agents may use Gyre", "Only the AI apps that you added. Off stops all of them at once", "yes"),
+    pick("mcp.may", "What they may do with files", "Only new ones: your own files stay as they are", "new", &[("new", "Only make new ones"), ("all", "Change and replace too")]),
 ];
 /// How the next note looks. The notes change these themselves.
 static NOTE: &[Opt] = &[pick("note.paper", "", "", "yellow", &[]), switch("note.top", "", "", "yes")];

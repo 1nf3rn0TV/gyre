@@ -12,6 +12,8 @@
       <string id="NoUpdates_Help">Gyre does not look for new versions. Use this when you roll out versions yourself.</string>
       <string id="NoNews">No messages from the maker</string>
       <string id="NoNews_Help">The card with news about Gyre never shows.</string>
+      <string id="NoAgents">No AI agents</string>
+      <string id="NoAgents_Help">AI apps on this PC cannot use Gyre through the Model Context Protocol (gyre mcp).</string>
       <string id="NoWorkshop">No workshop</string>
       <string id="NoWorkshop_Help">Skins and slices from other people can not be fetched.</string>
       <string id="NoDownloads">No films from links</string>

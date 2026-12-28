@@ -12,6 +12,8 @@
       <string id="NoUpdates_Help">Gyre ne cherche pas de nouvelles versions. Pour ceux qui les déploient eux-mêmes.</string>
       <string id="NoNews">Pas de messages de l'auteur</string>
       <string id="NoNews_Help">La carte avec les nouvelles de Gyre ne paraît jamais.</string>
+      <string id="NoAgents">Pas d'agents IA</string>
+      <string id="NoAgents_Help">Les applis d'IA de ce PC ne peuvent pas se servir de Gyre par le Model Context Protocol (gyre mcp).</string>
       <string id="NoWorkshop">Pas d'atelier</string>
       <string id="NoWorkshop_Help">Les thèmes et les tranches d'autres personnes ne peuvent pas être pris.</string>
       <string id="NoDownloads">Pas de films depuis des liens</string>

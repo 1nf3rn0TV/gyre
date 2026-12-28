@@ -22,6 +22,7 @@ const HELP: &str = r#"Gyre works on files from the command line too.
   gyre convert <files> --to jpg          change the format
   gyre do "<steps>" <files>              any steps of the wheel, one after the other
   gyre list <file>                       every slice for this file, with its steps
+  gyre steps <file or ending>            steps with numbers of your own, such as crop and trim
   gyre formats <file or ending>          every format it can become
   gyre watch <folder> --do "<steps>"     work on every file that arrives there
   gyre modules                           what is on this PC
@@ -64,7 +65,7 @@ How to write steps: https://gyre.rip/docs/recipes/
 "#;
 
 pub fn knows(word: &str) -> bool {
-    matches!(word, "convert" | "do" | "list" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "phone" | "mcp" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
+    matches!(word, "convert" | "do" | "list" | "steps" | "formats" | "watch" | "modules" | "wheel" | "play" | "download" | "devices" | "send" | "phone" | "mcp" | "help" | "--help" | "-h" | "/?" | "--version" | "version")
 }
 
 /// Gyre has no console of its own. Write into the one it was started from.
@@ -291,12 +292,13 @@ fn words(job: &Job) {
     if !t.is_empty() { line(&t); }
 }
 
+/// The files, or a made-up one when there is only an ending: gyre list png
+fn sample_or(w: &Wish) -> Result<Vec<PathBuf>> {
+    files(&w.files, false, true).or_else(|e| match &w.files[..] { [one] if !one.contains(['\\', '/', '.', '*']) => Ok(vec![menu::sample(one)]), _ => Err(e) })
+}
+
 fn list(w: &Wish) -> Result<()> {
-    let f = match files(&w.files, false, true) {
-        Ok(f) => f,
-        // an ending is enough: gyre list png
-        Err(e) => match &w.files[..] { [one] if !one.contains(['\\', '/', '.', '*']) => vec![menu::sample(one)], _ => return Err(e) },
-    };
+    let f = sample_or(w)?;
     for p in [Page::Convert, Page::Tools, Page::Actions, Page::Mine] {
         let v = menu::wheel(p, &f);
         if v.is_empty() { continue; }
@@ -425,6 +427,10 @@ pub fn main(args: &[String]) -> i32 {
                 go(&w, &steps, all)
             }
             "list" => list(&w).map(|_| true),
+            "steps" => {
+                for (s, says) in menu::steps(&sample_or(&w)?) { line(&if w.json { serde_json::json!({ "steps": s, "says": says }).to_string() } else { format!("\n  {s}\n      {says}") }); }
+                Ok(true)
+            }
             "formats" => formats(&w).map(|_| true),
             "watch" => keep_watch(&w).map(|_| true),
             "wheel" => {

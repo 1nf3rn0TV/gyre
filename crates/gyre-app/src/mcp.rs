@@ -33,7 +33,7 @@ const PATIENCE: u64 = 50;
 const GUIDE: &str = r#"Gyre works on files on this Windows PC: it converts between hundreds of formats and edits, compresses, repairs, reads and arranges pictures, films, sound, PDFs, documents, tables, subtitles, fonts and archives. Everything happens on this PC.
 
 How to work with it:
-1. what_can_gyre_do says what fits a file, with the exact steps. An ending such as "mp4" is enough, no file needed.
+1. what_can_gyre_do says what fits a file, with the exact steps. An ending such as "mp4" is enough, no file needed. The numbers and words in the steps can be your own.
 2. run_steps does them. Steps stand in a row with a bar between them: "resize 1920 max | strip | to webp 82". Write your answer in place of anything that begins with a question mark.
 3. convert_files is the short way when only the format changes.
 
@@ -236,10 +236,15 @@ impl Args {
     fn list(&self, k: &str) -> Vec<String> {
         match self.0.get(k) { Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str()).map(String::from).collect(), Some(Value::String(s)) if !s.trim().is_empty() => vec![s.clone()], _ => vec![] }
     }
+    /// What was written as files. Some agents write file for one.
+    fn named(&self) -> Result<Vec<String>> {
+        let v = Some(self.list("files")).filter(|v| !v.is_empty()).unwrap_or_else(|| self.list("file"));
+        if v.is_empty() { bail!("files is missing") }
+        Ok(v)
+    }
     /// Files that are there. This program has no folder of its own, so a short path would point anywhere.
     fn files(&self, folders: bool) -> Result<Vec<PathBuf>> {
-        let v = self.list("files");
-        if v.is_empty() { bail!("files is missing") }
+        let v = self.named()?;
         if let Some(f) = v.iter().find(|f| !Path::new(f.trim()).is_absolute()) { bail!("Write the whole path of {f}, such as C:\\Users\\Ada\\{f}") }
         cli::files(&v.iter().map(|f| f.trim().to_string()).collect::<Vec<_>>(), self.on("deep"), folders)
     }
@@ -324,7 +329,7 @@ fn tools() -> &'static [Value] {
 const WINDOWS: [(&str, &str, &str); 14] = [
     ("wheel", "", "the wheel with everything Gyre can do"),
     ("editor", "edit", "crop, draw, text, blur, cut out, for pictures, films, sound and PDFs"),
-    ("timeline", "edit timeline", "cut films and join them"),
+    ("timeline", "edit cut", "cut films and join them"),
     ("pages", "edit pages", "turn, order and remove pages of a PDF"),
     ("collage", "edit collage", "several pictures in one"),
     ("float", "float", "keep it on top of everything"),
@@ -461,30 +466,41 @@ fn call(talk: &Talk, name: &str, a: &Args, token: Option<Value>, stop: &CancelTo
 }
 
 fn can(a: &Args) -> Result<Vec<Value>> {
-    let v = a.list("files");
-    if v.is_empty() { bail!("files is missing") }
+    let v = a.named()?;
     // an ending is enough
     let files: Vec<PathBuf> = if v.iter().all(|f| !f.contains(['\\', '/', '*'])) { v.iter().map(|f| menu::sample(&ext_or(f))).collect() } else { a.files(true)? };
     let words: Vec<String> = a.text("search").to_lowercase().split_whitespace().map(String::from).collect();
-    let mut out = String::new();
-    for p in Page::ALL {
-        let mut head = false;
-        for s in menu::wheel(p, &files) {
-            for (above, s) in std::iter::once((None, &s)).chain(s.subs.iter().map(|x| (Some(&s), x))) {
-                if menu::is_app(&s.recipe) && !matches!(s.recipe.split(' ').next(), Some("rename" | "unblock" | "install" | "copy-hash")) { continue; }
-                let label = above.map_or(s.label.clone(), |a| format!("{} > {}", a.label, s.label));
-                let hay = format!("{label} {} {} {}", s.says, s.recipe, menu::also(&s.recipe).collect::<Vec<_>>().join(" ")).to_lowercase();
-                if !words.iter().all(|w| hay.contains(w)) { continue; }
-                if !head { out += &format!("{}{}\n", if out.is_empty() { "" } else { "\n" }, p.name()); head = true; }
-                let missing = Recipe::parse(&s.recipe).map(|r| run::missing(&files, &r)).unwrap_or_default();
-                out += &format!("{label}: {}{}\n", s.recipe, if missing.is_empty() { String::new() } else { format!("   (needs the module {})", missing.iter().map(|h| h.id()).collect::<Vec<_>>().join(" and ")) });
-            }
-        }
-    }
+    // all of the words, or any of them when nothing has all
+    let mut out = found(&files, &|hay| words.iter().all(|w| hay.contains(w)));
+    if out.is_empty() && words.len() > 1 { out = found(&files, &|hay| words.iter().any(|w| w.len() > 2 && hay.contains(w))); }
     let formats = menu::common(&files);
     if !formats.is_empty() && words.is_empty() { out += &format!("\nEvery format it can become, with \"to\": {}\n", formats.join(" ")); }
     if out.is_empty() { bail!("{}", if words.is_empty() { "Gyre can do nothing with this kind of file".into() } else { format!("Nothing about \"{}\" for this kind of file. Try other words, or none", words.join(" ")) }) }
     Ok(vec![said(out.trim_end())])
+}
+
+fn found(files: &[PathBuf], is: &dyn Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    for p in Page::ALL {
+        let mut head = false;
+        for s in menu::wheel(p, files) {
+            for (above, s) in std::iter::once((None, &s)).chain(s.subs.iter().map(|x| (Some(&s), x))) {
+                if menu::is_app(&s.recipe) && !matches!(s.recipe.split(' ').next(), Some("rename" | "unblock" | "install" | "copy-hash")) { continue; }
+                let label = above.map_or(s.label.clone(), |a| format!("{} > {}", a.label, s.label));
+                let hay = format!("{label} {} {} {}", s.says, s.recipe, menu::also(&s.recipe).collect::<Vec<_>>().join(" ")).to_lowercase();
+                if !is(&hay) { continue; }
+                if !head { out += &format!("{}{}\n", if out.is_empty() { "" } else { "\n" }, p.name()); head = true; }
+                let missing = Recipe::parse(&s.recipe).map(|r| run::missing(files, &r)).unwrap_or_default();
+                out += &format!("{label}: {}{}\n", s.recipe, if missing.is_empty() { String::new() } else { format!("   (needs the module {})", missing.iter().map(|h| h.id()).collect::<Vec<_>>().join(" and ")) });
+            }
+        }
+    }
+    let own: Vec<_> = menu::steps(files).into_iter().filter(|(s, says)| is(&format!("{s} {says}").to_lowercase())).collect();
+    if !own.is_empty() {
+        out += &format!("{}With numbers and words of your own\n", if out.is_empty() { "" } else { "\n" });
+        for (s, says) in own { out += &format!("{s}   ({says})\n"); }
+    }
+    out
 }
 
 fn ext_or(f: &str) -> String {
@@ -524,8 +540,8 @@ fn work(asked: &Asked, a: &Args, steps: &str) -> Result<Vec<Value>> {
     let (n, w) = begin(move |w| {
         // settings for one time only, and nobody else meets them
         let (_many, _one);
-        let had = prefs::saved();
         if set.is_empty() { _many = ALONE.read(); } else { _one = ALONE.write(); }
+        let had = prefs::saved();
         struct Back(Option<BTreeMap<String, String>>);
         impl Drop for Back { fn drop(&mut self) { if let Some(h) = self.0.take() { prefs::load(h); } } }
         let _back = Back((!set.is_empty()).then_some(had));
@@ -860,4 +876,111 @@ fn watched(a: &Args) -> Result<Vec<Value>> {
         return Ok(vec![said(&format!("{} is not watched any more", folder.display()))]);
     }
     Ok(told(json!({"watched_folders": watch::rules().iter().map(|r| json!({"folder": r.folder.display().to_string(), "steps": r.recipe, "only": r.only, "on": r.on, "then": r.then.id(), "results": r.out().display().to_string()})).collect::<Vec<_>>()})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Heard(Arc<Mutex<Vec<u8>>>);
+    impl Write for Heard {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { lock(&self.0).extend_from_slice(b); Ok(b.len()) }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    struct Line(Arc<Talk>, Heard);
+    impl Line {
+        fn new() -> Line { let h = Heard::default(); Line(Talk::new(Box::new(h.clone())), h) }
+        /// What comes back for this. Nothing after two seconds is nothing at all.
+        fn ask(&self, v: Value) -> Option<Value> { self.raw(v.to_string().as_bytes()) }
+        fn raw(&self, b: &[u8]) -> Option<Value> {
+            lock(&self.1.0).clear();
+            self.0.hear(b);
+            let until = Instant::now() + Duration::from_secs(2);
+            loop {
+                let t = lock(&self.1.0).clone();
+                if t.ends_with(b"\n") { assert_eq!(t.iter().filter(|c| **c == b'\n').count(), 1, "one line for one message"); return Some(serde_json::from_slice(&t).unwrap()); }
+                if Instant::now() > until { return None; }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        fn now(&self, id: i32, method: &str, mut p: Value) -> Value {
+            p["_meta"] = json!({VERSION: NOW, CAN: {}, CLIENT: {"name": "a test", "version": "1"}});
+            self.ask(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": p})).unwrap()
+        }
+    }
+
+    #[test]
+    fn the_new_way_stands_alone() {
+        let l = Line::new();
+        let d = l.now(1, "server/discover", json!({}));
+        assert!(d["result"]["supportedVersions"].as_array().unwrap().contains(&json!(NOW)) && d["result"]["resultType"] == "complete" && d["result"]["_meta"][SERVER]["name"] == "gyre", "{d}");
+        let t = l.now(2, "tools/list", json!({}));
+        assert!(t["result"]["ttlMs"].is_number() && t["result"]["cacheScope"] == "public" && t["id"] == 2);
+        // who does not say its version, or an unknown one, hears why
+        let no = l.ask(json!({"jsonrpc": "2.0", "id": "a", "method": "tools/list"})).unwrap();
+        assert!(no["error"]["code"] == -32602 && no["id"] == "a", "{no}");
+        let no = l.ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"_meta": {VERSION: "2020-01-01", CAN: {}}}})).unwrap();
+        assert!(no["error"]["code"] == -32022 && no["error"]["data"]["requested"] == "2020-01-01", "{no}");
+        let no = l.ask(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/list", "params": {"_meta": {VERSION: NOW}}})).unwrap();
+        assert_eq!(no["error"]["code"], -32602);
+        assert_eq!(l.now(5, "prompts/list", json!({}))["error"]["code"], -32601);
+        assert_eq!(l.now(6, "tools/call", json!({"name": "fly"}))["error"]["code"], -32602);
+        assert_eq!(l.now(7, "tools/call", json!({"name": "job", "arguments": [1]}))["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn the_older_way_shakes_hands() {
+        let l = Line::new();
+        for (want, got) in [("2025-06-18", "2025-06-18"), ("2024-11-05", "2024-11-05"), ("1.0", BEFORE[0])] {
+            let r = l.ask(json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": want, "capabilities": {}, "clientInfo": {"name": "old", "version": "1"}}})).unwrap();
+            assert!(r["result"]["protocolVersion"] == got && r["result"]["serverInfo"]["name"] == "gyre" && r["result"].get("resultType").is_none(), "{r}");
+        }
+        assert_eq!(*lock(&l.0.who), "old");
+        let r = l.ask(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+        assert!(r["result"]["tools"].as_array().is_some_and(|t| t.len() == 16));
+        assert_eq!(l.ask(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"})).unwrap()["result"], json!({}));
+    }
+
+    #[test]
+    fn noise_gets_a_plain_answer() {
+        let l = Line::new();
+        assert_eq!(l.raw(b"{oops").unwrap()["error"]["code"], -32700);
+        assert_eq!(l.raw(b"[]").unwrap()["error"]["code"], -32600);
+        assert_eq!(l.raw(b"\xff\xfe").unwrap()["error"]["code"], -32700);
+        // words that ask for nothing stay without an answer
+        for b in [&b"  \r\n"[..], br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, br#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}}"#, br#"{"jsonrpc":"2.0","id":4,"result":{}}"#] {
+            lock(&l.1.0).clear();
+            l.0.hear(b);
+            assert!(lock(&l.1.0).is_empty(), "{}", String::from_utf8_lossy(b));
+        }
+    }
+
+    #[test]
+    fn every_tool_says_what_it_takes() {
+        let all = tools();
+        let mut names = vec![];
+        for t in all {
+            let n = t["name"].as_str().unwrap();
+            assert!(n.len() <= 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "{n}");
+            assert!(!names.contains(&n), "{n} is there twice");
+            names.push(n);
+            let s = &t["inputSchema"];
+            assert!(s["type"] == "object" && t["description"].as_str().is_some_and(|d| d.len() > 20), "{n}");
+            for r in s["required"].as_array().into_iter().flatten() { assert!(s["properties"].get(r.as_str().unwrap()).is_some(), "{n}: {r}"); }
+            for (k, p) in s["properties"].as_object().unwrap() { assert!(p["type"].is_string(), "{n}: {k}"); }
+            assert!(!t.to_string().contains('\u{2014}'), "{n}");
+        }
+        // every window it can open is a real one
+        for w in WINDOWS.iter().filter(|w| !w.1.is_empty()) { menu::check(w.1).unwrap_or_else(|e| panic!("{}: {e}", w.0)); }
+    }
+
+    #[test]
+    fn the_careful_way_only_makes_new_files() {
+        for bad in ["run \"cmd {in} {out}\"", "rename \"{n}\"", "unblock", "install", "shred"] { assert!(allowed(&menu::check(bad).unwrap(), false).is_err(), "{bad}"); }
+        for good in ["resize 400 max | gray | to png", "compress 8mb", "to mp3", "zip"] { allowed(&menu::check(good).unwrap(), false).unwrap(); }
+        assert!(allowed(&menu::check("gray").unwrap(), true).is_err());
+        assert!(fits("jpg.quality", "70").is_ok());
+        for (k, v) in [("jpg.quality", "101"), ("jpg.quality", "good"), ("mcp.may", "all"), ("mcp.on", "no"), ("save.where", "replace"), ("nothing.here", "1")] { assert!(fits(k, v).is_err(), "{k} = {v}"); }
+    }
 }

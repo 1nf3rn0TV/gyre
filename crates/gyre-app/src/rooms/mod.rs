@@ -1,5 +1,6 @@
 //! The pages of the big window next to the one for skins.
 
+pub mod agents;
 pub mod arrange;
 pub mod devices;
 pub mod downloads;

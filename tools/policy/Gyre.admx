@@ -32,6 +32,12 @@
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
+    <policy name="NoAgents" class="Both" displayName="$(string.NoAgents)" explainText="$(string.NoAgents_Help)" key="Software\Policies\Gyre" valueName="NoAgents">
+      <parentCategory ref="Gyre" />
+      <supportedOn ref="Gyre2" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
     <policy name="NoWorkshop" class="Both" displayName="$(string.NoWorkshop)" explainText="$(string.NoWorkshop_Help)" key="Software\Policies\Gyre" valueName="NoWorkshop">
       <parentCategory ref="Gyre" />
       <supportedOn ref="Gyre2" />

@@ -135,10 +135,6 @@ impl App {
     fn files(&self, r: &Roots) -> Vec<PathBuf> {
         self.places.iter().filter(|p| r.of(p.0).join(p.1).is_dir()).map(|p| r.of(p.0).join(p.2)).collect()
     }
-    /// The file, for a person who wants to write it by hand.
-    pub fn file(&self, r: &Roots) -> PathBuf {
-        self.files(r).into_iter().next().unwrap_or_else(|| r.of(self.places[0].0).join(self.places[0].2))
-    }
 
     fn command(&self, t: &str) -> Result<Option<String>> {
         Ok(match self.kind {

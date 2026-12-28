@@ -27,13 +27,14 @@ pub struct Page {
     /// The files of the sticky notes, read when the page opens.
     notes: Option<Vec<std::path::PathBuf>>,
     watch: super::arrange::Watched,
+    agents: super::agents::Agents,
 }
 
-const GROUPS: [&str; 11] = ["General", "Opening the wheel", "Saving", "Pictures, PDF, tables", "Video and sound", "Devices", "Watched folders", "Sticky notes", "Floating windows", "Backup", "About"];
+const GROUPS: [&str; 12] = ["General", "Opening the wheel", "Saving", "Pictures, PDF, tables", "Video and sound", "Devices", "Watched folders", "Sticky notes", "Floating windows", "AI agents", "Backup", "About"];
 
 impl Page {
     pub fn new() -> Page {
-        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, typed: crate::cli::everywhere(), notes: None, watch: Default::default(), had: None }
+        Page { at: 0, scroll: Scroll::default(), in_menu: shell::in_menu(), at_start: shell::at_start(), classic: desk::classic_menu(), note: None, typed: crate::cli::everywhere(), notes: None, watch: Default::default(), agents: Default::default(), had: None }
     }
     pub fn show(&mut self, name: &str) {
         self.at = GROUPS.iter().position(|g| *g == name).unwrap_or(0);
@@ -133,7 +134,8 @@ impl Page {
                 y = s.opts(id + 100, (x, y, w), options::FLOATS) + 6.0;
                 y = s.opts(id + 300, (x, y, w), prefs::LINKS);
             }
-            9 => {
+            9 => y = self.agents.paint(s, id, (x, y, w)),
+            10 => {
                 y += s.body("Your skins, wheels and settings in one file. Bring them to another PC, or keep them safe.", x, y, w) + 16.0;
                 let bw = s.wide("Save to a file");
                 if s.button(id, area(x, y, bw, 42.0), "Save to a file", 1.0) {

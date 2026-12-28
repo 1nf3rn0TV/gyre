@@ -82,6 +82,16 @@ pub fn key(k: Kind) -> &'static str {
     }
 }
 
+/// Steps with numbers and words of one's own, for these files. On the wheel a window asks for them.
+pub fn steps(files: &[PathBuf]) -> Vec<(&'static str, &'static str)> {
+    let kinds: Vec<&str> = files.iter().map(|f| key(kind_of(f))).collect();
+    let mut on = false;
+    include_str!("../menu/steps.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| {
+        if let Some(h) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) { on = h == "any" || !kinds.is_empty() && kinds.iter().all(|k| h.split(' ').any(|h| h == *k)); return None; }
+        l.split_once(" ; ").filter(|_| on)
+    }).filter(|(s, _)| Recipe::parse(s).is_ok_and(|r| !crate::run::refused(files, &r))).collect()
+}
+
 /// Every string of the wheels, for translating.
 pub fn words() -> Vec<&'static str> {
     let mut v = Vec::new();
@@ -383,6 +393,20 @@ mod tests {
             .filter(|r| !all.iter().any(|a| a.strip_prefix(r).is_some_and(|x| x.is_empty() || x.starts_with(' ')))).collect();
         assert!(none.is_empty(), "no recipe starts with {none:?}");
         assert!(also("background blur").count() == 2 && also("backgrounds").count() == 0);
+    }
+
+    #[test]
+    fn steps_with_numbers_can_be_read() {
+        let mut n = 0;
+        for l in include_str!("../menu/steps.txt").lines().filter(|l| !l.is_empty() && !l.starts_with(['#', '['])) {
+            let (s, says) = l.split_once(" ; ").unwrap_or_else(|| panic!("{l}"));
+            check(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert!(!says.is_empty() && !l.contains('\u{2014}'), "{l}");
+            n += 1;
+        }
+        assert!(n > 50);
+        let of = |e: &str| steps(&[sample(e)]).into_iter().map(|s| s.0.split(' ').next().unwrap()).collect::<Vec<_>>();
+        assert!(of("png").contains(&"adjust") && !of("png").contains(&"redact") && of("pdf").contains(&"redact") && of("mp3").contains(&"trim") && !of("mp3").contains(&"crop") && of("bin") == ["parts"]);
     }
 
     #[test]
