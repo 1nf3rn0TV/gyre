@@ -42,6 +42,7 @@ pub struct Pages {
     table: Table<Leaf>,
     next: u32,
     small: Pictures,
+    copy: crate::clip::CopyKey,
 }
 
 /// 1,2,3,7 as "1-3,7".
@@ -74,7 +75,7 @@ impl Pages {
         let book = Arc::new(Book::open(&file, "")?);
         let leaves: Vec<Leaf> = (0..book.count()).map(|i| Leaf { page: i, id: i as u32, turn: 0 }).collect();
         let win = Win::new(gpu, &format!("Pages of {}", jobs::title(std::slice::from_ref(&file))), (1040.0, 740.0), (720.0, 480.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
-        Ok(Pages { win, file, slice: slice.clone(), rest, book, next: leaves.len() as u32, table: Table::new(leaves), small: Pictures::default() })
+        Ok(Pages { win, file, slice: slice.clone(), rest, book, next: leaves.len() as u32, table: Table::new(leaves), small: Pictures::default(), copy: Default::default() })
     }
 }
 
@@ -103,8 +104,11 @@ impl Panel for Pages {
         let some = !self.table.picked.is_empty();
         let mut x = 20.0;
         let mut act = 0;
+        // in a narrow window the keys give way a little, so nothing lies on top of Cancel
+        let names = ["Turn left", "Turn right", "Duplicate", "Take out", "Undo"];
+        let k = ((w - 372.0 - 20.0 - 8.0 * 5.0) / names.iter().map(|n| p.wide(n, 13.5, 600.0) + 32.0).sum::<f32>()).min(1.0);
         let mut put = |ui: &mut Ui, id: u32, name: &str, on: bool| {
-            let bw = p.wide(name, 13.5, 600.0) + 32.0;
+            let bw = (p.wide(name, 13.5, 600.0) + 32.0) * k;
             let t = ui.flow(id + 5, on as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
             let hit = t > 0.05 && ui.button(&p, id, area(x, y, bw, 40.0), name, 0.0, mix(paper, ink, t), paper);
             x += bw + 8.0;
@@ -112,16 +116,17 @@ impl Panel for Pages {
         };
         if put(ui, 10, "Turn left", some) { act = 1; }
         if put(ui, 20, "Turn right", some) { act = 2; }
-        if put(ui, 30, "Copy", some) { act = 3; }
+        if put(ui, 30, "Duplicate", some) { act = 3; }
         if put(ui, 40, "Take out", some) { act = 4; }
         if put(ui, 50, "Undo", self.table.can_undo()) { act = 5; }
         let done = steps(&self.table.tiles, n);
         let ready = !done.0.is_empty() && !self.table.tiles.is_empty();
         let solid = ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
         let mut save = ui.button(&p, 81, area(w - 140.0, y, 120.0, 40.0), "Save", solid, ink, paper);
-        let mut close = ui.button(&p, 83, area(w - 256.0, y, 108.0, 40.0), "Cancel", 0.0, ink, paper);
+        let mut copy = self.copy.draw(&p, ui, 87, area(w - 256.0, y, 108.0, 40.0), !self.table.tiles.is_empty(), ink, paper);
+        let mut close = ui.button(&p, 83, area(w - 372.0, y, 108.0, 40.0), "Cancel", 0.0, ink, paper);
         let note = if some { format!("{} picked", self.table.picked.len()) } else { "Click to pick, drag to move".into() };
-        if x + 24.0 + p.wide(&note, 13.0, 500.0) < w - 270.0 { p.say(&note, FALLBACK, 13.0, 500.0, x + 8.0, y + 11.0, 260.0, false, ink, 0.8); }
+        if x + 24.0 + p.wide(&note, 13.0, 500.0) < w - 386.0 { p.say(&note, FALLBACK, 13.0, 500.0, x + 8.0, y + 11.0, 260.0, false, ink, 0.8); }
         for k in ui.input.keys.clone() {
             match VIRTUAL_KEY(k) {
                 VK_DELETE | VK_BACK => act = 4,
@@ -130,6 +135,7 @@ impl Panel for Pages {
                 VK_D if ctrl => act = 3,
                 VK_LEFT if ctrl => act = 1,
                 VK_RIGHT if ctrl => act = 2,
+                VK_C if ctrl => copy = !self.copy.lively() && !self.table.tiles.is_empty(),
                 VK_RETURN => save = true,
                 VK_ESCAPE => if some { self.table.picked.clear() } else { close = true },
                 _ => {}
@@ -154,7 +160,8 @@ impl Panel for Pages {
                 _ => self.table.take_out(),
             }
         }
-        self.win.lively = self.small.busy() || self.table.busy();
+        self.win.lively = self.copy.lively() || self.small.busy() || self.table.busy();
+        if copy { self.copy.start(done.clone(), &self.rest, &self.slice, "Pages changed", vec![self.file.clone()]); }
         if save && ready {
             let mut r = done;
             r.0.extend(self.rest.0.clone());

@@ -219,7 +219,8 @@ fn takes(vk: u16, alone: bool, finding: bool, ctrl: bool, alt: bool, own: bool) 
     let free = !alone || ctrl == alt;
     if finding {
         let writes = letter || matches!(vk, VK_0..=VK_9 | VK_NUMPAD0..=VK_DIVIDE | 0xBA..=0xC0 | 0xDB..=0xE2 | VK_SPACE);
-        return vk == VK_BACK || free && (writes || matches!(vk, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_TAB | VK_LEFT | VK_RIGHT));
+        let edits = matches!(vk, VK_BACK | VK_DELETE | VK_HOME | VK_END | VK_LEFT | VK_RIGHT) || ctrl && !alt && matches!(vk, VK_A | VK_C | VK_V | VK_X);
+        return edits || free && (writes || matches!(vk, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_TAB | VK_LEFT | VK_RIGHT));
     }
     if !alone {
         // the keyboard belongs to the drag, except for going to the next wheel, looking at the file and searching
@@ -321,6 +322,7 @@ mod tests {
         assert!(takes(VK_BACK, alone, true, true, false, false) && !takes(VK_BACK, alone, false, false, false, false));
         assert!(takes(VK_E, alone, true, true, true, false), "AltGr writes too");
         assert!(!takes(VK_F5, alone, true, false, false, false));
+        assert!(takes(VK_A, alone, true, true, false, false) && takes(VK_V, alone, true, true, false, false) && !takes(VK_S, alone, true, true, false, false), "Ctrl+A is for the search");
     }
 
     #[test]

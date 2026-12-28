@@ -51,6 +51,11 @@ pub fn edits_dir() -> PathBuf {
     std::env::temp_dir().join("Gyre edits")
 }
 
+/// Results that were only copied. The clipboard points at them.
+pub fn copies_dir() -> PathBuf {
+    std::env::temp_dir().join("Gyre copies")
+}
+
 pub fn skins_dir() -> PathBuf {
     home().join("skins")
 }

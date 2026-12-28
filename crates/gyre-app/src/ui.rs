@@ -494,15 +494,29 @@ impl Win {
     pub fn visible(&self) -> bool {
         unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() }
     }
-    /// Change the size of the inside, around the same middle.
+    /// Change the size of the inside, around the same middle. The window stays on the screen, and it only moves when
+    /// its size really changes: this is called with every picture.
     pub fn fit(&self, w: f32, h: f32) {
         let s = self.ui.scale;
         unsafe {
             let (mut out, mut inside) = (RECT::default(), RECT::default());
             if GetWindowRect(self.hwnd, &mut out).is_err() || GetClientRect(self.hwnd, &mut inside).is_err() { return; }
-            let (dw, dh) = ((w * s) as i32 - inside.right, (h * s) as i32 - inside.bottom);
-            if dw != 0 || dh != 0 {
-                let _ = SetWindowPos(self.hwnd, None, out.left - dw / 2, out.top - dh / 2, out.right - out.left + dw, out.bottom - out.top + dh, SWP_NOZORDER | SWP_NOACTIVATE);
+            let had = (out.right - out.left, out.bottom - out.top);
+            let screen = if pretend().is_some() { RECT { left: 0, top: 0, right: 8000, bottom: 8000 } } else { screen_at((out.left + had.0 / 2, out.top + had.1 / 2)).0 };
+            let least = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA);
+            let least = (((least & 0xffff) as f32 * s) as i32, ((least >> 16) as f32 * s) as i32);
+            let new = (
+                ((w * s) as i32 + had.0 - inside.right).max(least.0).min(screen.right - screen.left),
+                ((h * s) as i32 + had.1 - inside.bottom).max(least.1).min(screen.bottom - screen.top),
+            );
+            if new == had { return; }
+            let x = (out.left + (had.0 - new.0) / 2).clamp(screen.left, screen.right - new.0);
+            let y = (out.top + (had.1 - new.1) / 2).clamp(screen.top, screen.bottom - new.1);
+            let _ = SetWindowPos(self.hwnd, None, x, y, new.0, new.1, SWP_NOZORDER | SWP_NOACTIVATE);
+            // Windows has limits of its own. A window that kept its size keeps its place as well
+            let mut now = RECT::default();
+            if GetWindowRect(self.hwnd, &mut now).is_ok() && (now.right - now.left, now.bottom - now.top) == had {
+                let _ = SetWindowPos(self.hwnd, None, out.left, out.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
     }
@@ -807,7 +821,7 @@ impl Picker {
 #[derive(Default, Clone)]
 pub struct Field {
     pub text: String,
-    at: usize,
+    pub at: usize,
     mark: usize,
     caret: [Spring; 2],
     pub hide: bool,
@@ -835,10 +849,14 @@ impl Field {
     pub fn all(&mut self) {
         (self.mark, self.at) = (0, self.text.chars().count());
     }
+    /// The text up to this letter.
+    pub fn upto(&self, i: usize) -> &str {
+        &self.text[..self.byte(i)]
+    }
     fn byte(&self, i: usize) -> usize {
         self.text.char_indices().nth(i).map_or(self.text.len(), |c| c.0)
     }
-    fn picked(&self) -> (usize, usize) {
+    pub fn picked(&self) -> (usize, usize) {
         (self.at.min(self.mark), self.at.max(self.mark))
     }
     fn put(&mut self, t: &str) {
@@ -864,7 +882,10 @@ impl Field {
     /// Answer keys and letters. True when the text changed.
     fn hear(&mut self, i: &mut Input) -> bool {
         let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
-        let (ctrl, shift, alt) = (down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU));
+        self.hear_with(i, (down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)))
+    }
+    /// The same for keys that did not come to a window of ours.
+    pub fn hear_with(&mut self, i: &mut Input, (ctrl, shift, alt): (bool, bool, bool)) -> bool {
         let before = self.text.clone();
         let n = self.text.chars().count();
         let word = |f: &Field, mut at: usize, by: isize| {
@@ -952,7 +973,7 @@ pub struct Ui {
     /// Another pointer than arrow and hand.
     pub cursor: Option<PCWSTR>,
     /// A choice that is unfolded.
-    pub open: Option<u32>,
+    pub open: Vec<u32>,
     pub tone: Tone,
     /// The next row of choices is not in the colour of the accent.
     pub quiet: bool,
@@ -998,7 +1019,7 @@ pub fn pen<'a>(gpu: &'a Gpu, text: &'a Text, s: f32) -> Pen<'a> {
 
 impl Ui {
     pub fn new(scale: f32) -> Ui {
-        Ui { scale, raw: false, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, beam: false, cursor: None, open: None, tone: Tone::default(), quiet: false, old_clip: None, told: vec![], was: vec![], names: vec![], ring: None, near: None, press: None, nudge: None, put: None, seek: None, inks: (WHITE, BLACK) }
+        Ui { scale, raw: false, input: Input { at: (-1.0, -1.0), ..Default::default() }, held: None, hand: false, clip: None, springs: HashMap::new(), dt: 0.0, last: Instant::now(), still: crate::overlay::no_motion(), focus: None, beam: false, cursor: None, open: vec![], tone: Tone::default(), quiet: false, old_clip: None, told: vec![], was: vec![], names: vec![], ring: None, near: None, press: None, nudge: None, put: None, seek: None, inks: (WHITE, BLACK) }
     }
 
     pub fn hear(&mut self, h: Heard) {
@@ -1290,6 +1311,13 @@ impl Ui {
     /// accent is on it.
     #[allow(clippy::too_many_arguments)]
     pub fn button(&mut self, p: &Pen, id: u32, a: Area, label: &str, solid: f32, ink: Rgb, paper: Rgb) -> bool {
+        let (b, c, click) = self.plate(p, id, a, solid, ink, paper);
+        p.inside(label, if a.h > 44.0 { 15.5 } else { 14.0 }, 620.0, b, 10.0, c, 1.0);
+        click
+    }
+
+    /// A key with nothing on it yet. Gives where its face is, the colour for what goes on it, and a click.
+    pub fn plate(&mut self, p: &Pen, id: u32, a: Area, solid: f32, ink: Rgb, paper: Rgb) -> (Area, Rgb, bool) {
         let (over, held, click) = self.touch(id, a);
         let press = self.flow(id, held as i32 as f32, 1100.0, 48.0).clamp(0.0, 1.1);
         let glow = self.flow(id + 500, over as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
@@ -1306,8 +1334,7 @@ impl Ui {
         p.wash(b, r, false, &[(0.0, of(lit, t.lit), 1.0), (1.0, of(deep, t.deep), 1.0)]);
         p.glow(b, r, (self.input.at.0.clamp(b.x, b.x + b.w), self.input.at.1.clamp(b.y, b.y + b.h)), 74.0, of(ink, mix(t.lit, WHITE, 0.35)), glow * (0.10 + 0.34 * solid));
         p.rim(b, r, 1.0, WHITE, if dark || solid > 0.5 { 0.16 + 0.16 * solid } else { 0.7 }, 0.03);
-        p.inside(label, if a.h > 44.0 { 15.5 } else { 14.0 }, 620.0, b, 10.0, of(ink, t.text), 1.0);
-        click
+        (b, of(ink, t.text), click)
     }
 
     /// A piece of a line that fills, in the colour of the accent.
@@ -1523,7 +1550,7 @@ impl Ui {
         if need + 6.0 <= w {
             return (36.0, self.segments(p, id, x, y, 36.0, names, at, ink, paper, Some(w)).1);
         }
-        let open = self.open == Some(id);
+        let open = self.open.contains(&id);
         let t = self.flow(id + 3, open as i32 as f32, 260.0, 30.0).clamp(0.0, 1.0);
         let (over, _, click) = self.touch(id, area(x, y, w, 36.0));
         self.is(Kind::Fold(open));
@@ -1534,7 +1561,8 @@ impl Ui {
         let (mx, my, d) = (x + w - 20.0, y + 18.0 - 2.0 + 4.0 * t, 4.0 * (1.0 - 2.0 * t));
         p.line((mx - 5.0, my - d / 2.0 + 1.0), (mx, my + d / 2.0 + 1.0), 1.8, ink, 0.9);
         p.line((mx, my + d / 2.0 + 1.0), (mx + 5.0, my - d / 2.0 + 1.0), 1.8, ink, 0.9);
-        if click { self.open = (!open).then_some(id); }
+        // it stays unfolded until it is folded again, so the next pick is one click away
+        if click { if open { self.open.retain(|i| *i != id); } else { self.open.push(id); } }
         if t < 0.01 { return (36.0, None); }
         // the choices flow like words
         let (mut cx, mut cy, mut picked, mut rows) = (x, y + 44.0, None, vec![]);
@@ -1547,10 +1575,7 @@ impl Ui {
             p.fill(r, 16.0, paper, 0.45 * t);
             p.fill(r, 16.0, ink, t * if over { 0.20 } else { 0.09 });
             rows.push((r, *n));
-            if click {
-                (picked, self.open) = (Some(i), None);
-                if self.ring.is_some() { self.ring = Some(id); }
-            }
+            if click { picked = Some(i); }
             cx += cw + 6.0;
         }
         if let Some((r, _)) = rows.get(at) {
@@ -1567,8 +1592,7 @@ impl Ui {
     /// Everything until `end_scroll` moves with the mouse wheel. Gives how far it has moved.
     pub fn scroll(&mut self, p: &Pen, view: Area, s: &mut Scroll) -> f32 {
         if view.has(self.input.at) && self.input.turn != 0.0 {
-            s.to -= self.input.turn * 90.0;
-            self.input.turn = 0.0;
+            s.to -= notch(std::mem::take(&mut self.input.turn), view.h);
         }
         s.to += self.sought(view, s.to - s.at.x);
         s.to = s.to.clamp(0.0, (s.tall - view.h).max(0.0));
@@ -1626,13 +1650,23 @@ impl Ui {
 
 }
 
+/// How far a list goes with the mouse wheel: as many lines as Windows is set to.
+pub fn notch(turn: f32, page: f32) -> f32 {
+    let mut lines = 3u32;
+    let _ = unsafe { SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some(&mut lines as *mut _ as _), Default::default()) };
+    // so many mean a whole page
+    turn * if lines > 100 { page * 0.9 } else { (lines as f32 * 100.0 / 3.0).min(page * 0.9) }
+}
+
+/// Follow the hand: fastest in the first picture, then softer and softer. The same at every rate of pictures.
 pub fn glide(s: &mut Spring, to: f32, dt: f32, still: bool) {
     if still {
         *s = Spring::at(to);
-    } else {
-        for _ in 0..4 {
-            s.step(to, 230.0, 30.0, dt / 4.0);
-        }
+    } else if dt > 0.0 {
+        let was = s.x;
+        s.x += (to - s.x) * (1.0 - (-dt * 21.0).exp());
+        if (to - s.x).abs() < 0.002 { s.x = to; }
+        s.v = (s.x - was) / dt;
     }
 }
 
@@ -1729,6 +1763,34 @@ pub fn colours(page: &gyre_skin::Page) -> (Rgb, Rgb) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list moves in the first picture after the mouse wheel, and is nearly there a tenth of a second later. It ends
+    /// at the same place at 60 and at 240 pictures a second.
+    #[test]
+    fn a_list_follows_the_mouse_wheel_at_once() {
+        let at = |hz: f32, secs: f32| { let mut s = Spring::default(); for _ in 0..(secs * hz).round() as i32 { glide(&mut s, 100.0, 1.0 / hz, false); } s.x };
+        assert!(at(144.0, 1.0 / 144.0) > 12.0, "{}", at(144.0, 1.0 / 144.0));
+        assert!(at(144.0, 0.1) > 85.0 && at(144.0, 0.25) > 99.0);
+        assert!((at(60.0, 0.1) - at(240.0, 0.1)).abs() < 0.5);
+        assert_eq!(at(60.0, 2.0), 100.0);
+    }
+
+    /// A window that asks for less height than Windows allows it stays where it is, however often it asks.
+    #[test]
+    fn a_window_that_is_too_small_does_not_fall_down() {
+        let gpu = Gpu::new().unwrap();
+        let w = Win::new(&gpu, "Gyre test", (420.0, 460.0), (360.0, 260.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default()).unwrap();
+        let place = || { let mut r = RECT::default(); unsafe { GetWindowRect(w.hwnd, &mut r).unwrap() }; r };
+        w.fit(420.0, 166.0);
+        let first = place();
+        for _ in 0..200 { w.fit(420.0, 166.0); }
+        assert_eq!(place(), first, "it moved");
+        // and one that is taller than the screen ends up on it
+        for _ in 0..50 { w.fit(420.0, 9000.0); }
+        let (r, screen) = (place(), screen_at((first.left, first.top)).0);
+        assert!(r.top >= screen.top && r.bottom <= screen.bottom, "{r:?} is not inside {screen:?}");
+    }
+
 
     #[test]
     fn everything_picked_can_be_read_in_every_skin() {

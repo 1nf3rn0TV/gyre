@@ -7,6 +7,7 @@ use crate::words::tr;
 use gyre_tools::menu::{also, Page, Slice};
 use gyre_wheel::Spring;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_BACK, VK_CONTROL};
 
 const WIDE: f32 = 500.0;
 const FIELD: f32 = 60.0;
@@ -91,7 +92,9 @@ pub fn opens(recipe: &str) -> bool {
 }
 
 pub struct Finder {
-    pub text: String,
+    pub line: Field,
+    /// Ctrl was not held all the time since the search began, so with a letter it is meant.
+    free: bool,
     all: Vec<Entry>,
     hits: Vec<usize>,
     on: usize,
@@ -128,13 +131,13 @@ impl Finder {
             }
         }
         for s in more { add(0, s, None); }
-        let mut f = Finder { text: String::new(), all, hits: vec![], on: 0, again, off: Spring::at(0.0), to: 0.0, caret: Spring::at(0.0), calm: 0.0, rest: Some(crate::overlay::cursor()), glass: None, dock: Area::default(), list: Area::default() };
+        let mut f = Finder { line: Field::default(), free: false, all, hits: vec![], on: 0, again, off: Spring::at(0.0), to: 0.0, caret: Spring::at(0.0), calm: 0.0, rest: Some(crate::overlay::cursor()), glass: None, dock: Area::default(), list: Area::default() };
         f.seek();
         f
     }
 
     fn seek(&mut self) {
-        let want = words(&self.text);
+        let want = words(&self.line.text);
         let again = |e: &Entry| if self.again.as_deref() == Some(&e.slice.recipe) { 6.0 } else { 0.0 };
         for loose in [false, true] {
             let mut v: Vec<(f32, usize)> = self.all.iter().enumerate().filter_map(|(i, e)| Some((e.fits(&want, loose)? + again(e), i))).collect();
@@ -152,23 +155,31 @@ impl Finder {
     }
 
     pub fn write(&mut self, c: char) {
-        if self.text.chars().count() < LONGEST && !(c == ' ' && self.text.is_empty()) {
-            self.text.push(c);
+        let l = &mut self.line;
+        let (a, b) = l.picked();
+        let stays = l.text.chars().count() + a - b;
+        if stays < LONGEST && !(c == ' ' && a == 0) {
+            l.insert(c.encode_utf8(&mut [0; 4]));
             self.seek();
         }
         self.touched();
     }
 
-    /// Take the last letter away, or the last word. False when there was nothing left.
-    pub fn back(&mut self, word: bool) -> bool {
+    /// A key that changes what is written, or walks in it. False when there was nothing left to take away.
+    pub fn edit(&mut self, vk: u16, ctrl: bool, shift: bool) -> bool {
         self.touched();
-        if self.text.is_empty() { return false; }
-        if word {
-            let t = self.text.trim_end();
-            self.text = t.rfind(' ').map_or(String::new(), |i| t[..=i].into());
-        } else { self.text.pop(); }
-        self.seek();
+        if vk == VK_BACK.0 && self.line.text.is_empty() { return false; }
+        let mut i = Input { keys: vec![vk], ..Default::default() };
+        if self.line.hear_with(&mut i, (ctrl, shift, false)) {
+            if self.line.text.chars().count() > LONGEST { let t: String = self.line.text.chars().take(LONGEST).collect(); self.line.set(&t); }
+            self.seek();
+        }
         true
+    }
+
+    /// During a drag Ctrl can still be down from opening the wheel. Then it means nothing.
+    pub fn means_ctrl(&self) -> bool {
+        self.free
     }
 
     pub fn walk(&mut self, by: isize) {
@@ -244,16 +255,24 @@ impl Finder {
         let (tx, size) = (a.x + 54.0, 19.0);
         let wide = |t: &str| p.text.line(&format!("{t}\u{200b}."), FALLBACK, size * p.s, 500.0, 9000.0, false).map_or(0.0, |l| l.w / p.s) - p.text.line(".", FALLBACK, size * p.s, 500.0, 90.0, false).map_or(0.0, |l| l.w / p.s);
         let row = p.text.line("Ag", FALLBACK, size * p.s, 500.0, 900.0, false).map_or(size * 1.3, |l| l.h / p.s);
-        let long = wide(&self.text);
+        if unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) } >= 0 { self.free = true; }
+        let f = &self.line;
+        let to = wide(f.upto(f.at));
         let inside = a.w - 54.0 - 22.0;
-        let slide = (long - inside + 2.0).max(0.0);
-        if still { self.caret = Spring::at(long) } else { for _ in 0..4 { self.caret.step(long, 900.0, 58.0, dt / 4.0); } }
+        let slide = (to - inside + 2.0).max(0.0);
+        if still { self.caret = Spring::at(to) } else { for _ in 0..4 { self.caret.step(to, 900.0, 58.0, dt / 4.0); } }
         self.calm += dt;
         let ty = my - row / 2.0;
         p.veil_across(area(tx - 2.0, a.y, inside + 4.0, FIELD));
-        if self.text.is_empty() {
+        let (from, end) = f.picked();
+        let mark = ui.flow(42, (from != end) as i32 as f32, 700.0, 50.0).clamp(0.0, 1.0);
+        if from != end {
+            let (l, r) = (wide(f.upto(from)), wide(f.upto(end)));
+            p.fill(area(tx - slide + l - 2.0, ty - 1.0, r - l + 4.0, row + 2.0), 6.0, ui.tone.mark, 0.42 * mark);
+        }
+        if f.text.is_empty() {
             p.say("Search all tools and formats", FALLBACK, size, 400.0, tx + 3.0, ty, inside, false, ink, 0.62);
-        } else if let Ok(l) = p.text.line(&self.text, FALLBACK, size * p.s, 500.0, 9000.0, false) {
+        } else if let Ok(l) = p.text.line(&f.text, FALLBACK, size * p.s, 500.0, 9000.0, false) {
             l.draw(p.d, (tx - slide) * p.s, ty * p.s, ink, 1.0);
         }
         let blink = if self.calm < 0.5 || still { 1.0 } else { 0.5 + 0.5 * ((self.calm - 0.5) * 5.4).cos() };
@@ -341,6 +360,27 @@ mod tests {
         assert!(found("a.jpg", "convert").iter().take(6).all(|r| r.starts_with("to ")));
         assert!(found("a.jpg", "blur").iter().any(|r| r == "background blur") && found("a.jpg", "blur").iter().any(|r| r == "hide faces"));
         assert!(found("a.jpg", "zzzz").is_empty());
+    }
+
+    /// Ctrl + A marks everything, and the next letter or Backspace takes its place.
+    #[test]
+    fn the_text_can_be_marked_and_replaced() {
+        let mut f = Finder::new(vec![(0, gyre_tools::menu::wheel(Page::ALL[0], &["a.jpg".into()]))], vec![], None);
+        "gif".chars().for_each(|c| f.write(c));
+        assert!(f.edit(0x41, true, false));
+        assert_eq!(f.line.picked(), (0, 3));
+        f.write('p');
+        assert_eq!((f.line.text.as_str(), f.line.picked()), ("p", (1, 1)));
+        "ng".chars().for_each(|c| f.write(c));
+        // to the front and a letter there
+        assert!(f.edit(0x24, false, false));
+        f.write(' ');
+        f.write('x');
+        assert_eq!(f.line.text, "xpng");
+        assert!(f.edit(0x41, true, false) && f.edit(VK_BACK.0, false, false) && f.line.text.is_empty());
+        assert!(!f.edit(VK_BACK.0, false, false), "with nothing left it goes back to the wheel");
+        (0..90).for_each(|_| f.write('a'));
+        assert_eq!(f.line.text.len(), LONGEST);
     }
 
     #[test]

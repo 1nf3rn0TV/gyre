@@ -70,7 +70,7 @@ pub struct Give {
 
 impl Give {
     pub fn new(gpu: &Gpu, what: What) -> Result<Give> {
-        let win = Win::new(gpu, "Send", (420.0, 460.0), (360.0, 260.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
+        let win = Win::new(gpu, "Send", (420.0, 460.0), (360.0, 120.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
         let (s, weight) = channel();
         let title = match &what {
             What::Files(f) => { let f = f.clone(); let t = jobs::title(&f); later(move || { let _ = s.send(f.iter().map(|f| jobs::weight(f)).sum()); }); t }
@@ -145,7 +145,7 @@ pub struct Take {
 
 impl Take {
     pub fn new(gpu: &Gpu, parcel: Arc<Parcel>) -> Result<Take> {
-        let win = Win::new(gpu, "Gyre", (440.0, 330.0), (380.0, 240.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
+        let win = Win::new(gpu, "Gyre", (440.0, 330.0), (380.0, 120.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
         Ok(Take { win, parcel, pictures: Pictures::default(), said: false })
     }
     fn say(&mut self, yes: bool) {
@@ -209,7 +209,7 @@ pub struct LetIn {
 
 impl LetIn {
     pub fn new(gpu: &Gpu, card: gyre_devices::Card) -> Result<LetIn> {
-        let win = Win::new(gpu, "Gyre", (440.0, 360.0), (400.0, 260.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
+        let win = Win::new(gpu, "Gyre", (440.0, 360.0), (400.0, 120.0), None, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, WINDOW_EX_STYLE::default())?;
         Ok(LetIn { win, card, born: 0.0 })
     }
 }

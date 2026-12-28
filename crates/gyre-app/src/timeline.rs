@@ -74,6 +74,7 @@ pub struct Timeline {
     grab: Option<Grab>,
     small: Pictures,
     error: Option<String>,
+    copy: crate::clip::CopyKey,
 }
 
 /// 75.5 as 1:15.50.
@@ -102,7 +103,7 @@ impl Timeline {
         let file = files.into_iter().next().context("There are no files")?;
         let kind = kind_of(&file);
         let size = if kind == Kind::Audio { (980.0, 400.0) } else { (980.0, 700.0) };
-        let win = Win::new(gpu, &format!("Cut {}", jobs::title(std::slice::from_ref(&file))), size, (760.0, if kind == Kind::Audio { 340.0 } else { 520.0 }), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
+        let win = Win::new(gpu, &format!("Cut {}", jobs::title(std::slice::from_ref(&file))), size, (800.0, if kind == Kind::Audio { 340.0 } else { 520.0 }), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
         let mut reel_in = None;
         let source = if kind == Kind::Gif {
             let (s, r) = channel();
@@ -118,7 +119,7 @@ impl Timeline {
         later(move || { let _ = s.send(av::probe(&f).map_err(|e| jobs::plain(&e))); });
         let ways = if kind == Kind::Gif { vec![Way::Keep, Way::Cut] } else { vec![Way::Keep, Way::Cut, Way::Bleep] };
         let way = match what { "cut" => 1, "bleep" => 2, _ => 0 };
-        Ok(Timeline { win, file, slice: slice.clone(), rest, kind, source, about: Some(r), probe: None, reel: reel_in, waves: None, wave: vec![], ways, way, parts: vec![], picked: None, at: 0.0, playing: false, hold: 0.0, long: 0.0, view: (0.0, 1.0), grab: None, small: Pictures::default(), error: None })
+        Ok(Timeline { win, file, slice: slice.clone(), rest, kind, source, about: Some(r), probe: None, reel: reel_in, waves: None, wave: vec![], ways, way, parts: vec![], picked: None, at: 0.0, playing: false, hold: 0.0, long: 0.0, view: (0.0, 1.0), grab: None, small: Pictures::default(), error: None, copy: Default::default() })
     }
 
     fn way(&self) -> Way {
@@ -441,8 +442,10 @@ impl Panel for Timeline {
         let ui = &mut self.win.ui;
         let solid = ui.flow(80, if ready.is_some() { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
         let mut save = ui.button(&p, 81, area(w - x - 120.0, h - 54.0, 120.0, 38.0), "Save", solid, ink, paper);
-        let mut close = ui.button(&p, 83, area(w - x - 236.0, h - 54.0, 108.0, 38.0), "Cancel", 0.0, ink, paper);
-        if w - x - 236.0 - x - seg > 260.0 { p.mid("Turn the mouse wheel to zoom", 13.0, 400.0, (x + seg + w - x - 236.0) / 2.0, h - 35.0, ink, 0.76); }
+        let there = self.long > 0.0;
+        let mut copy = self.copy.draw(&p, ui, 87, area(w - x - 236.0, h - 54.0, 108.0, 38.0), there, ink, paper);
+        let mut close = ui.button(&p, 83, area(w - x - 352.0, h - 54.0, 108.0, 38.0), "Cancel", 0.0, ink, paper);
+        if w - x - 352.0 - x - seg > 260.0 { p.mid("Turn the mouse wheel to zoom", 13.0, 400.0, (x + seg + w - x - 352.0) / 2.0, h - 35.0, ink, 0.76); }
 
         let frame = 1.0 / self.probe.as_ref().map_or(25.0, |p| if sound || p.fps < 1.0 { 20.0 } else { p.fps });
         for key in ui.input.keys.clone() {
@@ -455,6 +458,7 @@ impl Panel for Timeline {
                 VK_I if keep => self.set(true, at),
                 VK_O if keep => self.set(false, at),
                 VK_DELETE | VK_BACK if !keep => if let Some(i) = self.picked.take() { self.parts.remove(i); },
+                VK_C if ctrl => copy = there && !self.copy.lively(),
                 VK_RETURN => save = true,
                 VK_ESCAPE => close = true,
                 _ => {}
@@ -463,7 +467,8 @@ impl Panel for Timeline {
         if let Some(t) = to { if self.playing && self.grab.is_some() { self.play(false); } self.seek(t); }
         if toggle { self.play(!self.playing); }
         self.win.end(gpu)?;
-        self.win.lively = self.playing || self.about.is_some() || self.reel.is_some() || self.waves.is_some() || self.small.busy() || self.hold > 0.0 || matches!(&self.source, Source::Film(f) if !f.ready()) || matches!(&self.source, Source::Still { coming: Some(_), .. });
+        self.win.lively = self.copy.lively() || self.playing || self.about.is_some() || self.reel.is_some() || self.waves.is_some() || self.small.busy() || self.hold > 0.0 || matches!(&self.source, Source::Film(f) if !f.ready()) || matches!(&self.source, Source::Still { coming: Some(_), .. });
+        if copy { self.copy.start(ready.clone().unwrap_or_default(), &self.rest, &self.slice, "Cut", vec![self.file.clone()]); }
         if let (true, Some(mut r)) = (save, ready) {
             r.0.extend(self.rest.0.clone());
             app::send(app::Event::Do(Slice { recipe: r.to_string(), says: "Cut".into(), ..self.slice.clone() }, vec![self.file.clone()]));

@@ -231,9 +231,9 @@ impl Downloads {
             }
         }
         if let Some(v) = self.version.0.as_ref().and_then(|r| r.try_recv().ok()) {
-            if let Some((said, v)) = v.split_once('|') {
+            if let [title, note, v] = v.splitn(3, '|').collect::<Vec<_>>()[..] {
                 self.version.1 = v.into();
-                self.note = Some((said.into(), Instant::now()));
+                app::send(app::Event::Tell(title.into(), note.into()));
             } else {
                 self.version.1 = v;
             }
@@ -290,9 +290,9 @@ impl Downloads {
                 let had = self.version.1.clone();
                 later(move || {
                     let _ = send.send(match link::renew_now(&CancelToken::new()) {
-                        Ok((true, v)) => format!("yt-dlp went from {had} to {v}|{v}"),
-                        Ok((false, v)) => format!("This is the newest yt-dlp|{v}"),
-                        Err(e) => format!("{}|{had}", jobs::plain(&e)),
+                        Ok((true, v)) => format!("yt-dlp {v}|new, it was {had}|{v}"),
+                        Ok((false, v)) => format!("yt-dlp {v}|is up to date|{v}"),
+                        Err(e) => format!("No update|{}|{had}", jobs::plain(&e)),
                     });
                 });
                 self.version.0 = Some(r);

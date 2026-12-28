@@ -99,6 +99,40 @@ impl Surface {
         Ok(())
     }
 
+    /// Windows itself moves the whole picture sideways and fades it, along this curve from 0 to 1. So it stays smooth
+    /// whatever this app is busy with. It begins with the next picture.
+    pub fn slide(&mut self, across: (f32, f32), solid: (f32, f32), secs: f32, curve: impl Fn(f32) -> f32) -> Result<()> {
+        const N: usize = 16;
+        let track = |(from, to): (f32, f32)| -> Result<IDCompositionAnimation> {
+            unsafe {
+                let a = self.comp.CreateAnimation()?;
+                let of = |u: f32| from + (to - from) * curve(u.clamp(0.0, 1.0));
+                let long = secs / N as f32;
+                for i in 0..N {
+                    let (u, step) = (i as f32 / N as f32, 1.0 / N as f32);
+                    // a cubic through both ends of this piece, with the slope that the curve has there
+                    let slope = |u: f32| { let (a, b) = ((u - 0.002).max(0.0), (u + 0.002).min(1.0)); (of(b) - of(a)) / (b - a) * step };
+                    let (p, q, m, n) = (of(u), of(u + step), slope(u), slope(u + step));
+                    let (two, three) = (3.0 * (q - p) - 2.0 * m - n, 2.0 * (p - q) + m + n);
+                    a.AddCubic((i as f32 * long) as f64, p, m / long, two / (long * long), three / (long * long * long))?;
+                }
+                a.End(secs as f64, of(1.0))?;
+                Ok(a)
+            }
+        };
+        let (x, o) = (track(across)?, track(solid)?);
+        unsafe {
+            if self.veil.is_none() {
+                let g = self.comp.CreateEffectGroup()?;
+                self.visual.SetEffect(&g)?;
+                self.veil = Some(g);
+            }
+            self.visual.SetOffsetX(&x)?;
+            if let Some(g) = &self.veil { g.SetOpacity(&o)?; }
+        }
+        Ok(())
+    }
+
     pub fn present(&self) -> Result<()> {
         unsafe {
             self.swap.Present(1, DXGI_PRESENT(0)).ok()?;

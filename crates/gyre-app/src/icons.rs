@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
 macro_rules! icons { ($($n:literal)*) => { const ALL: &[(&str, &str)] = &[$(($n, include_str!(concat!("../icons/", $n, ".svg")))),*]; } }
-icons!("eraser" "crop" "resize" "blur" "mood-smile" "brush" "polaroid" "adjustments" "scissors" "cut" "volume-3" "tag" "files" "signature" "eye-off" "typography" "transform" "forms" "info-circle" "layout-collage" "message-2");
+icons!("eraser" "crop" "resize" "blur" "mood-smile" "brush" "polaroid" "adjustments" "scissors" "cut" "volume-3" "tag" "files" "signature" "eye-off" "typography" "transform" "forms" "info-circle" "layout-collage" "message-2" "copy" "check");
 
 /// The icons a window has drawn so far.
 #[derive(Default)]

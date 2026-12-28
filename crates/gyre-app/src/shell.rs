@@ -79,6 +79,12 @@ pub fn paste_text() -> Option<String> {
 
 /// Put files on the clipboard, so they can be pasted in a folder or a chat.
 pub fn copy_files(files: &[PathBuf]) -> Result<()> {
+    let b = dropped(files);
+    with_clipboard(|| unsafe { put(15, &b) })
+}
+
+/// A list of files the way Windows hands it around.
+pub fn dropped(files: &[PathBuf]) -> Vec<u8> {
     let mut b: Vec<u8> = Vec::new();
     // DROPFILES: where the names start, a point, a flag, and "names are wide"
     for v in [20u32, 0, 0, 0, 1] {
@@ -88,7 +94,7 @@ pub fn copy_files(files: &[PathBuf]) -> Result<()> {
         b.extend(utf16(&f.to_string_lossy()));
     }
     b.extend([0, 0]);
-    with_clipboard(|| unsafe { put(15, &b) })
+    b
 }
 
 // ---------- folders ----------

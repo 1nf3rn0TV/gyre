@@ -52,12 +52,13 @@ pub struct Collage {
     drag: Option<(u32, f32, bool)>,
     slide: Scroll,
     side: Scroll,
+    copy: crate::clip::CopyKey,
 }
 
 impl Collage {
     pub fn new(gpu: &Gpu, files: Vec<PathBuf>, slice: &Slice, rest: Recipe) -> Result<Collage> {
         let win = Win::new(gpu, "Collage", (1060.0, 740.0), (820.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
-        let mut c = Collage { win, slice: slice.clone(), rest, all: vec![], next: 0, coming: vec![], board: Board { how: "tiles".into(), gap: 8.0, wide: 1100.0, ..Board::default() }, how: 0, shape: 0, clear: false, back: Picker::on([1.0; 3]), shown: None, work: None, drawn: None, drag: None, slide: Scroll::default(), side: Scroll::default() };
+        let mut c = Collage { win, slice: slice.clone(), rest, all: vec![], next: 0, coming: vec![], board: Board { how: "tiles".into(), gap: 8.0, wide: 1100.0, ..Board::default() }, how: 0, shape: 0, clear: false, back: Picker::on([1.0; 3]), shown: None, work: None, drawn: None, drag: None, slide: Scroll::default(), side: Scroll::default(), copy: Default::default() };
         c.add(files);
         Ok(c)
     }
@@ -139,7 +140,7 @@ impl Panel for Collage {
         let ui = &mut self.win.ui;
         let step = CELL + 10.0;
         self.slide.tall = self.all.len() as f32 * step + step;
-        if list.has(ui.input.at) && ui.input.turn != 0.0 { self.slide.to -= std::mem::take(&mut ui.input.turn) * 90.0; }
+        if list.has(ui.input.at) && ui.input.turn != 0.0 { self.slide.to -= notch(std::mem::take(&mut ui.input.turn), list.w); }
         self.slide.to = self.slide.to.clamp(0.0, (self.slide.tall - list.w).max(0.0));
         glide(&mut self.slide.at, self.slide.to, ui.dt, ui.still);
         let off = self.slide.at.x;
@@ -196,7 +197,7 @@ impl Panel for Collage {
         // settings
         let (x, sw) = (w - right + 4.0, right - 26.0);
         p.say("Collage", &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
-        let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - 104.0);
+        let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - 150.0);
         let mut s = self.side.clone();
         let mut y = 62.0 - ui.scroll(&p, v, &mut s);
         let top = y;
@@ -231,7 +232,9 @@ impl Panel for Collage {
         ui.end_scroll(&p);
         let ready = self.all.len() > 1;
         let solid = ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
-        let save = (ui.button(&p, 81, area(x, h - 98.0, sw, 40.0), "Save", solid, ink, paper) || ui.key(VK_RETURN)) && ready;
+        let save = (ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), "Save", solid, ink, paper) || ui.key(VK_RETURN)) && ready;
+        let keys = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 && ui.key(VK_C) && !self.copy.lively();
+        let copy = (self.copy.draw(&p, ui, 87, area(x, h - 98.0, sw, 40.0), ready, ink, paper) || keys) && ready;
         let close = ui.button(&p, 83, area(x, h - 52.0, sw, 38.0), "Cancel", 0.0, ink, paper) || ui.key(VK_ESCAPE);
         let moving = self.back.moving();
         self.win.end(gpu)?;
@@ -239,14 +242,16 @@ impl Panel for Collage {
         if let Some((a, b)) = swap { let o = self.all.remove(a); self.all.insert(b, o); }
         if add { if let Ok(f) = desk::pick_files("Add pictures", &["png", "jpg", "jpeg", "webp", "avif", "heic", "bmp", "gif", "tif", "svg"], true) { self.add(f); } }
         if self.all.is_empty() { self.shown = None; }
-        self.win.lively = !self.coming.is_empty() || self.work.is_some() || moving;
-        if save {
+        self.win.lively = self.copy.lively() || !self.coming.is_empty() || self.work.is_some() || moving;
+        if save || copy {
             let b = self.board();
             let mut args = vec![b.how.clone(), format!("gap={:.0}", b.gap), format!("round={:.0}", b.round), format!("back={}", b.back)];
             args.extend(b.shape.map(|s| format!("shape={s:.4}:1")));
             let mut r = Recipe(vec![Step { verb: "together".into(), args }]);
+            let files = self.all.iter().map(|o| o.file.clone()).collect();
+            if copy { self.copy.start(r, &self.rest, &self.slice, "Put together", files); return Ok(()); }
             r.0.extend(self.rest.0.clone());
-            app::send(app::Event::Do(Slice { recipe: r.to_string(), says: "Put together".into(), ..self.slice.clone() }, self.all.iter().map(|o| o.file.clone()).collect()));
+            app::send(app::Event::Do(Slice { recipe: r.to_string(), says: "Put together".into(), ..self.slice.clone() }, files));
         }
         if save || close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())

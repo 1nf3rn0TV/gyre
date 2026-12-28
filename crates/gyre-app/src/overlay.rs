@@ -517,6 +517,7 @@ impl Overlay {
             let enter = std::mem::take(&mut self.enter);
             if let (Hit::Line(_), false) = (hit, enter) { f.rest(None); f.point(p, at); }
             let slice = f.picked().map(|e| e.slice.clone());
+            if !self.click && !enter && !matches!(hit, Hit::Line(_)) { self.stay(); return None; }
             if self.click && hit == Hit::Dock { return None; }
             return match slice.filter(|_| enter || hit != Hit::Out) { Some(s) => self.run(s), None => { self.close(); None } };
         }
@@ -533,6 +534,13 @@ impl Overlay {
         let (x, y) = self.local(p);
         self.wheel.point(x, y);
         self.take()
+    }
+
+    /// The file was let go while somebody searches. The search stays open, so there are two hands to type with.
+    fn stay(&mut self) {
+        (self.click, self.up) = (true, None);
+        hook::set_typing(true);
+        if let Some(f) = &mut self.find { f.rest(Some(cursor())); }
     }
 
     fn take(&mut self) -> Option<(Slice, Vec<PathBuf>)> {
@@ -617,14 +625,16 @@ impl Overlay {
 
     fn sought(&mut self, vk: u16, scan: u32, ctrl: bool) -> Option<(Slice, Vec<PathBuf>)> {
         let f = self.find.as_mut()?;
+        let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+        let (ctrl, shift) = (ctrl && !held(VK_MENU) && (self.click || f.means_ctrl()), held(VK_SHIFT));
         match VIRTUAL_KEY(vk) {
-            VK_BACK => if !f.back(ctrl && self.click) { self.unseek() },
+            VK_BACK | VK_DELETE | VK_HOME | VK_END | VK_LEFT | VK_RIGHT => if !f.edit(vk, ctrl, shift) { self.unseek() },
+            VK_A | VK_C | VK_X | VK_V if ctrl => { f.edit(vk, true, shift); }
             VK_UP => f.walk(-1),
             VK_DOWN => f.walk(1),
-            VK_TAB => f.walk(if unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } < 0 { -1 } else { 1 }),
+            VK_TAB => f.walk(if shift { -1 } else { 1 }),
             VK_PRIOR => f.walk(-5),
             VK_NEXT => f.walk(5),
-            VK_LEFT | VK_RIGHT => {}
             VK_RETURN => {
                 let s = f.picked()?.slice.clone();
                 if self.click { return self.run(s); }
@@ -686,7 +696,8 @@ impl Overlay {
     }
 
     pub fn left(&mut self) {
-        if !self.click && self.picking() {
+        // somebody who searches is done with the drag, wherever it goes
+        if !self.click && self.picking() && self.find.is_none() {
             self.close();
         }
     }
@@ -776,7 +787,8 @@ impl Overlay {
         }
         if self.up.is_some_and(|t| t.elapsed().as_millis() > 60) {
             self.up = None;
-            self.close();
+            // let go outside of the window: the files are known, unless the other app only hands them over in a drop
+            if self.find.is_some() && matches!(self.later, Later::Nothing) { self.stay() } else { self.close() }
         }
         let mut long = None;
         match self.wheel.phase {
@@ -908,7 +920,7 @@ impl Overlay {
                 gpu.d2d.SetTarget(&c.bitmap);
                 gpu.d2d.BeginDraw();
                 self.ui.tone = crate::ui::Tone::of(&dress.skin);
-                let hint = if self.click { "Enter uses it, Esc goes back to the wheel" } else { "Let go on a line, or press Enter" };
+                let hint = if self.click { "Enter uses it, Esc goes back to the wheel" } else { "Let go to keep typing, or let go on a line to use it" };
                 f.draw(&p, &mut self.ui, &dress.skin.page, (mid, mid), side, area(0.0, 0.0, side, side), fold, hint);
                 let end = gpu.d2d.EndDraw(None, None);
                 gpu.d2d.SetTarget(None);
@@ -920,7 +932,7 @@ impl Overlay {
         if crate::speak::on() {
             // the slices, or the ring around the one that is open
             if let Some(f) = &self.find {
-                let middle = [f.picked().map_or_else(|| tr("Nothing like that for this file").into_owned(), |e| e.title.clone()), f.text.clone()].join(", ");
+                let middle = [f.picked().map_or_else(|| tr("Nothing like that for this file").into_owned(), |e| e.title.clone()), f.line.text.clone()].join(", ");
                 crate::speak::wheel(self.hwnd, &f.told(), &middle, half * 2.0);
                 return Ok(long);
             }
@@ -1019,6 +1031,46 @@ mod tests {
 
     /// There is one mouse pointer, so real drags take turns.
     static POINTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A file is let go while somebody searches: the search stays, and Enter still uses that file.
+    #[test]
+    fn the_search_stays_when_the_file_is_let_go() {
+        let gpu = Gpu::new().unwrap();
+        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        crate::app::class(windows::core::w!("GyreWheel"), Some(quiet)).unwrap();
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, windows::core::w!("GyreWheel"), None, WS_POPUP, 0, 0, 8, 8, None, None, None, None).unwrap() };
+        let mut o = Overlay::new(&gpu, h).unwrap();
+        let far = (-9000, -9000);
+        let open = |o: &mut Overlay| { o.click = false; o.open(&dress, vec!["a.jpg".into()], Later::Nothing); o.wheel.begin(Phase::Open); };
+        for way in ["dropped beside the lines", "let go in another app", "the drag left the window"] {
+            open(&mut o);
+            o.seek();
+            "gif".chars().for_each(|c| o.find.as_mut().unwrap().write(c));
+            match way {
+                "dropped beside the lines" => assert!(o.choose(far).is_none()),
+                "let go in another app" => { o.released(); assert!(o.up.is_some()); o.stay(); }
+                _ => { o.left(); assert!(!o.click && o.picking() && o.find.is_some(), "{way}"); o.choose(far); }
+            }
+            assert!(o.picking() && o.find.is_some() && o.click && o.up.is_none(), "{way}: it closed");
+            let (slice, files) = o.typed(VK_RETURN.0, 0).expect("Enter uses what is picked");
+            assert_eq!((slice.recipe.as_str(), files), ("to gif", vec![PathBuf::from("a.jpg")]), "{way}");
+        }
+        // without the search a file that is let go beside the wheel still means nothing
+        open(&mut o);
+        o.left();
+        assert!(!o.picking());
+        // and in a search that stands open, a click beside it closes it
+        open(&mut o);
+        o.seek();
+        o.choose(far);
+        assert!(o.press(far).is_none() && !o.picking());
+        drop(o);
+        unsafe { DestroyWindow(h).unwrap() };
+    }
+
+    unsafe extern "system" fn quiet(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        DefWindowProcW(h, m, wp, lp)
+    }
 
     #[test]
     fn a_running_drag_is_recognised() {

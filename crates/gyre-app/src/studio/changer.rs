@@ -163,7 +163,7 @@ impl Studio {
         let rounds = (c.to / n as f32).floor() * n as f32;
         c.to -= rounds;
         c.at.x -= rounds;
-        glide(&mut c.at, c.to, dt, self.ui.still);
+        if self.ui.still { c.at = Spring::at(c.to); } else { for _ in 0..4 { c.at.step(c.to, 230.0, 30.0, dt / 4.0); } }
 
         // ----- the strip -----
         let (cx, cy) = seen.strip;

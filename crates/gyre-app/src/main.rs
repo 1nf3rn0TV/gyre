@@ -5,6 +5,7 @@ mod ask;
 mod card;
 mod cli;
 mod clouds;
+mod clip;
 mod codes;
 mod collage;
 mod compile;

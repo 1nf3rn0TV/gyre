@@ -1,6 +1,7 @@
 //! Cropping, size, erasing, colours, words, drawings, hiding and frames by hand. What comes out is a recipe, so it goes to every
 //! file, and to every frame of a film.
 
+use crate::clip::CopyKey;
 use crate::gpu::Gpu;
 use crate::look::Dressed;
 use crate::marks::{self, Mark, Spot, What};
@@ -514,6 +515,11 @@ pub struct Editor {
     hiding: usize,
     ghost: bool,
     icons: crate::icons::Icons,
+    copy: CopyKey,
+    /// The recipe for the clipboard, while it is written down.
+    copying: Option<Receiver<Result<(Recipe, Vec<PathBuf>)>>>,
+    /// What was on screen when it was last copied. That is not lost when the window closes.
+    kept: Option<State>,
     under: Picker,
     /// How far the picture is zoomed in and where it was pushed to, and the way there.
     zoom: (f32, Spot),
@@ -588,7 +594,7 @@ impl Editor {
         let red = SWATCHES[2];
         let mut e = Editor {
             win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
-            shown: None, work: None, drawn: None, mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, icons: Default::default(), under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
+            shown: None, work: None, drawn: None, mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
             text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
             picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, each: false, nth: 0, grew: (1.0, 1.0), typed: Default::default(), free: false, into: 1, behind: 0, paper: Picker::on([0.12, 0.12, 0.14]), glide: [Spring::at(0.0); 2], moving: false, pad: vec![], scroll: Scroll::default(), leave: false,
         };
@@ -617,7 +623,6 @@ impl Editor {
         self.picked = None;
         self.grab = None;
         self.scroll = Scroll::default();
-        self.win.ui.open = None;
         self.win.ui.focus = match self.tool() { Tool::Meme => Some(300), Tool::Caption => Some(320), _ => None };
         if !self.zooms() { self.zoom = (1.0, (0.0, 0.0)); }
         if self.tool() == Tool::Frame && self.now.frame.is_none() {
@@ -702,6 +707,19 @@ impl Editor {
             Err(e) => app::hand(app::Event::Tell("Not done".into(), jobs::plain(&e))),
         });
         self.next_one();
+    }
+
+    /// The same result for the clipboard. The window stays, for one more change.
+    fn copy(&mut self) {
+        let all = self.files.len() > 1 && !self.each;
+        let (s, mask, kind, full, many, shape) = (self.now.clone(), self.mask.clone(), self.kind, self.full, all, SHAPES[self.shape].1);
+        let files = if self.each { vec![self.files[self.nth].clone()] } else { self.files.clone() };
+        let (tell, r) = channel();
+        later(move || {
+            let _ = tell.send(if s.changed() { recipe(&s, mask.as_deref(), kind, full, many, shape, &store::edits_dir()) } else { Ok(vec![]) }.map(|v| (Recipe(v), files)));
+            app::wake();
+        });
+        (self.copying, self.kept) = (Some(r), Some(self.now.clone()));
     }
 
     /// The next file, or the end.
@@ -1738,7 +1756,7 @@ impl Panel for Editor {
         let sw = right - 26.0;
         p.say(self.tool().name(), &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
         let many = self.files.len() > 1;
-        let foot = if many { 178.0 } else { 104.0 };
+        let foot = if many { 224.0 } else { 150.0 };
         let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - foot);
         let mut s = self.scroll.clone();
         let off = self.win.ui.scroll(&p, v, &mut s);
@@ -1746,18 +1764,20 @@ impl Panel for Editor {
         self.scroll = s;
         self.win.ui.end_scroll(&p);
         if many {
-            if let Some(i) = self.win.ui.segments(&p, 88, x, h - 168.0, 36.0, &["All at once", "One by one"], self.each as usize, ink, paper, Some(sw)).1 {
+            if let Some(i) = self.win.ui.segments(&p, 88, x, h - 214.0, 36.0, &["All at once", "One by one"], self.each as usize, ink, paper, Some(sw)).1 {
                 self.each = i == 1;
                 if !self.each && self.nth > 0 { self.files.drain(..self.nth); self.nth = 0; }
             }
             let name = self.files[self.nth].file_name().unwrap_or_default().to_string_lossy();
             let t = if self.each { format!("{} of {}, {name}", self.nth + 1, self.files.len()) } else { format!("Goes to all {} files", self.files.len()) };
-            p.say(&t, FALLBACK, 13.0, 500.0, x, h - 122.0, sw, false, ink, 0.9);
+            p.say(&t, FALLBACK, 13.0, 500.0, x, h - 168.0, sw, false, ink, 0.9);
         }
         let last = self.nth + 1 >= self.files.len();
         let ready = self.base.is_some() && self.now.changed();
         let solid = self.win.ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
-        let mut save = self.win.ui.button(&p, 81, area(x, h - 98.0, sw, 40.0), if self.each && !last { "Save, then the next" } else { "Save" }, solid, ink, paper) && ready;
+        let mut save = self.win.ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), if self.each && !last { "Save, then the next" } else { "Save" }, solid, ink, paper) && ready;
+        let there = self.base.is_some() && self.copying.is_none();
+        let mut copy = self.copy.draw(&p, &mut self.win.ui, 87, area(x, h - 98.0, sw, 40.0), there, ink, paper);
         let cw = if self.each { (sw - 8.0) / 2.0 } else { sw };
         let mut close = self.win.ui.button(&p, 83, area(x + sw - cw, h - 52.0, cw, 38.0), "Cancel", 0.0, ink, paper);
         let skip = self.each && self.win.ui.button(&p, 85, area(x, h - 52.0, cw, 38.0), "Skip", 0.0, ink, paper);
@@ -1789,6 +1809,7 @@ impl Panel for Editor {
                 VK_Z if ctrl => back = 1,
                 VK_Y if ctrl => back = 2,
                 VK_S if ctrl => save = ready,
+                VK_C if ctrl && !typing => copy = there && !self.copy.lively(),
                 VK_RETURN if !typing || ctrl => save = ready,
                 VK_DELETE | VK_BACK if !typing => {
                     if let Some(i) = self.picked.take() {
@@ -1796,7 +1817,7 @@ impl Panel for Editor {
                     }
                 }
                 VK_ESCAPE => {
-                    if typing { self.win.ui.focus = None; } else if self.picked.is_some() { self.picked = None; } else if !ready || self.leave { close = true; } else { self.leave = true; self.say("Press Esc again to leave without saving"); }
+                    if typing { self.win.ui.focus = None; } else if self.picked.is_some() { self.picked = None; } else if !ready || self.leave || self.kept.as_ref() == Some(&self.now) { close = true; } else { self.leave = true; self.say("Press Esc again to leave without saving"); }
                 }
                 _ => {}
             }
@@ -1813,8 +1834,16 @@ impl Panel for Editor {
                 self.calm = 0.0;
             }
         }
+        if let Some(r) = self.copying.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.copying = None;
+            match r {
+                Ok((r, files)) => self.copy.start(r, &self.rest, &self.slice, "Edited", files),
+                Err(e) => app::send(app::Event::Tell("Not done".into(), jobs::plain(&e))),
+            }
+        }
         self.win.end(gpu)?;
-        self.win.lively = self.moving || self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.cutting.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
+        self.win.lively = self.copy.lively() || self.copying.is_some() || self.moving || self.coming.is_some() || self.work.is_some() || self.finding.is_some() || self.cutting.is_some() || self.note.1 < 3.0 || self.drawn.as_ref().is_some_and(|d| d.0 != self.now);
+        if copy { self.copy(); }
         if save { self.save(); } else if skip { self.next_one(); } else if close { app::send(app::Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
     }

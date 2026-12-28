@@ -76,6 +76,8 @@ pub struct Job {
     pub to: Option<PathBuf>,
     /// Results take the place of their originals, whatever the settings say.
     pub over: bool,
+    /// The result goes to the clipboard, and no file is left next to the original.
+    pub clip: bool,
 }
 
 impl Job {
@@ -98,32 +100,56 @@ impl Job {
 }
 
 pub fn start_then(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str, after: Recipe) -> Arc<Job> {
-    let job = Job { after, title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, to: None, over: false };
+    let job = Job { after, title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, to: None, over: false, clip: false };
     begin(job, work)
+}
+
+/// The same work once more, now that its module or its password is there.
+pub fn again(of: &Job, password: &str) -> Arc<Job> {
+    let job = Job { title: of.title.clone(), says: of.says.clone(), recipe: of.recipe.clone(), files: of.files.clone(), password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: of.after.clone(), to: of.to.clone(), over: of.over, clip: of.clip };
+    begin(job, work)
+}
+
+/// The result goes to the clipboard, ready to be pasted. With no steps it is the file itself.
+pub fn start_clip(recipe: Recipe, says: &str, files: Vec<PathBuf>) -> Arc<Job> {
+    let name = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |t| t.as_nanos());
+    let to = crate::store::copies_dir();
+    tidy_copies(&to, Duration::from_secs(3600));
+    let to = to.join(name.to_string());
+    let _ = std::fs::create_dir_all(&to);
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to), over: false, clip: true };
+    begin(job, work)
+}
+
+/// Copies that were made for the clipboard and are old by now.
+pub fn tidy_copies(dir: &Path, age: Duration) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t > age)) { let _ = std::fs::remove_dir_all(e.path()); }
+    }
 }
 
 /// For the command line: the folder and what becomes of the originals are said with it.
 pub fn start_as(recipe: Recipe, files: Vec<PathBuf>, password: &str, to: Option<&Path>, over: bool) -> Arc<Job> {
-    let job = Job { title: title(&files), says: String::new(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: to.map(Path::to_path_buf), over };
+    let job = Job { title: title(&files), says: String::new(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: to.map(Path::to_path_buf), over, clip: false };
     begin(job, work)
 }
 
 /// The same, with results that take the place of their originals.
 pub fn start_over(recipe: Recipe, says: &str, files: Vec<PathBuf>, over: bool) -> Arc<Job> {
-    let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None, over };
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None, over, clip: false };
     begin(job, work)
 }
 
 /// The same, with the results in this folder.
 pub fn start_in(recipe: Recipe, says: &str, files: Vec<PathBuf>, password: &str, to: &Path, over: bool) -> Arc<Job> {
     let _ = std::fs::create_dir_all(to);
-    let job = Job { title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to.into()), over };
+    let job = Job { title: title(&files), says: says.into(), recipe, files, password: password.into(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: Some(to.into()), over, clip: false };
     begin(job, work)
 }
 
 /// Other work that takes a moment, such as copying.
 pub fn quick(title: &str, says: &str, files: Vec<PathBuf>, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
-    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None, over: false }, f)
+    begin(Job { title: title.into(), says: says.into(), recipe: Recipe::default(), files, password: String::new(), state: Default::default(), cancel: CancelToken::new(), then: None, after: Recipe::default(), to: None, over: false, clip: false }, f)
 }
 
 fn begin(job: Job, f: impl FnOnce(&Job) -> Result<Finished> + Send + 'static) -> Arc<Job> {
@@ -172,7 +198,7 @@ fn fetching(id: &str, name: &str, then: Option<Arc<Job>>, f: impl FnOnce(Cx) -> 
         return j;
     }
     let before = coming(id);
-    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then, after: Recipe::default(), to: None, over: false };
+    let job = Job { title: name.into(), says: "getting it".into(), recipe: Recipe::default(), files: vec![], password: String::new(), state: Default::default(), cancel: CancelToken::new(), then, after: Recipe::default(), to: None, over: false, clip: false };
     let job = begin(job, move |j| {
         match before {
             // someone else is fetching it already: follow along
@@ -339,6 +365,10 @@ fn work(job: &Job) -> Result<Finished> {
         return Err(anyhow!(Missing(*m)));
     }
     // a window that waited for a module
+    if job.recipe.0.is_empty() && job.clip {
+        desk::copy_made(&job.files)?;
+        return Ok(Finished { title: "Copied".into(), note: "ready to paste".into(), files: vec![] });
+    }
     if job.recipe.0.is_empty() {
         next(job, job.files.clone());
         return Ok(Finished { title: "Ready".into(), note: String::new(), files: vec![] });
@@ -384,6 +414,11 @@ fn work(job: &Job) -> Result<Finished> {
     if !done.failed.is_empty() {
         let v = done.failed.iter().map(|(f, e)| (f.clone(), plain(e))).collect();
         job.change(|s| s.failed = v);
+    }
+    if job.clip {
+        desk::copy_made(&made)?;
+        let note = if done.failed.is_empty() { "ready to paste".into() } else { format!("{} done, {} did not work", made.len(), done.failed.len()) };
+        return Ok(Finished { title: "Copied".into(), note, files: vec![] });
     }
     next(job, made.clone());
     if prefs::on("save.copy") && job.to.is_none() {
@@ -518,6 +553,23 @@ mod tests {
         let s = menu::wheel(page, files);
         let s = s.iter().flat_map(|s| std::iter::once(s).chain(&s.subs)).find(|s| s.label == label).unwrap_or_else(|| panic!("no {label}"));
         wait(&start_then(Recipe::parse(&s.recipe).unwrap(), &s.says, files.to_vec(), "", Recipe::default()))
+    }
+
+    /// What Copy makes is on the clipboard as a file and as a picture, and nothing appears next to the original.
+    #[test]
+    fn a_copy_leaves_no_file_behind() {
+        let d = std::env::temp_dir().join(format!("gyre-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.png");
+        image::RgbImage::from_pixel(40, 20, image::Rgb([200, 30, 60])).save(&f).unwrap();
+        let job = start_clip(Recipe::parse("rotate right").unwrap(), "turned", vec![f.clone()]);
+        wait(&job).unwrap();
+        let got = std::mem::take(&mut *desk::TAKEN.lock().unwrap());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "nothing next to the original");
+        assert_eq!(image::image_dimensions(&got[0]).unwrap(), (20, 40));
+        assert!(got[0].starts_with(crate::store::copies_dir()));
+        std::fs::remove_dir_all(got[0].parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

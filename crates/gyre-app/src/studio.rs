@@ -1018,8 +1018,7 @@ impl Studio {
         // ----- the skin's own settings -----
         let view = area(X - 14.0, y, COL + 28.0, (floor - y).max(40.0));
         if view.has(self.ui.input.at) && self.ui.input.turn != 0.0 && !self.over_fonts(view) {
-            self.scroll_to -= self.ui.input.turn * 90.0;
-            self.ui.input.turn = 0.0;
+            self.scroll_to -= notch(std::mem::take(&mut self.ui.input.turn), view.h);
         }
         self.scroll_to += self.ui.sought(view, self.scroll_to - self.scroll.x);
         self.scroll_to = self.scroll_to.clamp(0.0, (self.tall - view.h).max(0.0));

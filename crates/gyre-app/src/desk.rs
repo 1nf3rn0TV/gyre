@@ -221,6 +221,41 @@ fn png_format() -> u32 {
 }
 
 pub fn copy_picture(img: &DynamicImage) -> Result<()> {
+    let (png, dib) = painted(img)?;
+    crate::shell::with_clipboard(|| unsafe {
+        crate::shell::put(png_format(), &png)?;
+        crate::shell::put(8, &dib)
+    })
+}
+
+#[cfg(test)]
+pub static TAKEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]);
+
+/// These files, and for a single picture the picture as well: chats and folders take the file, Paint and Word the picture.
+#[cfg_attr(test, allow(unused_variables, unreachable_code))]
+pub fn copy_made(files: &[PathBuf]) -> Result<()> {
+    let list = crate::shell::dropped(files);
+    let never = gyre_tools::CancelToken::new();
+    let img = match files {
+        [one] if gyre_tools::kind::kind_of(one) == gyre_tools::kind::Kind::Image => gyre_tools::run::open_picture(one, gyre_tools::Cx { say: &|_| {}, cancel: &never }).ok(),
+        _ => None,
+    };
+    // the tests must not touch what the person at this computer has copied
+    #[cfg(test)]
+    { *TAKEN.lock().unwrap() = files.to_vec(); return Ok(()); }
+    let img = img.filter(|i| i.width() as u64 * i.height() as u64 <= 24_000_000).and_then(|i| painted(&i).ok());
+    crate::shell::with_clipboard(|| unsafe {
+        crate::shell::put(15, &list)?;
+        if let Some((png, dib)) = &img {
+            crate::shell::put(png_format(), png)?;
+            crate::shell::put(8, dib)?;
+        }
+        Ok(())
+    })
+}
+
+/// A picture in the two ways that apps read from the clipboard.
+fn painted(img: &DynamicImage) -> Result<(Vec<u8>, Vec<u8>)> {
     let px = img.to_rgba8();
     let (w, h) = px.dimensions();
     let mut png = Vec::new();
@@ -237,10 +272,7 @@ pub fn copy_picture(img: &DynamicImage) -> Result<()> {
             dib.extend([on(p[2]), on(p[1]), on(p[0]), 255]);
         }
     }
-    crate::shell::with_clipboard(|| unsafe {
-        crate::shell::put(png_format(), &png)?;
-        crate::shell::put(8, &dib)
-    })
+    Ok((png, dib))
 }
 
 unsafe fn bytes(format: u32) -> Option<Vec<u8>> {

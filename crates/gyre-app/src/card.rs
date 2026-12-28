@@ -24,6 +24,18 @@ const H: f32 = 92.0;
 /// Clear space around the card inside its window.
 const PAD: f32 = 10.0;
 const STAYS: f32 = 6.0;
+/// How long it takes to come in and to go, in seconds.
+const IN: f32 = 0.55;
+const OUT: f32 = 0.30;
+
+/// Quick at first, with a long soft end.
+fn settle(u: f32) -> f32 {
+    1.0 - (1.0 - u.clamp(0.0, 1.0)).powi(4)
+}
+/// Slow at first, then away.
+fn go(u: f32) -> f32 {
+    u.clamp(0.0, 1.0).powi(3)
+}
 
 /// What a card is about.
 pub enum About {
@@ -52,10 +64,16 @@ pub struct Card {
     pub hwnd: HWND,
     pub surface: Surface,
     about: About,
-    /// Its place, counted from the bottom.
+    /// Its place, counted from the bottom. It glides there.
     pub row: usize,
+    high: Spring,
+    /// The part of its screen that windows may use.
+    area: RECT,
     wheel: Wheel,
-    slide: Spring,
+    /// Since when it comes in. Nothing before its first picture is on the screen.
+    came: Option<Instant>,
+    /// Since when it goes, and how far outside it was then.
+    left: Option<(Instant, f32)>,
     /// The key on it.
     keys: crate::ui::Ui,
     place: (i32, i32),
@@ -64,6 +82,10 @@ pub struct Card {
     last: Instant,
     /// Seconds since the work ended, not counting while the pointer is on the card.
     ended: f32,
+    /// How fast that time goes, from 0 to 1: it slows down softly when the pointer comes.
+    pace: f32,
+    /// The line at the bottom: how much there is of it, and whether it shows.
+    line: (Spring, Spring),
     leaving: bool,
     /// How wide the button is. Some languages need more room.
     key: f32,
@@ -74,18 +96,62 @@ pub fn size(scale: f32) -> (i32, i32) {
     (((W + PAD * 2.0) * scale) as i32, ((H + PAD * 2.0) * scale) as i32)
 }
 
+/// Where the window of the card in this row is.
+fn place(area: RECT, scale: f32, row: f32) -> (i32, i32) {
+    let (w, h) = size(scale);
+    let step = (h - (PAD * scale) as i32) as f32;
+    (area.right - w - (6.0 * scale) as i32, area.bottom - (step * (row + 1.0)).round() as i32 - (6.0 * scale) as i32)
+}
+
+/// How many cards are under this one: those that came before it, on the same screen, and are not on their way out.
+pub fn row(all: &[Card], i: usize) -> usize {
+    all[..i].iter().filter(|c| !c.leaves() && c.beside(&all[i])).count()
+}
+
 impl Card {
     /// `row` counts cards from the bottom.
     pub fn new(gpu: &Gpu, hwnd: HWND, about: About, row: usize) -> Result<Card> {
         let (area, scale) = screen_at(cursor());
         let (w, h) = size(scale);
-        let place = (area.right - w - (6.0 * scale) as i32, area.bottom - (h - (PAD * scale) as i32) * (row as i32 + 1) - (6.0 * scale) as i32);
+        let place = place(area, scale, row as f32);
         let surface = Surface::new(gpu, hwnd, w as u32, h as u32)?;
-        unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), place.0, place.1, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)? };
+        // tests put nothing on the screen
+        let show = if cfg!(test) { SWP_NOACTIVATE } else { SWP_NOACTIVATE | SWP_SHOWWINDOW };
+        unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), place.0, place.1, w, h, show)? };
         let mut wheel = Wheel::new(6, 0.0);
         wheel.still = no_motion();
-        let slide = if wheel.still { Spring::at(1.0) } else { Spring::default() };
-        Ok(Card { hwnd, surface, about, row, wheel, slide, keys: crate::ui::Ui::new(scale), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, key: 78.0, leaving: false, gone: false })
+        Ok(Card { hwnd, surface, about, row, high: Spring::at(row as f32), area, wheel, came: None, left: None, keys: crate::ui::Ui::new(scale), place, scale, time: 0.0, last: Instant::now(), ended: 0.0, pace: 0.0, line: Default::default(), key: 78.0, leaving: false, gone: false })
+    }
+
+    /// Be in this row without gliding there.
+    pub fn stand(&mut self, row: usize) {
+        (self.row, self.high) = (row, Spring::at(row as f32));
+        self.settle_down(0.0);
+    }
+    /// Those above can have its place: it is on its way out.
+    pub fn leaves(&self) -> bool {
+        self.left.is_some_and(|(t, _)| t.elapsed().as_secs_f32() > OUT * 0.55)
+    }
+    /// On the same screen, so they stand on each other.
+    pub fn beside(&self, o: &Card) -> bool {
+        self.area == o.area
+    }
+    /// It says this already. Then it stays a while longer, and there is no second one.
+    pub fn repeats(&mut self, title: &str, note: &str) -> bool {
+        let same = !self.leaving && matches!(&self.about, About::Say(a, b) if a == title && b == note);
+        if same { self.ended = 0.0; }
+        same
+    }
+
+    /// 0 is at its place, 1 is outside.
+    fn out(&self) -> f32 {
+        let since = |t: Instant| t.elapsed().as_secs_f32();
+        match (self.came, self.left) {
+            (_, Some((t, from))) => from + (1.0 - from) * go(since(t) / OUT),
+            (Some(_), None) if self.wheel.still => 0.0,
+            (Some(t), None) => 1.0 - settle(since(t) / IN),
+            _ => 1.0,
+        }
     }
 
     fn button(&self) -> D2D_RECT_F {
@@ -200,7 +266,8 @@ impl Card {
     }
 
     pub fn frame(&mut self, gpu: &Gpu, text: &Text, dress: &Dressed) -> Result<()> {
-        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        // making the first picture takes a moment, and that is no part of the way in
+        let dt = if self.came.is_some() { self.last.elapsed().as_secs_f32().min(0.05) } else { 0.0 };
         self.last = Instant::now();
         self.time += dt * dress.skin.number("speed");
         if let About::Work(job) = &self.about {
@@ -208,7 +275,7 @@ impl Card {
                 // the module is here: now the work
                 Some(Ok(_)) if job.then.is_some() => {
                     if let Some(t) = &job.then {
-                        self.about = About::Work(jobs::start_then(t.recipe.clone(), &t.says, t.files.clone(), &t.password, t.after.clone()));
+                        self.about = About::Work(jobs::again(t, &t.password));
                         self.ended = 0.0;
                     }
                 }
@@ -226,19 +293,27 @@ impl Card {
         let face = self.face();
         let s = self.scale;
         let whole = D2D_RECT_F { left: 0.0, top: 0.0, right: self.surface.size.0 as f32, bottom: self.surface.size.1 as f32 };
-        if face.ended && !face.waits && !self.over(whole) {
-            self.ended += dt;
-        }
+        let runs = face.ended && !face.waits && !self.over(whole);
+        self.pace += (runs as i32 as f32 - self.pace) * (1.0 - (-dt * 9.0).exp());
+        self.ended += dt * self.pace;
         if self.ended > STAYS {
             self.leaving = true;
         }
+        self.settle_down(dt);
+        // the line at the bottom: how far the work is, and then how long the card stays. It looks ahead as far as it is behind
+        let (all, ahead) = if face.ended { (1.0 - self.ended / STAYS, self.pace / STAYS) } else { (face.fraction, 0.0) };
         for _ in 0..4 {
-            self.slide.step(if self.leaving { 0.0 } else { 1.0 }, 170.0, 24.0, dt / 4.0);
+            self.line.0.step(all - ahead * 20.0 / 100.0, 100.0, 20.0, dt / 4.0);
+            self.line.1.step(!(face.ended && face.waits) as i32 as f32, 120.0, 22.0, dt / 4.0);
         }
-        if self.wheel.still {
-            self.slide = Spring::at(if self.leaving { 0.0 } else { 1.0 });
+        if self.came.is_none() { self.line = (Spring::at(all), Spring::at(!(face.ended && face.waits) as i32 as f32)); }
+        if self.leaving && self.left.is_none() {
+            let from = self.out();
+            self.left = Some((Instant::now(), from));
+            let far = self.surface.size.0 as f32;
+            if !self.wheel.still { self.surface.slide((from * far, far), (1.0 - from * 0.6, 0.0), OUT, go)?; }
         }
-        if self.leaving && self.slide.x < 0.02 {
+        if self.left.is_some_and(|(t, _)| self.wheel.still || t.elapsed().as_secs_f32() > OUT) {
             self.gone = true;
         }
         // the small wheel looks around while it works, and lights up fully when it is done
@@ -255,26 +330,24 @@ impl Card {
         let hover = self.over(b);
         let c = self.surface.canvas(gpu)?;
         gpu.clear(c, [0.0; 4]);
-        let shift = (1.0 - self.slide.x) * (W + PAD * 2.0) * s;
-        let show = self.slide.x.clamp(0.0, 1.0);
         let round = |r: D2D_RECT_F, k: f32| D2D1_ROUNDED_RECT { rect: r, radiusX: k, radiusY: k };
         unsafe {
             gpu.d2d.SetTarget(&c.bitmap);
             gpu.d2d.BeginDraw();
-            let body = D2D_RECT_F { left: PAD * s + shift, top: PAD * s, right: (PAD + W) * s + shift, bottom: (PAD + H) * s };
+            let body = D2D_RECT_F { left: PAD * s, top: PAD * s, right: (PAD + W) * s, bottom: (PAD + H) * s };
             for i in 0..5 {
                 let g = (i as f32 * 2.0 + 1.0) * s;
-                let shade = gpu.d2d.CreateSolidColorBrush(&rgba([0.0; 3], 0.05 * show), None)?;
+                let shade = gpu.d2d.CreateSolidColorBrush(&rgba([0.0; 3], 0.05), None)?;
                 let r = D2D_RECT_F { left: body.left - g, top: body.top - g * 0.6, right: body.right + g, bottom: body.bottom + g };
                 gpu.d2d.FillRoundedRectangle(&round(r, 22.0 * s + g), &shade);
             }
             gpu.d2d.FillRoundedRectangle(&round(body, 22.0 * s), &gpu.d2d.CreateSolidColorBrush(&rgba(paper, 1.0), None)?);
-            crate::ui::pen(gpu, text, s).rim(crate::ui::area(PAD + shift / s, PAD, W, H), 22.0, 1.0, ink, 0.26 * show, 0.10 * show);
+            crate::ui::pen(gpu, text, s).rim(crate::ui::area(PAD, PAD, W, H), 22.0, 1.0, ink, 0.26, 0.10);
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
         }
         let half = 33.0 * s;
-        let at = ((PAD + H / 2.0) * s + shift, (PAD + H / 2.0) * s);
+        let at = ((PAD + H / 2.0) * s, (PAD + H / 2.0) * s);
         let f = Frame::new(skin, &self.wheel, at, c.size, half * 0.74, self.time + 9.0, Behind::Thumb { half, gone: 0.0 });
         gpu.draw(c, &dress.ps, &f, None, None);
 
@@ -288,15 +361,23 @@ impl Card {
             let t = text.line(&if own { face.title.clone() } else { tr(&face.title).to_string() }, font, 15.5 * s, 600.0, room, false)?;
             let n = text.line(&tr(&face.note), crate::text::FALLBACK, 13.5 * s, 400.0, room, false)?;
             let top = (PAD + H / 2.0) * s - (t.h + n.h + 2.0 * s) / 2.0;
-            t.draw(&gpu.d2d, x + shift, top, ink, 1.0);
-            n.draw(&gpu.d2d, x + shift, top + t.h + 2.0 * s, ink, 0.78);
-            // the key, the same as in every window
+            t.draw(&gpu.d2d, x, top, ink, 1.0);
+            n.draw(&gpu.d2d, x, top + t.h + 2.0 * s, ink, 0.78);
             let p = crate::ui::pen(gpu, text, s);
-            self.keys.scale = s;
             self.keys.tone = crate::ui::Tone::of(skin);
+            let (all, seen) = (self.line.0.x.clamp(0.0, 1.0), self.line.1.x.clamp(0.0, 1.0));
+            if seen > 0.01 {
+                let (x, y, w) = (PAD + 20.0, PAD + H - 8.5, W - 40.0);
+                p.veil(crate::ui::area(x, y, w, 3.0 * seen), 0.0, 0.0);
+                p.fill(crate::ui::area(x, y, w, 3.0), 1.5, ink, 0.12);
+                if all > 0.002 { self.keys.filled(&p, crate::ui::area(x, y, w * all, 3.0)); }
+                p.lift();
+            }
+            // the key, the same as in every window
+            self.keys.scale = s;
             self.keys.dt = dt;
             self.keys.input.at = if hover { ((b.left + b.right) / 2.0 / s, b.top / s) } else { (-1.0, -1.0) };
-            let a = crate::ui::area((b.left + shift) / s, b.top / s, (b.right - b.left) / s, (b.bottom - b.top) / s);
+            let a = crate::ui::area(b.left / s, b.top / s, (b.right - b.left) / s, (b.bottom - b.top) / s);
             self.keys.told.clear();
             self.keys.button(&p, 1, a, face.button, face.ended as i32 as f32, ink, paper);
             gpu.d2d.EndDraw(None, None)?;
@@ -307,6 +388,79 @@ impl Card {
                 crate::speak::card(self.hwnd, &format!("{title}, {}", tr(&face.note)), face.ended, &tr(face.button), a, s);
             }
         }
-        self.surface.present()
+        if self.came.is_some() { return self.surface.present(); }
+        // everything slow is behind it now, so it comes in without a halt
+        if !self.wheel.still { self.surface.slide((self.surface.size.0 as f32, 0.0), (0.0, 1.0), IN, settle)?; }
+        self.surface.present()?;
+        (self.came, self.last) = (Some(Instant::now()), Instant::now());
+        Ok(())
+    }
+
+    /// Glide to the row it belongs to, when one below it went away.
+    fn settle_down(&mut self, dt: f32) {
+        let to = self.row as f32;
+        if self.wheel.still { self.high = Spring::at(to); } else { for _ in 0..4 { self.high.step(to, 210.0, 27.0, dt / 4.0); } }
+        if (self.high.x - to).abs() < 0.002 && self.high.v.abs() < 0.01 { self.high = Spring::at(to); }
+        let at = place(self.area, self.scale, self.high.x);
+        if at == self.place { return; }
+        self.place = at;
+        let _ = unsafe { SetWindowPos(self.hwnd, None, at.0, at.1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Cards stand on each other. When one goes, those above it glide down, and it is outside before they are there.
+    /// `GYRE_LOOK=<folder>` keeps pictures of them.
+    #[test]
+    fn cards_drop_down_when_one_goes() {
+        let gpu = Gpu::new().unwrap();
+        let text = Text::new().unwrap();
+        let dress = crate::shot::dress(&gpu, gyre_skin::built_in().remove(0)).unwrap();
+        let card = |t: &str| Card::new(&gpu, crate::app::floating_for_tests(), About::Say(t.into(), "is up to date".into()), 0).unwrap();
+        let mut all = vec![card("One"), card("Two"), card("Three")];
+        for i in 0..3 { let r = row(&all, i); all[i].stand(r); }
+        let run = |all: &mut Vec<Card>, secs: f32| {
+            let t = Instant::now();
+            let mut tops = vec![];
+            while t.elapsed().as_secs_f32() < secs {
+                for i in 0..all.len() { all[i].row = row(all, i); all[i].frame(&gpu, &text, &dress).unwrap(); }
+                all.retain(|c| !c.gone);
+                tops.push(all.last().unwrap().place.1);
+                std::thread::sleep(Duration::from_millis(6));
+            }
+            tops
+        };
+        let top = |c: &Card| { let mut r = RECT::default(); unsafe { GetWindowRect(c.hwnd, &mut r).unwrap() }; r.top };
+        run(&mut all, 0.7);
+        let before: Vec<i32> = all.iter().map(top).collect();
+        assert!(before[0] > before[1] && before[1] > before[2]);
+        assert!(all.iter().all(|c| c.out() < 0.001), "they are not all in");
+        if let Ok(d) = std::env::var("GYRE_LOOK") {
+            let (px, w, h) = gpu.read(&all[0].surface.texture().unwrap()).unwrap();
+            let img = image::RgbaImage::from_fn(w, h, |x, y| { let p = &px[((y * w + x) * 4) as usize..][..4]; let on = |v: u8| (v as f32 + 200.0 * (1.0 - p[3] as f32 / 255.0)).min(255.0) as u8; image::Rgba([on(p[2]), on(p[1]), on(p[0]), 255]) });
+            img.save(std::path::Path::new(&d).join("card.png")).unwrap();
+        }
+        // time stands still for the test, so only the first one goes
+        for c in &mut all { c.ended = 0.0; }
+        all[0].dismiss();
+        let way = run(&mut all, 0.9);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all.iter().map(top).collect::<Vec<_>>(), before[..2], "they did not drop");
+        assert!(way.windows(2).all(|w| w[1] >= w[0] - 1), "it went up on the way down");
+        let biggest = way.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+        assert!(biggest < (before[0] - before[1]) / 3, "it jumped {biggest} pixels");
+        // the same words again make no second card, and other words do
+        assert!(all[0].repeats("Two", "is up to date") && !all[0].repeats("Two", "is new"));
+        for c in all { let h = c.hwnd; drop(c); unsafe { DestroyWindow(h).unwrap() }; }
+    }
+
+    #[test]
+    fn it_comes_fast_and_ends_softly() {
+        assert_eq!((settle(0.0), settle(1.0), go(0.0), go(1.0)), (0.0, 1.0, 0.0, 1.0));
+        assert!(settle(0.25) > 0.6 && settle(0.9) > 0.999 && go(0.5) < 0.2);
     }
 }

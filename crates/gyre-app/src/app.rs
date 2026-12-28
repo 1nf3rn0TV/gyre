@@ -1,6 +1,6 @@
 //! The running app: one hidden window for messages, the wheel, the cards, the studio and other windows, all on one thread.
 
-use crate::card::{About, Card};
+use crate::card::{self, About, Card};
 use crate::compile;
 use crate::drop_target as drops;
 use crate::gpu::Gpu;
@@ -319,6 +319,13 @@ fn floating(name: PCWSTR) -> Result<HWND> {
     Ok(h)
 }
 
+#[cfg(test)]
+pub fn floating_for_tests() -> HWND {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| class(CARD, Some(quiet_proc)).unwrap());
+    floating(CARD).unwrap()
+}
+
 /// If Gyre is already running, hand it the files and say so.
 pub fn hand_over(files: &[PathBuf]) -> bool {
     say_to_it(&(files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n") + "\n"))
@@ -381,6 +388,7 @@ impl App {
         std::thread::spawn(|| {
             gyre_tools::sweep();
             let _ = std::fs::remove_dir_all(store::edits_dir());
+            jobs::tidy_copies(&store::copies_dir(), std::time::Duration::from_secs(3600));
             crate::clouds::look();
             loop {
                 crate::clouds::tidy();
@@ -537,7 +545,7 @@ impl App {
             Event::DragOut(..) => {} // only makes sense in the outer loop, see `run`
             Event::Do(s, f) => self.act(&s, f)?,
             Event::Unlock(job, password) => {
-                let again = jobs::start_then(job.recipe.clone(), &job.says, job.files.clone(), &password, job.after.clone());
+                let again = jobs::again(&job, &password);
                 self.watch(again)?;
             }
             Event::Watch(job) => self.watch(job)?,
@@ -857,9 +865,14 @@ impl App {
     }
 
     fn card(&mut self, about: About) -> Result<()> {
-        // the lowest free place
-        let row = (0..).find(|r| self.cards.iter().all(|c| c.row != *r)).unwrap_or(0);
-        self.cards.push(Card::new(&self.gpu, floating(CARD)?, about, row)?);
+        if let About::Say(a, b) = &about {
+            if self.cards.iter_mut().any(|c| c.repeats(a, b)) { return Ok(()); }
+        }
+        self.cards.push(Card::new(&self.gpu, floating(CARD)?, about, 0)?);
+        // on top of the others at once, and not up to there
+        let i = self.cards.len() - 1;
+        let row = card::row(&self.cards, i);
+        self.cards[i].stand(row);
         Ok(())
     }
 
@@ -1162,6 +1175,7 @@ impl App {
             Which::Studio => self.draw_studio(),
             Which::Card(h) => {
                 if let Some(i) = self.cards.iter().position(|c| c.hwnd.0 as isize == h) {
+                    self.cards[i].row = card::row(&self.cards, i);
                     self.cards[i].frame(&self.gpu, &self.text, &self.dress)?;
                     if self.cards[i].gone {
                         let c = self.cards.remove(i);
