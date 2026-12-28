@@ -271,7 +271,7 @@ pub fn install() -> Result<Option<PathBuf>> {
         std::process::Command::new(helper).arg("--after-msi").arg(&file).arg(&exe).spawn()?;
         return Ok(None);
     }
-    swap(&exe, &file).map_err(|e| anyhow!("Gyre could not write to its folder. Get the new version from the website. ({e})"))?;
+    swap(&exe, &file, 20).map_err(|e| anyhow!("Gyre could not write to its folder. Get the new version from the website. ({e})"))?;
     crate::setup::is_now(&v);
     set(State::Quiet);
     Ok(Some(exe))
@@ -286,13 +286,16 @@ pub fn on_the_way_out() {
     }
 }
 
-/// A running exe can be renamed, but not written to.
-fn swap(exe: &Path, new: &Path) -> std::io::Result<()> {
+/// Put a new program in the place of another one, or of none. A running exe can be renamed, but not written to.
+/// `tries` is how often a file that somebody reads is asked for, ten times a second. When it does not work, the old
+/// program is back where it was.
+pub fn swap(exe: &Path, new: &Path, tries: u32) -> std::io::Result<()> {
     let (old, next) = (exe.with_extension("old"), exe.with_extension("new"));
     let _ = std::fs::remove_file(&old);
-    let done = std::fs::copy(new, &next).and_then(|_| moved(exe, &old)).and_then(|_| {
-        moved(&next, exe).inspect_err(|_| {
-            let _ = moved(&old, exe);
+    let there = exe.exists();
+    let done = std::fs::copy(new, &next).and_then(|_| if there { moved(exe, &old, tries) } else { Ok(()) }).and_then(|_| {
+        moved(&next, exe, tries).inspect_err(|_| {
+            if there { let _ = moved(&old, exe, tries); }
         })
     });
     if done.is_err() {
@@ -302,8 +305,8 @@ fn swap(exe: &Path, new: &Path) -> std::io::Result<()> {
 }
 
 /// Virus scanners read a new program for a moment, and a file that somebody reads cannot be renamed. They let go soon.
-fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut left = 20;
+pub fn moved(from: &Path, to: &Path, tries: u32) -> std::io::Result<()> {
+    let mut left = tries;
     loop {
         match std::fs::rename(from, to) {
             Err(e) if left > 0 && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(100)),
@@ -363,16 +366,16 @@ mod tests {
         let (exe, new) = (t.0.join("gyre.exe"), t.0.join("gyre-9.exe"));
         std::fs::write(&exe, "old").unwrap();
         std::fs::write(&new, "new").unwrap();
-        swap(&exe, &new).unwrap();
+        swap(&exe, &new, 20).unwrap();
         assert_eq!((std::fs::read(&exe).unwrap(), std::fs::read(exe.with_extension("old")).unwrap()), (b"new".to_vec(), b"old".to_vec()));
         // and once more, over the leftovers of the first time
         std::fs::write(&new, "newer").unwrap();
-        swap(&exe, &new).unwrap();
+        swap(&exe, &new, 20).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
         assert!(!exe.with_extension("new").exists());
         // when it cannot work, the old one stays
         std::fs::remove_file(&new).unwrap();
-        assert!(swap(&exe, &new).is_err());
+        assert!(swap(&exe, &new, 20).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
     }
 
@@ -392,13 +395,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(700));
             drop(held);
         });
-        swap(&exe, &new).unwrap();
+        swap(&exe, &new, 20).unwrap();
         t.join().unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
+        // nothing there yet: the setup on a new PC
+        let fresh = d.join("fresh.exe");
+        swap(&fresh, &new, 20).unwrap();
+        assert!(std::fs::read_to_string(&fresh).unwrap() == "new" && !fresh.with_extension("old").exists());
         // when it never lets go, the old one stays whole and nothing is left lying around
         std::fs::write(&new, "newer").unwrap();
         let held = read();
-        assert!(swap(&exe, &new).is_err());
+        assert!(swap(&exe, &new, 20).is_err());
         drop(held);
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
         assert!(!exe.with_extension("new").exists());

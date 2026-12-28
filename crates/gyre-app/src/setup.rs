@@ -91,14 +91,11 @@ pub fn put(p: &Plan) -> Result<PathBuf> {
     close_running()?;
     std::fs::create_dir_all(&p.to).map_err(|_| cannot(&p.to))?;
     let exe = p.to.join("gyre.exe");
-    let next = p.to.join("gyre.new");
-    std::fs::copy(&me, &next).map_err(|_| cannot(&p.to))?;
-    if exe.exists() {
-        let old = p.to.join("gyre.old");
-        let _ = std::fs::remove_file(&old);
-        std::fs::rename(&exe, &old).map_err(|_| cannot(&p.to))?;
-    }
-    std::fs::rename(&next, &exe).map_err(|_| cannot(&p.to))?;
+    // a virus scanner may read a program that was just written or just ended
+    crate::update::swap(&exe, &me, 100).map_err(|e| {
+        log(&format!("setup, {}: {e}", exe.display()));
+        cannot(&p.to)
+    })?;
     let text = exe.display().to_string();
     if let Some(l) = shortcut(false) {
         link(&l, &exe, "")?;
@@ -144,7 +141,7 @@ pub fn start(exe: &Path, modules: &[Helper]) -> Result<()> {
 /// Without a window, for WinGet and people with many PCs.
 pub fn quiet(args: &[String]) -> Result<()> {
     let p = Plan::read(args)?;
-    let exe = put(&p)?;
+    let exe = put(&p).inspect_err(|e| log(&format!("setup: {e:#}")))?;
     start(&exe, &p.modules)
 }
 
@@ -220,7 +217,7 @@ pub fn leave(keep: bool) -> Result<()> {
         // an exe that runs can be moved, so its folder can go. Windows clears the temporary folder by itself
         let exe = d.join("gyre.exe");
         let away = std::env::temp_dir().join(format!("gyre-removed-{}.exe", std::process::id()));
-        if std::fs::rename(&exe, away).is_err() {
+        if crate::update::moved(&exe, &away, 30).is_err() {
             let _ = std::fs::remove_file(&exe);
         }
         for f in ["gyre.old", "gyre.new"] {

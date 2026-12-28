@@ -6,7 +6,11 @@ $env:GYRE_WARP = "1" # there is no graphics card
 $Folder = (Resolve-Path $Folder).Path
 
 function Test-That([string]$what, [bool]$ok) {
-    if (-not $ok) { throw "NOT: $what" }
+    if (-not $ok) {
+        # what Gyre itself wrote down about it
+        Get-ChildItem "$env:APPDATA\Gyre*" -Recurse -Filter problems.txt -ErrorAction SilentlyContinue | Get-Content -Tail 20 | Write-Host
+        throw "NOT: $what"
+    }
     Write-Host "ok  $what"
 }
 function Invoke-Program([string]$exe, [string[]]$with, [int]$seconds = 60) {
@@ -54,6 +58,15 @@ Test-That "and no longer starts with Windows" (-not (Get-ItemProperty $run).Gyre
 Test-That "but keeps its place on the desktop" (Test-Path $desktop)
 Start-Sleep 6
 Test-That "it runs again" ((Get-Running $exe).Count -eq 1)
+$held = [IO.File]::Open($exe, "Open", "Read", "Read") # as a virus scanner does
+$p = Start-Process $setup -ArgumentList "/S", "/DIR=$to", "/NOSTART" -PassThru
+$null = $p.Handle
+Start-Sleep 1
+$held.Close()
+Test-That "it waits for a virus scanner" ($p.WaitForExit(60000) -and $p.ExitCode -eq 0)
+Test-Version $exe
+Start-Sleep 6
+Test-That "it still runs" ((Get-Running $exe).Count -eq 1)
 $code = Invoke-Program $exe "--uninstall", "/S"
 Test-That "it removes itself" ($code -eq 0)
 Test-That "nothing is left" (-not ((Test-Path $to) -or (Test-Path $list) -or (Test-Path -LiteralPath $menu) -or (Test-Path $start) -or (Test-Path $desktop)))
