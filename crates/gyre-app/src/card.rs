@@ -173,6 +173,7 @@ impl Card {
             About::Message(n) => Face { waits: true, ..end(n.title.clone(), n.start(), "Read") },
             About::Update => match update::state() {
                 update::State::Ready(v, _) => Face { waits: true, ..end(format!("Gyre {v}"), "is ready".into(), "Restart") },
+                update::State::Restarting => Face { title: update::RESTART_TITLE.into(), note: update::RESTART_NOTE.into(), button: "", ended: false, fraction: 0.0, waits: true },
                 update::State::Getting(v, f) => Face { title: format!("Gyre {v}"), note: format!("{}, {:.0}%", tr("getting it"), f * 100.0), button: "Hide", ended: false, fraction: f, waits: true },
                 update::State::Found(v) => Face { waits: true, ..end(format!("Gyre {v}"), "is here".into(), "Get it") },
                 update::State::Failed(e) => end("No update".into(), e, "Close"),
@@ -196,7 +197,12 @@ impl Card {
         }
     }
 
+    fn restarting(&self) -> bool {
+        matches!(self.about, About::Update) && matches!(update::state(), update::State::Restarting)
+    }
+
     pub fn click(&mut self) {
+        if self.restarting() { return; }
         if !self.over(self.button()) {
             // beside the button: what is new in it, or simply go away
             match &self.about {
@@ -211,6 +217,7 @@ impl Card {
     }
 
     fn activate(&mut self) {
+        if self.restarting() { return; }
         // the key goes down at once and comes back up by itself
         self.keys.springs.insert(1, Spring::at(1.0));
         match &self.about {
@@ -244,7 +251,7 @@ impl Card {
     }
 
     pub fn is_update(&self) -> bool {
-        matches!(self.about, About::Update)
+        matches!(self.about, About::Update) && !self.leaving
     }
     /// Nothing is lost when this card goes: the next start shows it again.
     pub fn can_go(&self) -> bool {
@@ -253,6 +260,7 @@ impl Card {
 
     /// Pressed with the right button: go away. Work goes on.
     pub fn dismiss(&mut self) {
+        if self.restarting() { return; }
         if let About::Message(n) = &self.about { crate::notes::was_read(&n.id); }
         self.leaving = true;
     }
@@ -325,7 +333,11 @@ impl Card {
 
         let skin = &dress.skin;
         let (ink, paper) = if desk::high_contrast() { desk::system_colours() } else { (skin.page.ink, skin.page.paper) };
-        self.key = (text.line(&tr(face.button), crate::text::FALLBACK, 14.0 * s, 620.0, W * s, false)?.w / s + 30.0).clamp(78.0, W * 0.5);
+        self.key = if face.button.is_empty() {
+            0.0
+        } else {
+            (text.line(&tr(face.button), crate::text::FALLBACK, 14.0 * s, 620.0, W * s, false)?.w / s + 30.0).clamp(78.0, W * 0.5)
+        };
         let b = self.button();
         let hover = self.over(b);
         let c = self.surface.canvas(gpu)?;
@@ -370,7 +382,11 @@ impl Card {
                 let (x, y, w) = (PAD + 20.0, PAD + H - 8.5, W - 40.0);
                 p.veil(crate::ui::area(x, y, w, 3.0 * seen), 0.0, 0.0);
                 p.fill(crate::ui::area(x, y, w, 3.0), 1.5, ink, 0.12);
-                if all > 0.002 { self.keys.filled(&p, crate::ui::area(x, y, w * all, 3.0)); }
+                if face.button.is_empty() {
+                    self.keys.activity(&p, crate::ui::area(x, y, w, 3.0), self.came.map_or(0.0, |t| t.elapsed().as_secs_f32()));
+                } else if all > 0.002 {
+                    self.keys.filled(&p, crate::ui::area(x, y, w * all, 3.0));
+                }
                 p.lift();
             }
             // the key, the same as in every window
@@ -379,7 +395,7 @@ impl Card {
             self.keys.input.at = if hover { ((b.left + b.right) / 2.0 / s, b.top / s) } else { (-1.0, -1.0) };
             let a = crate::ui::area(b.left / s, b.top / s, (b.right - b.left) / s, (b.bottom - b.top) / s);
             self.keys.told.clear();
-            self.keys.button(&p, 1, a, face.button, face.ended as i32 as f32, ink, paper);
+            if !face.button.is_empty() { self.keys.button(&p, 1, a, face.button, face.ended as i32 as f32, ink, paper); }
             gpu.d2d.EndDraw(None, None)?;
             gpu.d2d.SetTarget(None);
             if crate::speak::on() {

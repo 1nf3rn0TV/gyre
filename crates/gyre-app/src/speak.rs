@@ -438,6 +438,12 @@ pub fn wheel(h: HWND, slices: &[(String, String)], middle: &str, side: f32) {
 /// A card in the corner: its words, read out when it comes and when the work is done, and its button.
 pub fn card(h: HWND, words: &str, ended: bool, button: &str, at: Area, scale: f32) {
     if !on() { return; }
+    if button.is_empty() {
+        // The restart notice replaces the button. Announce it once, without an empty control.
+        let text = read(words, area(0.0, 0.0, at.x, at.y + at.h), scale, Live::Polite);
+        pass(h, vec![(NodeId(5), text)], vec![], ROOT);
+        return;
+    }
     let first = !VOICES.with_borrow(|v| v.get(&(h.0 as isize)).is_some_and(|v| v.told.is_some()));
     let text = read(words, area(0.0, 0.0, at.x, at.y + at.h), scale, if first || ended { Live::Polite } else { Live::Off });
     let key_ = node(&Said { id: Some(1), kind: Some(Kind::Press), name: button.into(), live: false, area: at, place: 0, how: "" }, scale);

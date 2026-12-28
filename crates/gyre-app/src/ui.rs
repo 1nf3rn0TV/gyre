@@ -1410,6 +1410,12 @@ impl Ui {
         (b, of(ink, t.text), click)
     }
 
+    /// Work with no known percentage. The light travels gently between the ends.
+    pub fn activity(&self, p: &Pen, a: Area, time: f32) {
+        let t = if self.still { 0.5 } else { 0.5 - 0.5 * (time * 4.2).cos() };
+        let w = a.w * 0.28;
+        self.filled(p, area(a.x + (a.w - w) * t, a.y, w, a.h));
+    }
     /// A piece of a line that fills, in the colour of the accent.
     pub fn filled(&self, p: &Pen, a: Area) {
         p.wash(a, a.h / 2.0, true, &[(0.0, mix(self.tone.mark, self.tone.deep, 0.62), 1.0), (1.0, self.tone.mark, 1.0)]);

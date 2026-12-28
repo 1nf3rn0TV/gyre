@@ -304,16 +304,24 @@ impl Panel for News {
         ui.end_scroll(&p);
         // what can be done with it: the main key on the right, as in every other window
         let state = update::state();
-        let main = match &state { update::State::Ready(..) => "Restart Gyre", update::State::Found(_) => "Get it", _ => "Got it" };
-        let bw = p.wide(main, 14.0, 620.0) + 48.0;
         let mut done = esc;
-        if ui.button(&p, 1, area(w - x - bw, h - 60.0, bw, 42.0), main, 1.0, ink, paper) {
-            match state { update::State::Ready(..) => app::send(Event::Restart(false)), update::State::Found(_) => update::take(), _ => done = true }
+        if matches!(state, update::State::Restarting) {
+            p.say(update::RESTART_TITLE, FALLBACK, 15.0, 620.0, x, h - 68.0, room, false, ink, 1.0);
+            p.say(update::RESTART_NOTE, FALLBACK, 13.5, 400.0, x, h - 46.0, room, false, ink, 0.82);
+            let line = area(x, h - 17.0, room, 3.0);
+            p.fill(line, 1.5, ink, 0.12);
+            ui.activity(&p, line, time);
+        } else {
+            let main = match &state { update::State::Ready(..) => "Restart Gyre", update::State::Found(_) => "Get it", _ => "Got it" };
+            let bw = p.wide(main, 14.0, 620.0) + 48.0;
+            if ui.button(&p, 1, area(w - x - bw, h - 60.0, bw, 42.0), main, 1.0, ink, paper) {
+                match state { update::State::Ready(..) => app::send(Event::Restart(false)), update::State::Found(_) => update::take(), _ => done = true }
+            }
+            let bw = p.wide("All versions", 14.0, 620.0) + 40.0;
+            if ui.button(&p, 5, area(x, h - 60.0, bw, 42.0), "All versions", 0.0, ink, paper) { shell::open(update::PAGE.trim_end_matches("/latest")); }
         }
-        let bw = p.wide("All versions", 14.0, 620.0) + 40.0;
-        if ui.button(&p, 5, area(x, h - 60.0, bw, 42.0), "All versions", 0.0, ink, paper) { shell::open(update::PAGE.trim_end_matches("/latest")); }
         self.win.end(gpu)?;
-        self.win.lively = !self.wheel.still || self.pictures.busy() || update::fetched() == update::Fetch::Busy;
+        self.win.lively = !self.wheel.still || matches!(state, update::State::Restarting) || self.pictures.busy() || update::fetched() == update::Fetch::Busy;
         if done { app::send(Event::Closed(self.win.hwnd.0 as isize)); }
         Ok(())
     }

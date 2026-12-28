@@ -114,7 +114,7 @@ fn main() {
         Some("--open") => app::run(args[1..].iter().map(std::path::PathBuf::from).collect(), true),
         Some("--again") => {
             // started by a Gyre that is closing: wait until it is gone
-            std::thread::sleep(std::time::Duration::from_millis(1200));
+            update::wait_for_exit(args.get(1), 1200);
             if setup::fleeting() { app::run_alone(app::Alone::Setup) } else { app::run(vec![], true) }
         }
         a => app::run(vec![], a == Some("--quiet") || a.is_none() && package::with_windows()),

@@ -133,6 +133,13 @@ impl Surface {
         Ok(())
     }
 
+    /// Fade even a resting window, without waiting for another rendered frame.
+    pub fn fade_out(&mut self, secs: f32) -> Result<()> {
+        self.slide((0.0, 0.0), (1.0, 0.0), secs, |u| u * u * (3.0 - 2.0 * u))?;
+        unsafe { self.comp.Commit()?; }
+        Ok(())
+    }
+
     pub fn present(&self) -> Result<()> {
         unsafe {
             self.swap.Present(1, DXGI_PRESENT(0)).ok()?;

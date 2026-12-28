@@ -29,6 +29,8 @@ pub enum State {
     Getting(String, f32),
     /// It is on this PC and was tried: the next start is the new one.
     Ready(String, PathBuf),
+    /// The installer owns the files. A second click must not start another swap.
+    Restarting,
     Failed(String),
 }
 
@@ -52,6 +54,7 @@ pub fn words() -> Option<String> {
         State::Found(v) => format!("Gyre {v} is here"),
         State::Getting(v, f) => format!("Fetching Gyre {v}, {:.0}%", f * 100.0),
         State::Ready(v, _) => format!("Gyre {v} is ready"),
+        State::Restarting => RESTART_TITLE.into(),
         State::Failed(e) => format!("No update: {e}"),
     })
 }
@@ -147,7 +150,7 @@ pub fn look(asked: bool) {
     } else if crate::package::is() {
         // the Store brings new versions, and Windows would not let Gyre change its own files
         if asked { shell::open("ms-windows-store://downloadsandupdates"); }
-    } else if !matches!(state(), State::Ready(..)) {
+    } else if !matches!(state(), State::Ready(..) | State::Restarting) {
         if asked {
             set(State::Looking);
         }
@@ -294,27 +297,77 @@ fn from_msi() -> bool {
     std::env::current_exe().is_ok_and(|e| e.parent().is_some_and(|p| p == Path::new(d.trim_end_matches('\\'))))
 }
 
+pub const RESTART_TITLE: &str = "Updating Gyre…";
+pub const RESTART_NOTE: &str = "Gyre will restart automatically.";
+const READ_TIME: Duration = Duration::from_millis(1350);
+
+/// Only one caller can take the downloaded file. Keep its identity for a retry.
+fn claim_restart(now: &mut State) -> Option<(String, PathBuf)> {
+    let State::Ready(v, file) = now else { return None };
+    let ready = (v.clone(), file.clone());
+    *now = State::Restarting;
+    Some(ready)
+}
+
+/// Called on the window thread. Keep it free to paint and take messages even if a scanner
+/// holds the executable for a few seconds. Only the worker waits for the notice to be readable.
+pub fn restart(calm: bool) -> Result<()> {
+    let Some((v, file)) = claim_restart(&mut NOW.lock().unwrap_or_else(|e| e.into_inner())) else { return Ok(()) };
+    crate::app::wake();
+    let ready = State::Ready(v.clone(), file.clone());
+    let began = std::time::Instant::now();
+    let worker = std::thread::Builder::new().name("gyre-update".into()).spawn(move || {
+        let start = || -> Result<()> {
+            if let Some(exe) = install(&v, &file)? {
+                std::process::Command::new(exe).arg("--again").arg(std::process::id().to_string()).spawn()
+                    .context("Gyre could not start the new version")?;
+            }
+            Ok(())
+        };
+        match start() {
+            Ok(()) => {
+                if !calm {
+                    std::thread::sleep(READ_TIME.saturating_sub(began.elapsed()));
+                }
+                hand(Event::FinishRestart);
+            }
+            Err(e) => {
+                // Keep the downloaded file and let the person try again.
+                set(State::Ready(v, file));
+                crate::app::log(&format!("no update: {e:#}"));
+                if !calm || failed_quietly() {
+                    hand(Event::Tell("Gyre is still open".into(), "Try Restart again shortly.".into()));
+                }
+            }
+        }
+    });
+    if let Err(e) = worker {
+        set(ready);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 /// Put the new one in place. Answers with what to start, unless something else will start it.
-pub fn install() -> Result<Option<PathBuf>> {
-    let State::Ready(v, file) = state() else { bail!("There is no new version yet") };
+fn install(v: &str, file: &Path) -> Result<Option<PathBuf>> {
     let exe = std::env::current_exe()?;
     if from_msi() {
         // this exe is about to be replaced, so a copy of it waits for the end
         let helper = dir().join("helper.exe");
         std::fs::copy(&exe, &helper)?;
-        std::process::Command::new(helper).arg("--after-msi").arg(&file).arg(&exe).spawn()?;
+        std::process::Command::new(helper).arg("--after-msi").arg(file).arg(&exe).arg(std::process::id().to_string()).spawn()?;
         return Ok(None);
     }
-    swap(&exe, &file, 20).map_err(|e| anyhow!("Gyre could not write to its folder. Get the new version from the website. ({e})"))?;
-    crate::setup::is_now(&v);
-    set(State::Quiet);
+    swap(&exe, file, 20).map_err(|e| anyhow!("Gyre could not write to its folder. Get the new version from the website. ({e})"))?;
+    crate::setup::is_now(v);
     Ok(Some(exe))
 }
 
 /// Gyre is closing anyway, so its next start can be the new one.
 pub fn on_the_way_out() {
+    let State::Ready(v, file) = state() else { return };
     if !from_msi() {
-        if let Err(e) = install() {
+        if let Err(e) = install(&v, &file) {
             crate::app::log(&format!("no update: {e:#}"));
         }
     }
@@ -356,13 +409,30 @@ pub fn failed_quietly() -> bool {
     QUIET_TRIES.fetch_add(1, Relaxed) + 1 == ENOUGH
 }
 
-/// The copy that waits for Windows Installer: `--after-msi <msi> <exe>`.
+/// The new process can start loading while the old windows fade. Wait for their owner
+/// to release the single-instance lock, without adding a fixed gap after the fade.
+/// Older versions did not supply their process ID.
+pub fn wait_for_exit(pid: Option<&String>, legacy_ms: u64) {
+    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    let Some(pid) = pid.and_then(|s| s.parse::<u32>().ok()) else {
+        std::thread::sleep(Duration::from_millis(legacy_ms));
+        return;
+    };
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(h, 30_000);
+            let _ = windows::Win32::Foundation::CloseHandle(h);
+        }
+    }
+}
+
+/// The copy that waits for Windows Installer: `--after-msi <msi> <exe> [pid]`.
 pub fn after_msi(args: &[String]) -> Result<()> {
-    let [msi, exe] = args else { bail!("--after-msi <msi> <exe>") };
-    // the Gyre that started this has to be gone first
-    std::thread::sleep(Duration::from_millis(1500));
+    let [msi, exe, rest @ ..] = args else { bail!("--after-msi <msi> <exe> [pid]") };
+    wait_for_exit(rest.first(), 1500);
     let done = std::process::Command::new("msiexec.exe").arg("/i").arg(msi).args(["/passive", "/norestart"]).status()?;
-    std::process::Command::new(exe).arg("--again").spawn()?;
+    // The old instance was already gone before Windows Installer started.
+    std::process::Command::new(exe).arg("--again").arg(std::process::id().to_string()).spawn()?;
     if !done.success() {
         bail!("Windows Installer answered {done}");
     }
@@ -381,6 +451,20 @@ pub fn whats_new(seen: &str) -> (Vec<Note>, Vec<Note>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_ready_update_can_restart_and_its_file_can_be_retried() {
+        let mut now = State::Getting("2.0.0".into(), 0.9);
+        assert!(claim_restart(&mut now).is_none());
+        assert!(matches!(now, State::Getting(..)));
+        let file = PathBuf::from("updates/gyre-2.0.0.exe");
+        now = State::Ready("2.0.0".into(), file.clone());
+        let (version, path) = claim_restart(&mut now).unwrap();
+        assert_eq!(now, State::Restarting);
+        assert!(claim_restart(&mut now).is_none(), "second click while swapping");
+        now = State::Ready(version, path);
+        assert_eq!(claim_restart(&mut now), Some(("2.0.0".into(), file)));
+    }
 
     #[test]
     fn an_update_is_only_taken_from_the_releases_of_gyre() {

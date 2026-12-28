@@ -60,6 +60,8 @@ const DO: &str = "\u{1}do ";
 const GO: &str = "\u{1}go ";
 /// Explorer starts Gyre once per file. Files that arrive this close together belong together.
 const TOGETHER: Duration = Duration::from_millis(180);
+const RESTART_TIMER: usize = 8;
+const FADE_MS: u32 = 320;
 
 pub enum Event {
     /// Words for this device, its number and its name.
@@ -130,6 +132,8 @@ pub enum Event {
     Update,
     /// Go over to the new version. True when nobody asked: then only while Gyre has nothing to do.
     Restart(bool),
+    /// The replacement is running and waiting for our windows to close.
+    FinishRestart,
     /// A message from the maker, as a card.
     Message(Box<Note>),
     /// The same in a window.
@@ -210,6 +214,10 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     match m {
         hook::WM_APP_TYPED => send(Event::Typed(wp.0 as u16, lp.0 as u32)),
         WM_HOTKEY => send(Event::Hotkey),
+        WM_TIMER if wp.0 == RESTART_TIMER => {
+            let _ = KillTimer(Some(h), RESTART_TIMER);
+            let _ = DestroyWindow(h);
+        }
         WM_TIMER => while_moving(None),
         hook::WM_APP_WHEEL_KEY => send(Event::Key(wp.0)),
         hook::WM_APP_DRAG_END => send(Event::Up),
@@ -532,7 +540,7 @@ impl App {
                     Ok(what) => self.tell("Undone", &what)?,
                     Err(e) => self.tell("Nothing changed", &jobs::plain(&e))?,
                 },
-                Some(shell::Pick::Quit) => unsafe { DestroyWindow(self.main)? },
+                Some(shell::Pick::Quit) => send(Event::Quit),
                 None => {}
             },
             Event::Heard(h, e) => {
@@ -644,18 +652,23 @@ impl App {
                 self.news(Of::Message(n), false)?;
             }
             Event::Restart(calm) => {
-                if calm && !self.at_rest() { return Ok(()); }
-                match update::install() {
-                    Ok(exe) => {
-                        if let Some(exe) = exe { std::process::Command::new(exe).arg("--again").spawn()?; }
-                        unsafe { DestroyWindow(self.main)? };
-                    }
-                    Err(e) => {
-                        log(&format!("no update: {e:#}"));
-                        if !calm || update::failed_quietly() { self.tell("No update", &jobs::plain(&e))?; }
-                    }
+                if (calm && !self.at_rest()) || !matches!(update::state(), update::State::Ready(..)) {
+                    return Ok(());
+                }
+                if !calm && !self.cards.iter().any(Card::is_update) {
+                    self.card(About::Update)?;
+                }
+                if let Err(e) = update::restart(calm) {
+                    self.tell("Could not restart Gyre", &jobs::plain(&e))?;
+                }
+                // A window with reduced motion may be asleep when the card was clicked.
+                for p in &mut self.panels {
+                    if p.news().is_some() { p.win().stir(); }
                 }
             }
+            Event::FinishRestart => self.finish_restart()?,
+            // Never interrupt the worker between renaming the old file and moving the new one.
+            Event::Quit if matches!(update::state(), update::State::Restarting) => {}
             Event::Quit => unsafe { DestroyWindow(self.main)? },
             Event::CardAway(h) => {
                 if let Some(c) = self.cards.iter_mut().find(|c| c.hwnd.0 as isize == h) { c.dismiss(); }
@@ -1092,6 +1105,27 @@ impl App {
         Ok(())
     }
 
+    /// Let Windows finish the fade while the message loop stays responsive.
+    fn finish_restart(&mut self) -> Result<()> {
+        if !crate::overlay::no_motion() {
+            let mut shown = false;
+            let mut fade = |s: &mut crate::surface::Surface| {
+                if s.fade_out(FADE_MS as f32 / 1000.0).is_ok() { shown = true; }
+            };
+            for c in &mut self.cards { if !c.leaves() { fade(&mut c.surface); } }
+            if let Some(s) = self.studio.as_mut().filter(|s| s.visible()) { fade(&mut s.surface); }
+            for p in &mut self.panels {
+                let w = p.win();
+                if w.visible() { fade(&mut w.surface); }
+            }
+            if shown && unsafe { SetTimer(Some(self.main), RESTART_TIMER, FADE_MS, None) } != 0 {
+                return Ok(());
+            }
+        }
+        unsafe { DestroyWindow(self.main)? };
+        Ok(())
+    }
+
     /// Nothing is open and nothing is being worked on.
     fn at_rest(&self) -> bool {
         self.overlay.on == On::Hidden && self.panels.iter().all(|p| p.note().is_some()) && self.waited.is_none() && self.cards.iter().all(Card::can_go) && !self.studio.as_ref().is_some_and(|s| s.visible()) && !jobs::busy() && !crate::loads::busy() && !crate::devices::busy()
@@ -1108,7 +1142,10 @@ impl App {
         }
         let mut p = News::new(&self.gpu, of, calm)?;
         if !calm { return self.open(p); }
-        // it came by itself, so whoever is typing goes on typing
+        // It came by itself, so whoever is typing goes on typing. Ease back in after the update.
+        if !crate::overlay::no_motion() {
+            let _ = p.win().surface.slide((0.0, 0.0), (0.0, 1.0), 0.26, |u| 1.0 - (1.0 - u).powi(3));
+        }
         p.frame(&self.gpu, &self.text, &self.dress)?;
         unsafe { let _ = ShowWindow(p.win().hwnd, SW_SHOWNOACTIVATE); }
         self.panels.push(Box::new(p));
