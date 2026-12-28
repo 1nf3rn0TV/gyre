@@ -85,6 +85,12 @@ async function make() {
 
   writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
   writeFileSync('dist/.nojekyll', '');
+
+  // Serve the Discord challenge as plain text on the custom domain only.
+  if (process.env.GYRE_FORWARD !== '1') {
+    cpSync('verification/discord', 'dist/.well-known/discord');
+    writeFileSync('dist/_headers', '/.well-known/discord\n  Content-Type: text/plain; charset=utf-8\n  Cache-Control: no-store\n');
+  }
   links(pages.length + 5);
   // Only the old GitHub Pages site forwards. Keep JSON, pictures and workshop files for earlier app builds.
   if (process.env.GYRE_FORWARD === '1') {

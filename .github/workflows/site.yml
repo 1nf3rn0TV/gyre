@@ -70,6 +70,8 @@ jobs:
         with:
           name: live
           path: site/live
+          # Keep the generated .well-known directory for domain verification.
+          include-hidden-files: true
           if-no-files-found: error
       - name: Build the old address, which only forwards
         working-directory: site
