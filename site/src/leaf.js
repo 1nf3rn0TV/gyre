@@ -26,7 +26,14 @@ export async function leaf(box, grid, { load, shown = () => {}, say = () => {}, 
     shown(now);
   };
   const ahead = (card) => { load(card.dataset.id).catch(() => {}); };
-  const beside = (by) => cards[(cards.indexOf(now) + by + cards.length) % cards.length];
+  grid.addEventListener('filter', glide);
+  const beside = (by) => {
+    const visible = cards.filter((card) => !card.hidden);
+    if (!visible.length) return now;
+    const i = visible.indexOf(now);
+    if (i < 0) return by > 0 ? visible[0] : visible.at(-1);
+    return visible[(i + by + visible.length) % visible.length];
+  };
   const pick = async (card, up = true) => {
     if (up && box.getBoundingClientRect().top < 0) lenis.scrollTo(box, { offset: -96, duration: 1.3 });
     if (card === now) return;

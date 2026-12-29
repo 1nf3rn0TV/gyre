@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Clous de Paris Dial"
+author = "Antigravity Swarm"
+about = "A silver and anthracite watch dial with fine guilloche, slim baton markers and a sapphire blue selection."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.635
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#eaedf3"
+paper = "#12161e"
+font = "Segoe UI Variable Display, Georgia"
+
+[vars]
+accent = { kind = "color", label = "Sapphire blue", value = "#1f5cc8" }
+dial_col = { kind = "color", label = "Silver dial", value = "#dce1e8" }
+anthracite_col = { kind = "color", label = "Anthracite", value = "#1e232c" }
+text = { kind = "color", label = "Text", value = "#121720" }
+text_picked = { kind = "color", label = "Picked text", value = "#f7faff" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f5fa" }
+hobnail_depth = { kind = "number", label = "Guilloche depth", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+hobnail_scale = { kind = "number", label = "Hobnail density", value = 1.0, min = 0.6, max = 1.6, step = 0.05 }
+flinque_sheen = { kind = "toggle", label = "Flinque sheen", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Georgia" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.05 }

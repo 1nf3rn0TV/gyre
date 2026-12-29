@@ -293,6 +293,13 @@ a.solid { text-decoration: none; }
 .mosaic a:hover { border-color: rgba(255, 255, 255, .5); } .mosaic a:hover img { transform: scale(1.06); }
 main[data-page=workshop] > section:nth-child(2) { padding-block: 0; }
 main[data-page=workshop] > section:nth-child(3) { padding-top: 30px; }
+.shop-search { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin: 0 9px 16px; }
+.shop-search input[type=search] { flex: 1 1 310px; max-width: 520px; min-width: 0; padding: 10px 18px; border: 1px solid var(--line); background: rgba(255,255,255,.06); border-radius: 24px; color: var(--white); }
+.shop-search input::placeholder { color: var(--soft); }
+.shop-search label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.shop-search input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
+.shop-search output { color: var(--soft); margin-left: auto; font-variant-numeric: tabular-nums; }
+.gallery > button[hidden] { display: none; }
 .gallery { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .gallery > :not(.glider) { position: relative; display: grid; align-content: start; gap: 2px; padding: 9px 9px 15px; border-radius: 24px; text-align: left; text-decoration: none; color: var(--soft); }
 .gallery img { width: 100%; height: auto; border-radius: 16px; transition: transform .6s var(--in); }

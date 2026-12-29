@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Travertine Sundial"
+author = "Antigravity Swarm"
+about = "Honed travertine-ivory horizontal sundial with engraved radial hour rays and a sharp triangular bronze gnomon shadow sweeping toward mouse and pick."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.695
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#231a11"
+paper = "#eae2d3"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Sun bronze", value = "#c6822b" }
+stone_col = { kind = "color", label = "Travertine stone", value = "#ede5d5" }
+bronze_col = { kind = "color", label = "Patinated bronze", value = "#4a3826" }
+text = { kind = "color", label = "Text", value = "#231a11" }
+text_picked = { kind = "color", label = "Picked text", value = "#1a1108" }
+text_center = { kind = "color", label = "Centre text", value = "#221910" }
+shadow_depth = { kind = "number", label = "Gnomon shadow", value = 0.85, min = 0.2, max = 1.4, step = 0.05 }
+vein_grain = { kind = "number", label = "Travertine grain", value = 0.70, min = 0.0, max = 1.5, step = 0.05 }
+show_ticks = { kind = "toggle", label = "Chapter ticks", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 226, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.55, min = 0.0, max = 3.0, step = 0.05 }

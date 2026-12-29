@@ -40,7 +40,7 @@ async function make() {
 
   // the app reads these too: the list of the workshop, its skins, and the messages from the maker
   cpSync('data/workshop', 'dist/workshop', { recursive: true });
-  const shop = JSON.parse(readFileSync('data/workshop/index.json', 'utf8')).skins.sort((a, b) => b.added.localeCompare(a.added) || a.name.localeCompare(b.name));
+  const shop = JSON.parse(readFileSync('data/workshop/index.json', 'utf8')).skins;
   const news = notes();
   writeFileSync('dist/news.json', JSON.stringify(messages(news)));
   if (existsSync('../news')) cpSync('../news', 'dist/news', { recursive: true, filter: (f) => !f.endsWith('.md') });

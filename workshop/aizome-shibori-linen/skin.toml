@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Aizome Shibori Linen"
+author = "Antigravity Swarm"
+about = "Hand-dyed deep indigo aizome cotton with crisp kanoko and arashi resist-dye ripples along the outer margin and a moonlit-cobalt picked wedge."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#ebf1fa"
+paper = "#0a1324"
+font = "Segoe UI Variable Display, Yu Gothic UI, Georgia"
+
+[vars]
+accent = { kind = "color", label = "Moonlit cobalt", value = "#265ca8" }
+indigo_col = { kind = "color", label = "Aizome indigo", value = "#14284e" }
+resist_col = { kind = "color", label = "Shibori white", value = "#e6edf5" }
+text = { kind = "color", label = "Text", value = "#f2f6fc" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f5f8fd" }
+shibori_amt = { kind = "number", label = "Shibori motif", value = 1.0, min = 0.0, max = 1.5, step = 0.05 }
+linen_weave = { kind = "toggle", label = "Linen weave", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Yu Gothic UI, Georgia" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 500, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 222, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

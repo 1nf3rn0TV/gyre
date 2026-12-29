@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "AxiDraw Plotter Card"
+author = "Antigravity Swarm"
+about = "Archival off-white Bristol drafting card plotted with razor-crisp cobalt parallel hatching bays and vermilion cross-hatching on the picked slice."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.678
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#162954"
+paper = "#ebe6da"
+font = "Consolas, Bahnschrift, Segoe UI Variable Text"
+
+[vars]
+accent = { kind = "color", label = "Vermilion pen", value = "#d63822" }
+card_col = { kind = "color", label = "Bristol card", value = "#f4f0e6" }
+cobalt_col = { kind = "color", label = "Cobalt pen", value = "#1a4aa8" }
+text = { kind = "color", label = "Text", value = "#142754" }
+text_picked = { kind = "color", label = "Picked text", value = "#8c180a" }
+text_center = { kind = "color", label = "Centre text", value = "#132347" }
+hatch_freq = { kind = "number", label = "Hatch density", value = 1.0, min = 0.5, max = 1.8 }
+paper_tooth = { kind = "number", label = "Paper tooth", value = 0.65, min = 0.0, max = 1.5 }
+reg_marks = { kind = "toggle", label = "Plotter crop marks", value = true }
+font = { kind = "font", label = "Font", value = "Consolas, Bahnschrift, Segoe UI Variable Text" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 226, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0 }

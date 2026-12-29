@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Savile Row Herringbone"
+author = "Antigravity Swarm"
+about = "Architectural charcoal-and-cream micro-herringbone tailored wool framed in dark satin piping with an oxblood silk lining flash."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.695
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#f2ece0"
+paper = "#121418"
+font = "Georgia, Cambria, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Oxblood silk", value = "#84192b" }
+wool_dark = { kind = "color", label = "Charcoal wool", value = "#202227" }
+wool_cream = { kind = "color", label = "Cream thread", value = "#8a8579" }
+text = { kind = "color", label = "Text", value = "#f7f2e7" }
+text_picked = { kind = "color", label = "Picked text", value = "#fcf4e8" }
+text_center = { kind = "color", label = "Centre text", value = "#f7f2e7" }
+weave_scale = { kind = "number", label = "Weave scale", value = 1.0, min = 0.6, max = 1.6, step = 0.05 }
+silk_sheen = { kind = "toggle", label = "Silk sheen", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

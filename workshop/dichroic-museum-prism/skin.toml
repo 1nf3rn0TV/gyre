@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Dichroic Museum Prism"
+author = "Antigravity Swarm"
+about = "Bevelled glass prisms shift from cyan through magenta to amber as the pointer moves over dark frosted glass."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.70
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#edf2fa"
+paper = "#0a0d14"
+font = "Bahnschrift, Segoe UI Variable Display, Segoe UI"
+
+[vars]
+accent = { kind = "color", label = "Dichroic cyan", value = "#18dcf5" }
+magenta_col = { kind = "color", label = "Dichroic magenta", value = "#e62eb8" }
+amber_col = { kind = "color", label = "Dichroic amber", value = "#ffa826" }
+frost_base = { kind = "color", label = "Frosted backing", value = "#0e121a" }
+text = { kind = "color", label = "Text", value = "#e8effa" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f8ff" }
+dich_shift = { kind = "number", label = "Spectral shift", value = 1.0, min = 0.0, max = 2.0, step = 0.05 }
+prism_bevel = { kind = "toggle", label = "Chamfer bevels", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display, Segoe UI" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11.0, max = 24.0, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550.0, min = 300.0, max = 900.0, step = 50.0 }
+size = { kind = "number", label = "Wheel size", value = 225.0, min = 140.0, max = 300.0, step = 5.0 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.1 }

@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Magnetic Dipole Field"
+author = "Antigravity Swarm"
+about = "Matte-charcoal scientific instrument plate with silver dipole magnetic field lines bending toward the cursor and mint flux lock."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#e6edf2"
+paper = "#12151a"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Electric mint", value = "#4ae8b4" }
+plate_col = { kind = "color", label = "Matte charcoal", value = "#181c22" }
+silver_line = { kind = "color", label = "Field silver", value = "#d0dae6" }
+text = { kind = "color", label = "Text", value = "#edf2f6" }
+text_picked = { kind = "color", label = "Picked text", value = "#0b1915" }
+text_center = { kind = "color", label = "Centre text", value = "#f0f5f8" }
+field_density = { kind = "number", label = "Field lines", value = 1.0, min = 0.4, max = 1.8, step = 0.05 }
+flux_strength = { kind = "number", label = "Mouse bend", value = 1.0, min = 0.0, max = 1.8, step = 0.05 }
+filings_fx = { kind = "toggle", label = "Iron filings", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 228, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.65, min = 0.0, max = 3.0, step = 0.05 }

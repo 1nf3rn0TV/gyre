@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Nordic Bentwood Birch"
+author = "Antigravity Swarm"
+about = "Sinuous Alvar Aalto laminated-birch rim framing frosted smoky-grey glass over desktop with understated glacial-ice blue hover glow."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.3142
+
+[page]
+ink = "#ebf0f5"
+paper = "#161a1f"
+font = "Segoe UI Variable Display, Bahnschrift"
+
+[vars]
+accent = { kind = "color", label = "Glacial ice", value = "#7dc4e4" }
+birch_col = { kind = "color", label = "Laminated birch", value = "#dfc39b" }
+smoke_col = { kind = "color", label = "Smoked glass", value = "#242a31" }
+text = { kind = "color", label = "Text", value = "#f0f4f8" }
+text_picked = { kind = "color", label = "Picked text", value = "#e6f6ff" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f6fa" }
+wave_amp = { kind = "number", label = "Savoy contour", value = 1.0, min = 0.0, max = 1.4, step = 0.05 }
+frost_amount = { kind = "number", label = "Glass frost", value = 0.85, min = 0.2, max = 1.5, step = 0.05 }
+ply_lines = { kind = "toggle", label = "Birch plies", value = true }
+font = { kind = "font", label = "Font", value = "Segoe UI Variable Display, Bahnschrift" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 500, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.1 }

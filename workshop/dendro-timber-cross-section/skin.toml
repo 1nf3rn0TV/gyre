@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Dendro Timber Cross-Section"
+author = "Antigravity Swarm"
+about = "Sanded pale-ash log cross-section with organic concentric growth rings, silky radial medullary rays, smooth dark walnut bark, and warm amber-oiled hover wood."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#efe2cc"
+paper = "#16110c"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Oiled amber", value = "#7d4212" }
+wood_col = { kind = "color", label = "Sanded ash", value = "#e7dbc2" }
+bark_col = { kind = "color", label = "Walnut bark", value = "#2a1f16" }
+text = { kind = "color", label = "Text", value = "#21170e" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff6e5" }
+text_center = { kind = "color", label = "Centre text", value = "#f7ebd5" }
+ring_density = { kind = "number", label = "Growth rings", value = 1.0, min = 0.5, max = 1.8, step = 0.05 }
+ray_sheen = { kind = "number", label = "Medullary rays", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+organic_bark = { kind = "toggle", label = "Organic contour", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Paper-Cut Shadowbox Tiers"
+author = "Antigravity Swarm"
+about = "Ivory, mist blue, slate and navy paper cast shadows on one another. The selected wedge rises above the stack."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.620
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#ede9dd"
+paper = "#121f33"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Top ivory", value = "#f2ede0" }
+mist_col = { kind = "color", label = "Mist blue", value = "#9ebbd2" }
+slate_col = { kind = "color", label = "Slate tier", value = "#2f4964" }
+navy_col = { kind = "color", label = "Deep navy", value = "#16263d" }
+text = { kind = "color", label = "Text", value = "#f5f2ea" }
+text_picked = { kind = "color", label = "Picked text", value = "#142238" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f1e8" }
+shadow_depth = { kind = "number", label = "Shadow depth", value = 1.0, min = 0.2, max = 1.5, step = 0.05 }
+paper_tooth = { kind = "number", label = "Paper tooth", value = 0.65, min = 0.0, max = 1.5, step = 0.05 }
+cut_highlights = { kind = "toggle", label = "Cut edge light", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 228, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

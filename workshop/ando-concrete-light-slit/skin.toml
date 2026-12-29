@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Ando Concrete Light Slit"
+author = "Antigravity Swarm"
+about = "Silk-smooth architectural cast concrete with formwork tie-hole dimples and a razor-sharp cruciform daylight beam into the picked sector."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.1745
+
+[page]
+ink = "#eae9e4"
+paper = "#141517"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Daylight beam", value = "#f5f1e4" }
+concrete_col = { kind = "color", label = "Cast concrete", value = "#3a3c3f" }
+shadow_col = { kind = "color", label = "Reveal shadow", value = "#1b1d1f" }
+text = { kind = "color", label = "Text", value = "#ecebe6" }
+text_picked = { kind = "color", label = "Picked text", value = "#16181a" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f3ee" }
+beam_intensity = { kind = "number", label = "Beam intensity", value = 1.0, min = 0.3, max = 1.5, step = 0.05 }
+formwork_depth = { kind = "number", label = "Formwork detail", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+tie_holes = { kind = "toggle", label = "Tie-hole dimples", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.6, min = 0.0, max = 3.0, step = 0.1 }

@@ -286,8 +286,14 @@ export const workshopPage = (shop) => ({
 <div class="play-tab" data-show><div class="play-vars" data-lenis-prevent></div></div>
 <div class="play-foot"><p class="play-note" role="status"></p><div class="play-keys"><a class="solid add-skin" href="gyre://skin/${shop[0].id}">Add to Gyre</a><button type="button" class="soft copy-skin"><span class="word">Copy skin</span></button><button type="button" class="soft play-reset"><span class="word">Reset</span></button></div></div>
 </div></div></section>
-<section class="wrap wide"><div class="gallery rise" role="group" aria-label="All skins">
-${shop.map((s, i) => `<button type="button" data-id="${s.id}" data-name="${safe(s.name)}" data-author="${safe(s.author)}" data-about="${safe(s.about)}" aria-pressed="${!i}"><img src="{root}workshop/${s.id}/preview.jpg" width="960" height="600" alt="" loading="lazy"><strong>${safe(s.name)}</strong><span>by ${safe(s.author)}</span></button>`).join('\n')}
+<section class="wrap wide">
+<div class="shop-search rise" role="search">
+<input type="search" aria-label="Search skins" placeholder="Search by name, author or style" autocomplete="off">
+<label><input type="checkbox"> Hide bundled skins</label>
+<output>${shop.length} skins</output>
+</div>
+<div class="gallery rise" role="group" aria-label="Workshop skins">
+${shop.map((s, i) => `<button type="button" data-id="${s.id}" data-name="${safe(s.name)}" data-author="${safe(s.author)}"${s.bundled ? ' data-bundled' : ''} data-about="${safe(s.about)}" aria-pressed="${!i}"><img src="{root}workshop/${s.id}/preview.jpg" width="960" height="600" alt="" loading="lazy"><strong>${safe(s.name)}</strong><span>by ${safe(s.author)}${s.bundled ? ' · Bundled' : ''}</span></button>`).join('\n')}
 <a href="{root}docs/share/">${icon('upload', 40)}<strong>Your skin here</strong><span>How to publish one</span></a>
 </div></section>`,
 });

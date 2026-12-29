@@ -271,7 +271,13 @@ def pictures(paper):
     for f in os.scandir(out):
         if f.name not in names: os.remove(f.path)
     for f in os.scandir(f"{ROOT}/workshop"):
-        if os.path.exists(f"{f.path}/skin.toml"): subprocess.run([GYRE, "--pack", f.path, f"{ROOT}/workshop"], check=True, env=ENV, stdout=subprocess.DEVNULL)
+        if not os.path.exists(f"{f.path}/meta.json"): continue
+        with open(f"{f.path}/meta.json", encoding="utf-8") as meta:
+            bundled = json.load(meta).get("bundled", False)
+        if bundled:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{TMP}/skins/{f.name}.png", "-vf", "scale=960:600:flags=lanczos", "-frames:v", "1", "-q:v", "3", f"{f.path}/preview.jpg"], check=True)
+        else:
+            subprocess.run([GYRE, "--pack", f.path, f"{ROOT}/workshop"], check=True, env=ENV, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

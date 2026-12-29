@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Sculpted PBT Carousel"
+author = "Antigravity Swarm"
+about = "Matte double-shot PBT mechanical keycaps with spherical concave scoops on an anodized plate, depressing cleanly with vibrant under-switch LED rims."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.685
+twist = 0.0
+open_turn = 0.3142
+
+[page]
+ink = "#eeeae2"
+paper = "#15171b"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Switch LED", value = "#ff5e1f" }
+keycap_col = { kind = "color", label = "Keycap PBT", value = "#e6e1d5" }
+plate_col = { kind = "color", label = "Switch plate", value = "#1e2127" }
+knob_col = { kind = "color", label = "Center knob", value = "#20242b" }
+text = { kind = "color", label = "Text", value = "#1a1d22" }
+text_picked = { kind = "color", label = "Picked text", value = "#111317" }
+text_center = { kind = "color", label = "Centre text", value = "#f2eee6" }
+dish_depth = { kind = "number", label = "Scoop depth", value = 1.0, min = 0.2, max = 1.5 }
+led_glow = { kind = "number", label = "LED intensity", value = 1.0, min = 0.0, max = 1.6 }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 228, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.9, min = 0.0, max = 3.0 }

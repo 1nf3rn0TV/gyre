@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Vault Chrome Tumbler"
+author = "Antigravity Swarm"
+about = "Heavy machined chrome safe combination dial with black-enamel degree notches, red 12 o'clock alignment triangle, knurled steel grip, and tactile detent glow."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.665
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#e8edf3"
+paper = "#11151b"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Detent crimson", value = "#e03b2d" }
+chrome_col = { kind = "color", label = "Chrome tone", value = "#d5dce3" }
+enamel_col = { kind = "color", label = "Enamel slate", value = "#181d25" }
+text = { kind = "color", label = "Text", value = "#10151c" }
+text_picked = { kind = "color", label = "Picked text", value = "#f8fafc" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f5f9" }
+knurl_depth = { kind = "number", label = "Knurl depth", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+brush_sheen = { kind = "number", label = "Brush sheen", value = 0.8, min = 0.0, max = 1.5, step = 0.05 }
+detent_glow = { kind = "toggle", label = "Detent glow", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

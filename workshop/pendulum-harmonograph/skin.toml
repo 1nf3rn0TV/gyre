@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Pendulum Harmonograph"
+author = "Antigravity Swarm"
+about = "Obsidian anodized engraving plate etched with continuous harmonic Lissajous curves that illuminate cleanly in gold on the picked slice."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.695
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#f2e8d0"
+paper = "#0b0d11"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Gold accent", value = "#e2b85c" }
+plate_col = { kind = "color", label = "Obsidian plate", value = "#111419" }
+etch_col = { kind = "color", label = "Etch silver", value = "#d2cbbd" }
+text = { kind = "color", label = "Text", value = "#f3ecda" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff6de" }
+text_center = { kind = "color", label = "Centre text", value = "#f7f0de" }
+etch_gain = { kind = "number", label = "Engraving intensity", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+harmonic_drift = { kind = "number", label = "Pendulum drift", value = 0.75, min = 0.0, max = 1.5, step = 0.05 }
+show_vernier = { kind = "toggle", label = "Vernier ticks", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.05 }

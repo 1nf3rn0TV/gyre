@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Titanium Cassette Aero"
+author = "Antigravity Swarm"
+about = "CNC-machined matte-titanium bicycle cassette sprocket with sculpted teeth, matte-black aero rim band, and electric-crimson pawl engagement glow."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.655
+twist = 0.0
+open_turn = 0.4189
+
+[page]
+ink = "#eaeef3"
+paper = "#0f1217"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Pawl crimson", value = "#ff1f4b" }
+ti_col = { kind = "color", label = "Titanium alloy", value = "#c4c9cf" }
+rim_col = { kind = "color", label = "Aero rim", value = "#14171d" }
+text = { kind = "color", label = "Text", value = "#111419" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff4f6" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f5f8" }
+tooth_relief = { kind = "number", label = "Tooth chamfer", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+cnc_grain = { kind = "number", label = "CNC machining", value = 0.75, min = 0.0, max = 1.5, step = 0.05 }
+pawl_glow = { kind = "toggle", label = "Pawl glow", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

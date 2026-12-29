@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Bridle Saddle Medallion"
+author = "Antigravity Swarm"
+about = "Vegetable-tanned bridle leather medallion with slanted waxed saddle stitching, hot-creased dividers, and sunlit saddle-tan highlight."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.705
+twist = 0.0
+open_turn = 0.4363
+
+[page]
+ink = "#f3e3c8"
+paper = "#170d08"
+font = "Georgia, Cambria, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Sunlit tan", value = "#dfa055" }
+leather_col = { kind = "color", label = "Bridle hide", value = "#3d2113" }
+thread_col = { kind = "color", label = "Waxed linen", value = "#ecd9b4" }
+text = { kind = "color", label = "Text", value = "#f8ecd8" }
+text_picked = { kind = "color", label = "Picked text", value = "#211008" }
+text_center = { kind = "color", label = "Centre text", value = "#f9eedb" }
+stitch_depth = { kind = "number", label = "Stitch relief", value = 1.0, min = 0.0, max = 1.5, step = 0.05 }
+grain_on = { kind = "toggle", label = "Hide grain", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

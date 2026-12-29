@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Pantone Swatch Fan"
+author = "Antigravity Swarm"
+about = "Overlapping studio-lit Pantone paper swatch cards with stepped outer index tabs and crisp outward slide on pick."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.655
+twist = 0.0
+open_turn = 0.4712
+
+[page]
+ink = "#181c22"
+paper = "#e7e4dd"
+font = "Bahnschrift, Helvetica Neue, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Hero swatch", value = "#1b4982" }
+card_paper = { kind = "color", label = "Card stock", value = "#faf8f3" }
+warm_swatch = { kind = "color", label = "Warm gamut", value = "#c45137" }
+text = { kind = "color", label = "Text", value = "#171b22" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f6f4ef" }
+card_lift = { kind = "number", label = "Slide travel", value = 1.0, min = 0.3, max = 1.6, step = 0.05 }
+reg_marks = { kind = "toggle", label = "Registration marks", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Helvetica Neue, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 600, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Studio drift", value = 0.6, min = 0.0, max = 3.0, step = 0.1 }

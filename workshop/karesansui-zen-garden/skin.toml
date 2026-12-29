@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Karesansui Zen Garden"
+author = "Antigravity Swarm"
+about = "Serene raked Shirakawa gravel grooves flowing around dark basalt river stones, warmed by courtyard morning light."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.695
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#ebe4d6"
+paper = "#171512"
+font = "Yu Gothic UI, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Morning sun", value = "#d89a42" }
+sand_col = { kind = "color", label = "Gravel sand", value = "#e5dfd2" }
+basalt_col = { kind = "color", label = "Basalt stone", value = "#24221f" }
+text = { kind = "color", label = "Text", value = "#1f1c18" }
+text_picked = { kind = "color", label = "Picked text", value = "#2a1908" }
+text_center = { kind = "color", label = "Centre text", value = "#f5efe2" }
+rake_density = { kind = "number", label = "Rake density", value = 1.0, min = 0.5, max = 1.6, step = 0.05 }
+sun_warmth = { kind = "number", label = "Sun warmth", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+stone_ripples = { kind = "toggle", label = "Stone ripples", value = true }
+font = { kind = "font", label = "Font", value = "Yu Gothic UI, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.7, min = 0.0, max = 3.0, step = 0.1 }

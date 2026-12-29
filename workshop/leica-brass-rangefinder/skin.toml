@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Leica Brass Rangefinder"
+author = "Antigravity Swarm"
+about = "Stealth matte-black anodized lens barrel with diamond knurling, brass-reveal micro-chamfers, red dot, and DoF ticks."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.67
+twist = 0.0
+open_turn = 0.3142
+
+[page]
+ink = "#ebe6da"
+paper = "#111215"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Leica red dot", value = "#d62028" }
+barrel_col = { kind = "color", label = "Black lacquer", value = "#16171a" }
+brass_col = { kind = "color", label = "Brass reveal", value = "#cfa658" }
+scale_col = { kind = "color", label = "Scale engraving", value = "#eae7df" }
+text = { kind = "color", label = "Text", value = "#e6e3db" }
+text_picked = { kind = "color", label = "Picked text", value = "#f7df9c" }
+text_center = { kind = "color", label = "Centre text", value = "#f5f1e6" }
+brass_wear = { kind = "number", label = "Brass chamfer", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+framelines = { kind = "toggle", label = "Rangefinder lines", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.1 }

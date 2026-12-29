@@ -1,0 +1,34 @@
+gyre = 1
+
+[skin]
+name = "Herbarium Specimen Folio"
+author = "Antigravity Swarm"
+about = "Warm archival museum herbarium paper with thin iron-gall ink rules, subtle embossed ginkgo veins, linen mounting tabs, and a forest-emerald picked sector."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.685
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#ece4cf"
+paper = "#141d18"
+font = "Georgia, Cambria, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Picked emerald", value = "#1b5941" }
+paper_col = { kind = "color", label = "Archival paper", value = "#efe7d3" }
+sage_col = { kind = "color", label = "Pressed sage", value = "#6b876b" }
+ink_col = { kind = "color", label = "Iron-gall ink", value = "#232b23" }
+text = { kind = "color", label = "Text", value = "#1b231b" }
+text_picked = { kind = "color", label = "Picked text", value = "#f7f1e0" }
+text_center = { kind = "color", label = "Centre text", value = "#f4edda" }
+vein_depth = { kind = "number", label = "Leaf emboss", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+paper_grain = { kind = "number", label = "Rag paper grain", value = 0.7, min = 0.0, max = 1.5, step = 0.05 }
+linen_tabs = { kind = "toggle", label = "Mounting tabs", value = true }
+font = { kind = "font", label = "Font", value = "Georgia, Cambria, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.85, min = 0.0, max = 3.0, step = 0.05 }

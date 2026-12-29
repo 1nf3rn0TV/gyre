@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Nightingale Coxcomb"
+author = "Antigravity Swarm"
+about = "Editorial polar-area rose chart on dark slate-ink paper with concentric scale rings and rising picked statistical wedge."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.655
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#edf2f8"
+paper = "#0f141c"
+font = "Bahnschrift, Georgia, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Active series", value = "#ebb05b" }
+slate_paper = { kind = "color", label = "Slate paper", value = "#141b25" }
+series_teal = { kind = "color", label = "Secondary series", value = "#2a5d73" }
+text = { kind = "color", label = "Text", value = "#edf2f8" }
+text_picked = { kind = "color", label = "Picked text", value = "#10161f" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f6fb" }
+rise_scale = { kind = "number", label = "Wedge rise", value = 1.0, min = 0.3, max = 1.6, step = 0.05 }
+scale_rings = { kind = "toggle", label = "Scale rings", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Georgia, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Pulse cadence", value = 0.7, min = 0.0, max = 3.0, step = 0.1 }

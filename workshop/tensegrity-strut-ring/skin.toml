@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Tensegrity Strut Ring"
+author = "Antigravity Swarm"
+about = "Floating matte-titanium compression struts and luminous hairline tension cables suspending clean dark slate slice plates with real negative space."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.705
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#eaf1f8"
+paper = "#11161d"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Cable accent", value = "#69d2ff" }
+slate_col = { kind = "color", label = "Slate plate", value = "#1a1f27" }
+strut_col = { kind = "color", label = "Titanium strut", value = "#a8b2be" }
+text = { kind = "color", label = "Text", value = "#edf3f9" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f6fb" }
+cable_glow = { kind = "number", label = "Cable luminosity", value = 0.95, min = 0.0, max = 1.6, step = 0.05 }
+strut_sheen = { kind = "number", label = "Titanium sheen", value = 1.0, min = 0.2, max = 1.8, step = 0.05 }
+show_cables = { kind = "toggle", label = "Tension cables", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.0, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 228, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.8, min = 0.0, max = 3.0, step = 0.05 }

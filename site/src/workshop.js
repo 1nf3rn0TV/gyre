@@ -3,7 +3,7 @@
 import { stage } from './stage.js';
 import { leaf } from './leaf.js';
 import { Skin } from './skin.js';
-import { $, page, root } from './ui.js';
+import { $, $$, page, root } from './ui.js';
 
 const kept = new Map();
 function fetched(id) {
@@ -27,10 +27,35 @@ export function enter() {
     waiting = setTimeout(() => { if (document.hasFocus() && !signal.aborted) say('Nothing opened? Install Gyre first, or copy the skin and paste it in the app.'); }, 1800);
   });
 
-  leaf(box, $('.gallery'), {
+  const grid = $('.gallery'), search = $('.shop-search');
+  const query = $('input[type=search]', search), hideBundled = $('input[type=checkbox]', search);
+  const cards = $$('[data-id]', grid).map((card) => {
+    const { name, author, about } = card.dataset;
+    return { card, text: `${name} ${author} ${about}`.toLowerCase() };
+  });
+  const filter = () => {
+    const words = query.value.toLowerCase().trim().split(/\s+/);
+    let count = 0;
+    for (const { card, text } of cards) {
+      card.hidden = (hideBundled.checked && card.hasAttribute('data-bundled')) || !words.every((word) => text.includes(word));
+      if (!card.hidden) count++;
+    }
+    $('output', search).textContent = count ? `${count} skin${count === 1 ? '' : 's'}` : 'No matches';
+    grid.dispatchEvent(new Event('filter'));
+  };
+  search.addEventListener('input', filter);
+  filter();
+
+  leaf(box, grid, {
     load: async (id) => new Skin(await fetched(id)),
-    shown(card) { add.href = `gyre://skin/${card.dataset.id}`; by.textContent = `by ${card.dataset.author}`; say(); },
+    shown(card) {
+      const bundled = card.hasAttribute('data-bundled');
+      add.href = `gyre://skin/${card.dataset.id}`;
+      add.textContent = bundled ? 'Add a copy' : 'Add to Gyre';
+      by.textContent = `by ${card.dataset.author}${bundled ? ' · Included in Gyre' : ''}`;
+      say();
+    },
     say,
-    changed: (yes) => say(yes ? 'Copy skin takes your changes along. Add to Gyre brings the original.' : ''),
+    changed: (yes) => say(yes ? 'Copy skin includes your changes. The app link adds the original.' : ''),
   });
 }

@@ -1,0 +1,32 @@
+gyre = 1
+
+[skin]
+name = "Prussian Cyanotype"
+author = "Antigravity Swarm"
+about = "Deep Prussian-blue architectural blueprint with razor-thin dimension arrows, drafting compass arcs, and luminous chalk picked sector."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.665
+twist = 0.0
+open_turn = 0.5236
+
+[page]
+ink = "#eaf6ff"
+paper = "#0a2a4a"
+font = "Bahnschrift, Cascadia Mono, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Cyan highlight", value = "#74e8ff" }
+prussian = { kind = "color", label = "Prussian wash", value = "#0c335c" }
+chalk = { kind = "color", label = "Drafting chalk", value = "#eef7ff" }
+text = { kind = "color", label = "Text", value = "#f0f8ff" }
+text_picked = { kind = "color", label = "Picked text", value = "#072038" }
+text_center = { kind = "color", label = "Centre text", value = "#f2f9ff" }
+grid_alpha = { kind = "number", label = "Drafting grid", value = 0.75, min = 0.0, max = 1.5, step = 0.05 }
+compass_arcs = { kind = "toggle", label = "Compass arcs", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Cascadia Mono, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Drafting sweep", value = 0.75, min = 0.0, max = 3.0, step = 0.1 }

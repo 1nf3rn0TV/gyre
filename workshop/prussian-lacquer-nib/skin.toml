@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Prussian Lacquer & Nib"
+author = "Antigravity Swarm"
+about = "Deep midnight Prussian-blue fountain-pen resin with gleaming rhodium-silver nib filigree accents and lustrous gold-sheen ink glow on the picked slice."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.655
+twist = 0.0
+open_turn = 0.3491
+
+[page]
+ink = "#eaf0f8"
+paper = "#091526"
+font = "Cambria, Georgia, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Gold ink sheen", value = "#e6b84c" }
+resin_col = { kind = "color", label = "Prussian resin", value = "#0d2342" }
+rhodium_col = { kind = "color", label = "Rhodium trim", value = "#dce4ee" }
+text = { kind = "color", label = "Text", value = "#eef3fa" }
+text_picked = { kind = "color", label = "Picked text", value = "#fff1be" }
+text_center = { kind = "color", label = "Centre text", value = "#f6f8fc" }
+lacquer_gloss = { kind = "number", label = "Lacquer gloss", value = 0.85, min = 0.0, max = 1.5, step = 0.05 }
+sheen_level = { kind = "number", label = "Gold sheen", value = 0.9, min = 0.0, max = 1.5, step = 0.05 }
+nib_filigree = { kind = "toggle", label = "Nib filigree", value = true }
+font = { kind = "font", label = "Font", value = "Cambria, Georgia, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 16, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 224, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 0.75, min = 0.0, max = 3.0, step = 0.05 }

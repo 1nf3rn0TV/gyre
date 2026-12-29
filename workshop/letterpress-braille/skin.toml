@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Letterpress Braille"
+author = "Antigravity Swarm"
+about = "Heavyweight cotton letterpress paper with sculpted hemispherical Braille embossing dots, blind-debossed rings, and indigo pick."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.64
+twist = 0.0
+open_turn = 0.2618
+
+[page]
+ink = "#1a2236"
+paper = "#f1ede5"
+font = "Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Letterpress indigo", value = "#1f3a6e" }
+cotton_col = { kind = "color", label = "Cotton stock", value = "#f4f0e8" }
+shadow_tint = { kind = "color", label = "Emboss shadow", value = "#8a8277" }
+text = { kind = "color", label = "Text", value = "#1a2234" }
+text_picked = { kind = "color", label = "Picked text", value = "#f7f4ec" }
+text_center = { kind = "color", label = "Centre text", value = "#1a2234" }
+emboss_depth = { kind = "number", label = "Emboss relief", value = 1.0, min = 0.3, max = 1.6, step = 0.05 }
+paper_grain = { kind = "number", label = "Cotton tooth", value = 0.7, min = 0.0, max = 1.5, step = 0.05 }
+braille_dots = { kind = "toggle", label = "Braille cells", value = true }
+font = { kind = "font", label = "Font", value = "Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 225, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Light drift", value = 0.5, min = 0.0, max = 3.0, step = 0.1 }

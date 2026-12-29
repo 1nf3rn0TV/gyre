@@ -1,0 +1,33 @@
+gyre = 1
+
+[skin]
+name = "Glyph Polycarbonate"
+author = "Antigravity Swarm"
+about = "Frosted smoked-dark transparent polycarbonate chassis inlaid with crisp segmented pure-white LED Glyph light-bars and a single iconic red dot."
+license = "CC0-1.0"
+
+[wheel]
+label_radius = 0.675
+twist = 0.0
+open_turn = 0.3927
+
+[page]
+ink = "#edf0f4"
+paper = "#0c0d10"
+font = "Consolas, Bahnschrift, Segoe UI Variable Display"
+
+[vars]
+accent = { kind = "color", label = "Red dot", value = "#e02424" }
+chassis_col = { kind = "color", label = "Smoked chassis", value = "#131519" }
+led_col = { kind = "color", label = "Glyph LED", value = "#f6f9ff" }
+text = { kind = "color", label = "Text", value = "#e2e6ec" }
+text_picked = { kind = "color", label = "Picked text", value = "#ffffff" }
+text_center = { kind = "color", label = "Centre text", value = "#f4f6f9" }
+frost_amt = { kind = "number", label = "Polycarbonate frost", value = 0.80, min = 0.2, max = 1.4 }
+glyph_glow = { kind = "number", label = "Glyph intensity", value = 0.95, min = 0.0, max = 1.5 }
+dot_matrix = { kind = "toggle", label = "LED segments", value = true }
+font = { kind = "font", label = "Font", value = "Consolas, Bahnschrift, Segoe UI Variable Display" }
+font_size = { kind = "number", label = "Text size", value = 15.5, min = 11, max = 24, step = 0.5 }
+font_weight = { kind = "number", label = "Text weight", value = 550, min = 300, max = 900, step = 50 }
+size = { kind = "number", label = "Wheel size", value = 226, min = 140, max = 300, step = 5 }
+speed = { kind = "number", label = "Speed", value = 1.0, min = 0.0, max = 3.0 }
