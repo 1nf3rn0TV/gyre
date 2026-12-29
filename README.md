@@ -13,6 +13,8 @@
   </picture>
 </p>
 
+<h1>Offline File Converter, Media Toolbox &amp; Shader Radial Menu for Windows</h1>
+
 <a href="https://github.com/1nf3rn0TV/gyre/releases/latest"><img src="docs/images/readme/key-download.svg" alt="Download"></a>
 <a href="https://gyre.rip/"><img src="docs/images/readme/key-website.svg" alt="Website"></a>
 <a href="https://gyre.rip/docs/"><img src="docs/images/readme/key-docs.svg" alt="Docs"></a>
@@ -21,8 +23,8 @@
 
 <br>
 
-Gyre is a small, free app for Windows. While you drag a file, press a key and a wheel opens under your pointer.<br>
-Let go on a slice and the file is converted, shrunk, moved or copied right there.
+Gyre is a free, open-source **offline file converter** and **radial menu** for Windows 10 and Windows 11.<br>
+Drag any file, press a key, and a wheel opens under your pointer — convert **WebP, AVIF, PNG, JPG, GIF, PDF** (and read **HEIC**), **MP4, WebM, MKV**, **MP3, FLAC, WAV**, compress videos under 10 MB for Discord, run **OCR**, or strip **EXIF metadata**, **100% local and offline**.
 
 <br>
 
@@ -31,18 +33,18 @@ Let go on a slice and the file is converted, shrunk, moved or copied right there
 <br><br>
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Three keys, three wheels</h3>
+<h2>Three keys, three wheels — Convert, Tools &amp; Actions</h2>
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/images/readme/three-shift.svg" width="270" alt="Shift"></td>
-    <td align="center" width="33%"><img src="docs/images/readme/three-ctrl.svg" width="270" alt="Ctrl"></td>
-    <td align="center" width="33%"><img src="docs/images/readme/three-alt.svg" width="270" alt="Alt"></td>
+    <td align="center" width="33%"><img src="docs/images/readme/three-shift.svg" width="270" alt="Shift — Convert files"></td>
+    <td align="center" width="33%"><img src="docs/images/readme/three-ctrl.svg" width="270" alt="Ctrl — Media and file tools"></td>
+    <td align="center" width="33%"><img src="docs/images/readme/three-alt.svg" width="270" alt="Alt — File actions"></td>
   </tr>
   <tr>
-    <td align="center" valign="top"><strong>Convert</strong><br>Pictures, video and sound, in the formats that fit the file.</td>
-    <td align="center" valign="top"><strong>Tools</strong><br>Compress, rotate, mirror, mute, read text and more.</td>
-    <td align="center" valign="top"><strong>Actions</strong><br>Copy, move, zip, copy the path or open a terminal.</td>
+    <td align="center" valign="top"><strong>Convert</strong><br>Images (<strong>WebP, AVIF, PNG, JPG, GIF, PDF</strong>; reads <strong>HEIC</strong> &amp; JPEG XL), video (<strong>MP4, WebM, MKV</strong>) and audio (<strong>MP3, FLAC, WAV</strong>) via native engines &amp; <strong>FFmpeg</strong>.</td>
+    <td align="center" valign="top"><strong>Tools</strong><br>Compress (including <strong>Under 10 MB</strong> for Discord &amp; chat), resize, rotate, mirror, mute, <strong>Read text (OCR)</strong>, <strong>Strip info (EXIF &amp; metadata)</strong>, join PDFs and more.</td>
+    <td align="center" valign="top"><strong>Actions</strong><br>Copy, move (with Explorer Ctrl+Z undo), zip, copy the full path or open a terminal in that folder.</td>
   </tr>
 </table>
 
@@ -59,21 +61,21 @@ Drag many files at once and Gyre shows what works for all of them.
 
 | You drag | Shift turns it into |
 |---|---|
-| A picture | JPG, PNG, WebP, AVIF, PDF, GIF, ICO, TIFF, BMP |
-| A video | MP4, WebM, GIF, MP3, MOV, MKV, WAV, AVI, M4A |
-| Sound | MP3, WAV, FLAC, M4A, OGG, Opus, AAC, AIFF |
+| A picture *(PNG, JPG, WebP, HEIC, AVIF & more)* | JPG, PNG, WebP, AVIF, PDF, GIF, ICO, TIFF, BMP |
+| A video *(MP4, MOV, MKV, WebM, AVI & more)* | MP4, WebM, GIF, MP3, MOV, MKV, WAV, AVI, M4A |
+| Sound *(MP3, WAV, FLAC, M4A, OGG & more)* | MP3, WAV, FLAC, M4A, OGG, Opus, AAC, AIFF |
 
 | Ctrl | Works on | What you get |
 |---|---|---|
 | Compress | JPG, PNG, WebP, video, sound | A smaller file |
-| Under 10 MB | Video | Small enough for most chats and mail |
+| Under 10 MB | Video | Small enough for Discord, chats and email |
 | Half size | Pictures, GIF, video | Half the width and height |
 | Rotate | Pictures, video | Turn left, right or halfway around |
 | Mirror | Pictures | Left and right swapped |
 | Square | Pictures | Cut to a square from the middle |
-| Strip info | JPG, PNG, video, sound | No location, camera or other hidden details |
+| Strip info *(EXIF & metadata)* | JPG, PNG, video, sound | Removes location, camera and other hidden details |
 | One PDF | Several pictures | One PDF with a page for each |
-| Read text | Pictures | The text in the picture, on your clipboard |
+| Read text *(OCR)* | Pictures | Built-in Windows OCR — copies text from the picture to your clipboard |
 | Mute | Video | No sound |
 | 2x faster | GIF, video, sound | Double speed |
 | Take frame | GIF, video | One picture from it, as PNG |
@@ -89,7 +91,7 @@ Drag many files at once and Gyre shows what works for all of them.
 | Zip | Makes one zip beside the files |
 | Terminal | Opens a terminal in that folder |
 
-The wheel shows up to eight slices that fit your file. [Formats and tools](https://gyre.rip/docs/formats/) has the rest.
+The wheel shows up to eight slices that fit your file. [Formats and tools](https://gyre.rip/docs/formats/) and [Every slice](https://gyre.rip/docs/slices/) cover documents, PDFs, archives, fonts, subtitles and more.
 
 </details>
 
@@ -98,7 +100,25 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Get it</h3>
+<h2>Why Gyre?</h2>
+
+<table>
+  <tr><td><strong>Native Rust + Direct3D 11</strong></td><td>Written in Rust on Win32, Direct3D 11 and Direct2D — no Electron, no browser engine overhead, instant startup and smooth GPU-rendered wheels.</td></tr>
+  <tr><td><strong>100% offline &amp; local conversion</strong></td><td>Convert images, video, audio and PDFs directly on your PC with zero cloud uploads, no file-size paywalls and no account required.</td></tr>
+  <tr><td><strong>Instant radial wheel under your cursor</strong></td><td>Press Shift, Ctrl or Alt mid-drag instead of waiting on slow, nested Windows 11 context menus (or enable <em>Open in Gyre</em> for right-click).</td></tr>
+  <tr><td><strong>Optional local modules</strong></td><td>Keep the base install tiny and add <strong>FFmpeg</strong>, <strong>yt-dlp</strong>, <strong>Whisper</strong>, <strong>Real-ESRGAN</strong>, <strong>RIFE</strong> and local translation only when you want them.</td></tr>
+  <tr><td><strong>110 GLSL shader skins</strong></td><td>Real GPU shaders you can customise live in the studio, browse in the Workshop, or generate with a built-in AI prompt.</td></tr>
+  <tr><td><strong>Built-in MCP server for AI agents</strong></td><td>Connect Claude, Cursor, Codex, Antigravity, Gemini CLI or VS Code with <code>gyre mcp add</code> so agents can inspect, convert, OCR and automate local files safely.</td></tr>
+</table>
+
+</div>
+
+<p align="right"><a href="#top">Back to top</a></p>
+
+<div align="center">
+<img src="docs/images/readme/line.svg" width="1000" alt="">
+
+<h2>Download for Windows</h2>
 </div>
 
 <div align="center">
@@ -110,29 +130,40 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
 | **[Gyre-Setup-x64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-x64.exe)** | The installer, for almost every PC. No admin rights needed. |
 | [Gyre-Setup-arm64.exe](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-Setup-arm64.exe) | Windows on ARM, such as Snapdragon laptops. |
 | [Gyre-x64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-x64.msi) or [Gyre-arm64.msi](https://github.com/1nf3rn0TV/gyre/releases/latest/download/Gyre-arm64.msi) | Everyone who uses a PC, in Program Files. |
-| [gyre-windows-x64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-x64.zip) or [gyre-windows-arm64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-arm64.zip) | Nothing to install: unpack and start `gyre.exe`. |
+| [gyre-windows-x64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-x64.zip) or [gyre-windows-arm64.zip](https://github.com/1nf3rn0TV/gyre/releases/latest/download/gyre-windows-arm64.zip) | Portable ZIP — nothing to install: unpack and start `gyre.exe`. |
 
 </div>
 
-Gyre needs 64-bit Windows 10 version 1903 or later and Direct3D 11. It updates itself, and you can turn that off.
+Gyre needs 64-bit Windows 10 (version 1903 or later) or Windows 11 and Direct3D 11. It updates itself, and you can turn that off.
 
 Releases are not signed yet, so Windows may show a blue "Windows protected your PC" window. [Check your download](https://gyre.rip/docs/signing/), then choose *More info* and *Run anyway*.
 
 [First steps](https://gyre.rip/docs/) &nbsp;&nbsp; [What is new](https://gyre.rip/news/) &nbsp;&nbsp; [All releases](https://github.com/1nf3rn0TV/gyre/releases) &nbsp;&nbsp; [Problems and fixes](https://gyre.rip/docs/problems/)
 
-### Try it
+### Modules, recipes & workflows
 
-- Resize a photo, add a frame or join PDFs. Save a [recipe](https://gyre.rip/docs/recipes/) and use it in a [watched folder](https://gyre.rip/docs/watched-folders/).
-- Add [modules](https://gyre.rip/docs/modules/) for smooth motion, speech and translation. Paste a media link into [Downloads](https://gyre.rip/docs/downloads/).
-- [Connect your AI app](https://gyre.rip/docs/agents/) in **Settings → AI agents**, or run `gyre mcp add`. See [every step](https://gyre.rip/docs/steps/) an agent can combine.
-- Sign in with your mail to connect [another PC, or use a phone](https://gyre.rip/docs/devices/). Use the [keyboard](https://gyre.rip/docs/keyboard/) or switch [languages](https://gyre.rip/docs/languages/).
+- **Recipes & watched folders:** Resize a photo, add a frame, strip EXIF metadata or join PDFs. Save multi-step workflows as a [recipe](https://gyre.rip/docs/recipes/) and automate any directory with a [watched folder](https://gyre.rip/docs/watched-folders/).
+- **Optional local modules:** Install [modules](https://gyre.rip/docs/modules/) on demand — **FFmpeg** (video, audio, AVIF/HEIC/JPEG XL), **yt-dlp** (paste media links into [Downloads](https://gyre.rip/docs/downloads/)), **Whisper** (local speech-to-text & subtitles), **Real-ESRGAN** (image & video upscaling), **RIFE** (60/120 fps motion interpolation) and local translation.
+- **Devices, keyboard & languages:** Sign in with your mail to link [another PC or send files to a phone](https://gyre.rip/docs/devices/). Drive the wheel from the [keyboard](https://gyre.rip/docs/keyboard/) or switch [languages](https://gyre.rip/docs/languages/).
+
+### Built-in MCP server for AI agents
+
+Gyre includes a local stdio **MCP server** so **Claude**, **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **Gemini CLI**, **VS Code / Copilot** and **LM Studio** can inspect, convert, compress, OCR and automate files on your PC.
+
+Connect all detected AI apps in **Settings → AI agents** with one click, or turn on **In every console** in **Settings → General** and run:
+
+```powershell
+gyre mcp add
+```
+
+Use `gyre mcp list` and `gyre mcp add <app>` to connect a single client, or `gyre mcp remove` to disconnect. Agents start in **Only make new ones** mode (your originals stay untouched unless you opt in), every action is recorded in a local log, and a single switch pauses all agent access. See [Let an AI agent use Gyre](https://gyre.rip/docs/agents/) and [every step](https://gyre.rip/docs/steps/) an agent can combine.
 
 <p align="right"><a href="#top">Back to top</a></p>
 
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Make it yours</h3>
+<h2>Make it yours — 110 GLSL Shader Skins</h2>
 
 Gyre comes with 110 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
 or [try them in your browser](https://gyre.rip/skins/) first.
@@ -173,11 +204,11 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Your files stay yours</h3>
+<h2>Your files stay yours — 100% Local &amp; Private</h2>
 
 <table>
   <tr><td><strong>Saving</strong></td><td>Conversions normally make a copy. Watched folders can also move or replace originals.</td></tr>
-  <tr><td><strong>Local conversion</strong></td><td>No account needed to convert. See <a href="https://gyre.rip/docs/privacy/">what goes online</a> for updates, downloads and sharing.</td></tr>
+  <tr><td><strong>Local conversion</strong></td><td>No uploads and no account needed to convert, run OCR or strip EXIF metadata. See <a href="https://gyre.rip/docs/privacy/">what goes online</a> for optional updates, downloads and sharing.</td></tr>
   <tr><td><strong>Long jobs step aside</strong></td><td>They move to a card in the corner with a Cancel button, so you can keep working.</td></tr>
   <tr><td><strong>Right click too</strong></td><td>Turn on <em>Open in Gyre</em> in Settings and the wheel opens without dragging.</td></tr>
   <tr><td><strong>Ready when you are</strong></td><td>Gyre can start with Windows. This is off until you turn it on.</td></tr>
@@ -190,7 +221,7 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Build it</h3>
+<h2>Build from source (Rust)</h2>
 </div>
 
 You need [Rust](https://rustup.rs) 1.91 or newer and the Visual Studio Build Tools with *Desktop development with C++*.
@@ -201,14 +232,14 @@ cd gyre
 cargo run
 ```
 
-[Build from source](https://gyre.rip/docs/build/) covers release builds, tests and what is in each folder. Ideas and bugs are welcome in [Issues](https://github.com/1nf3rn0TV/gyre/issues).
+[Build from source](https://gyre.rip/docs/build/) covers release builds, tests and what is in each folder. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), report bugs in [Issues](https://github.com/1nf3rn0TV/gyre/issues), or report security concerns via [SECURITY.md](SECURITY.md).
 
 <p align="right"><a href="#top">Back to top</a></p>
 
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Credits</h3>
+<h2>Credits</h2>
 
 Gyre stands on the work of many people who gave theirs away for free.
 
@@ -299,10 +330,14 @@ The red keys follow the "learn more" button by Madflows on [Uiverse](https://uiv
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h3>Licence</h3>
+<h2>Licence</h2>
 
-Gyre is free and open source under [Apache-2.0](LICENSE). Code from other projects keeps its own licence, see [NOTICE.md](NOTICE.md).
+Gyre is free and open source under [Apache-2.0](LICENSE). Code from other projects keeps its own licence — see [NOTICE.md](NOTICE.md).
 
-[Code signing policy](https://gyre.rip/docs/signing/) &nbsp;&nbsp; [Privacy](https://gyre.rip/docs/privacy/) &nbsp;&nbsp; [Uninstall](https://gyre.rip/docs/uninstall/)
+[Contributing](CONTRIBUTING.md) &nbsp;&nbsp; [Security](SECURITY.md) &nbsp;&nbsp; [Code signing policy](https://gyre.rip/docs/signing/) &nbsp;&nbsp; [Privacy](https://gyre.rip/docs/privacy/) &nbsp;&nbsp; [Uninstall](https://gyre.rip/docs/uninstall/)
+
+<br>
+
+If Gyre saves you time, consider starring the repository, sharing a custom skin in the [Workshop](https://gyre.rip/workshop/), or saying hi in [Discussions](https://github.com/1nf3rn0TV/gyre/discussions).
 
 </div>

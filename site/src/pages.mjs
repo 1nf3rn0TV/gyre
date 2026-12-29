@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 export const REPO = 'https://github.com/1nf3rn0TV/gyre';
 /** Where the website stands. `GYRE_SITE=https://gyre.rip/` builds it for that address. */
 export const SITE = process.env.GYRE_SITE ?? 'https://gyre.rip/';
+const CARGO = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8');
+const VERSION = /\[workspace\.package\][^[]*?^\s*version\s*=\s*"([^"]+)"/m.exec(CARGO)?.[1];
+if (!VERSION) throw new Error('Could not read workspace.package version from Cargo.toml');
 const FILE = `${REPO}/releases/latest/download/`;
 /** `GYRE_ZIP=<path>`: the website carries the program itself, as files/gyre-windows-x64.zip. */
 const ZIP = process.env.GYRE_ZIP ? '{root}files/gyre-windows-x64.zip' : '';
@@ -24,7 +27,7 @@ export const safe = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 const MENU = [['Home', '', 'home'], ['Skins', 'skins/', 'skins'], ['Workshop', 'workshop/', 'workshop'], ['Docs', 'docs/', 'docs'], ['News', 'news/', 'news']];
 
-export function shell({ title, about, body, kind, menu = kind, path, root, stamp, hidden, css, scripts }) {
+export function shell({ title, about, body, kind, menu = kind, path, root, stamp, hidden, css, scripts, ld }) {
   const links = MENU.map(([name, to, k]) => `<a href="${root}${to}"${k === menu ? ' aria-current="page"' : ''}>${name}</a>`).join('');
   const github = `<a href="${REPO}">GitHub</a>`;
   return `<!doctype html>
@@ -40,8 +43,9 @@ export function shell({ title, about, body, kind, menu = kind, path, root, stamp
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Gyre">
 <meta property="og:title" content="${safe(title)}"><meta property="og:description" content="${safe(about)}">
-<meta property="og:url" content="${SITE}${path}"><meta property="og:image" content="${SITE}media/card.png"><meta name="twitter:card" content="summary_large_image">
-${hidden ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="${root}media/icon.webp" type="image/webp"><link rel="apple-touch-icon" href="${root}media/icon-192.png">
+<meta property="og:url" content="${SITE}${path}"><meta property="og:image" content="${SITE}media/card.png">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safe(title)}"><meta name="twitter:description" content="${safe(about)}"><meta name="twitter:image" content="${SITE}media/card.png">
+${ld ? `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>\n` : ''}${hidden ? '<meta name="robots" content="noindex">' : ''}<link rel="icon" href="${root}media/icon.webp" type="image/webp"><link rel="apple-touch-icon" href="${root}media/icon-192.png">
 <link rel="preload" href="${root}fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="${root}fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
 <style>${css.replaceAll('url(fonts/', `url(${root}fonts/`).replaceAll('url(media/', `url(${root}media/`)}</style>
@@ -115,16 +119,34 @@ const COMPARE = [
   { name: 'Smooth motion', film: 'smooth.mp4', says: 'A film with 12 pictures a second, and the same film with 60', was: '12 pictures a second', is: '60 pictures a second' },
 ];
 
+const HOME_ABOUT = 'Free, open-source offline file converter and radial menu for Windows built in Rust. Convert and compress images, video, audio and PDFs with customizable skins.';
+
 export const home = (skins, shop) => ({
   kind: 'home',
-  title: 'Gyre | A wheel for your files',
-  about: 'Drag a file, press Shift and drop it on the wheel. Gyre converts, shrinks and moves files on Windows. Free, open source, with skins you can change.',
+  title: 'Gyre — Free Offline File Converter & Radial Menu for Windows',
+  about: HOME_ABOUT,
+  ld: {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Gyre',
+    description: HOME_ABOUT,
+    operatingSystem: 'Windows 10, Windows 11',
+    applicationCategory: 'UtilitiesApplication',
+    softwareVersion: VERSION,
+    license: 'https://www.apache.org/licenses/LICENSE-2.0',
+    url: SITE,
+    downloadUrl: `${REPO}/releases/latest`,
+    codeRepository: REPO,
+    image: `${SITE}media/card.png`,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    author: { '@type': 'Person', name: '1nf3rn0TV', url: 'https://github.com/1nf3rn0TV' },
+  },
   body: `
 <section class="hero wrap">
 <div class="hero-words">
 <h1 class="falls">${falls('Drop a file on the *wheel.*')}</h1>
 <p class="lead rise" style="--d:.7s">Drag any file, press a key, let go on a slice. Gyre converts it, edits it or moves it right there.</p>
-<p class="keys-row rise" style="--d:.85s"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
+<p class="keys-row rise" style="--d:.85s"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark push-star" href="${REPO}">${icon('star', 19)}Star on GitHub</a><a class="push push-lg push-dark" href="{root}docs/">Read the docs</a></p>
 <div class="files rise" style="--d:1.05s">
 ${file('image', 'Sunset.jpg', '<img src="{root}media/thumb.webp" width="44" height="44" alt="" draggable="false">')}
 ${file('video', 'Surfing.mov', `<span class="file-icon">${icon('movie', 24)}</span>`)}
@@ -243,15 +265,15 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 
 <section class="last wrap">
 <h2 class="rise">Free, open source and yours to change</h2>
-<p class="keys-row rise"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}Source code</a></p>
+<p class="keys-row rise"><a class="push push-lg${GET}" href="${DOWNLOAD}">${icon('download', 20)}Download</a><a class="push push-lg push-dark push-star" href="${REPO}">${icon('star', 19)}Star on GitHub</a></p>
 <p class="last-more rise">${ZIP ? 'Unsigned x64 preview for Windows 10 and 11. Unpack the zip and start gyre.exe. <a href="{root}files/SHA256SUMS">SHA-256</a>' : `For Windows 10 and 11. Also <a href="${FILE}Gyre-Setup-arm64.exe">for ARM</a>, <a href="${FILE}Gyre-x64.msi">as MSI</a> or <a href="${FILE}gyre-windows-x64.zip">without installing</a>.`}</p>
 </section>`,
 });
 
 export const skinsPage = (skins) => ({
   kind: 'skins',
-  title: 'Skins | Gyre',
-  about: 'Try every Gyre skin in your browser, change its colours and sizes, or edit its shader and see the wheel follow.',
+  title: 'Customizable Shader Skins | Gyre',
+  about: 'Try every Gyre GLSL shader skin live in your browser, customize its colours and sizes, or edit its shader code and see the wheel follow.',
   body: `
 <section class="page-head wrap wide"><h1 class="falls">${falls('Skins')}</h1><p class="lead rise" style="--d:.25s">Change anything here, then copy the skin and paste it into Gyre.</p></section>
 <section class="wrap wide rise" style="--d:.35s">${play(skins, { code: true })}</section>
