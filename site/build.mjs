@@ -84,6 +84,7 @@ async function make() {
   writeFileSync('dist/data/search.json', JSON.stringify(search));
 
   writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
+  writeFileSync('dist/robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
   writeFileSync('dist/.nojekyll', '');
 
   // Serve the Discord challenge as plain text on the custom domain only.
