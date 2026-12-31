@@ -367,7 +367,7 @@ pub fn wear(gpu: &Gpu, settings: &mut Settings) -> Result<Dressed> {
         let ps = gpu.program(&compile::code(&skin)?)?;
         Ok(Dressed { skin, ps })
     };
-    let wanted = all.iter().find(|e| e.skin.id == settings.skin).map(|e| make(&e.skin));
+    let wanted = all.iter().find(|e| e.skin.id == settings.skin && settings.shows(e)).map(|e| make(&e.skin));
     match wanted {
         Some(Ok(d)) => Ok(d),
         _ => {
@@ -488,7 +488,7 @@ impl App {
                     self.apply();
                     shell::tray(self.main, self.settings.paused);
                     // the shelf with the skins is read once, so the window starts anew on the page it was on
-                    if let Some(s) = self.studio.take_if(|s| other || s.skins() != store::all_skins().len()) {
+                    if let Some(s) = self.studio.take_if(|s| other || s.skins() != store::all_skins().iter().filter(|e| self.settings.shows(e)).count()) {
                         let at = s.page();
                         unsafe { DestroyWindow(s.hwnd)? };
                         self.studio()?;

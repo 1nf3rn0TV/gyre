@@ -17,11 +17,13 @@ const GET = ZIP ? '' : ' get';
 
 const icons = new Map();
 export function icon(name, size = 20) {
+  const filled = name === 'brand-github';
   if (!icons.has(name)) {
-    const svg = readFileSync(new URL(`../node_modules/@tabler/icons/icons/outline/${name}.svg`, import.meta.url), 'utf8');
+    const svg = readFileSync(new URL(`../node_modules/@tabler/icons/icons/${filled ? 'filled' : 'outline'}/${name}.svg`, import.meta.url), 'utf8');
     icons.set(name, svg.slice(svg.indexOf('>', svg.indexOf('<svg')) + 1, svg.lastIndexOf('</svg>')).replace(/<path stroke="none"[^>]*>/, '').replace(/\s*\n\s*/g, ''));
   }
-  return `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons.get(name)}</svg>`;
+  const ink = filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  return `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" ${ink} aria-hidden="true">${icons.get(name)}</svg>`;
 }
 export const safe = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -29,7 +31,7 @@ const MENU = [['Home', '', 'home'], ['Skins', 'skins/', 'skins'], ['Workshop', '
 
 export function shell({ title, about, body, kind, menu = kind, path, root, stamp, hidden, css, scripts, ld }) {
   const links = MENU.map(([name, to, k]) => `<a href="${root}${to}"${k === menu ? ' aria-current="page"' : ''}>${name}</a>`).join('');
-  const github = `<a href="${REPO}">GitHub</a>`;
+  const github = `<a class="github" href="${REPO}" aria-label="Gyre on GitHub" title="Gyre on GitHub">${icon('brand-github', 23)}</a>`;
   return `<!doctype html>
 <html lang="en" data-root="${root}">
 <head>
@@ -72,7 +74,7 @@ ${body.replaceAll('{root}', root)}
 <button class="on-pc-close" type="button" aria-label="Close">${icon('x', 22)}</button>
 <h2 id="on-pc-name">Gyre is for Windows</h2>
 <p>Open this page on your PC to download it.</p>
-<div class="on-pc-keys"><button class="push push-lg on-pc-send" type="button"><span class="word">Send the link</span></button><a class="push push-lg push-dark" href="${REPO}">${icon('brand-github', 20)}GitHub</a></div>
+<div class="on-pc-keys"><button class="push push-lg on-pc-send" type="button"><span class="word">Send the link</span></button><a class="push push-lg push-dark github" href="${REPO}" aria-label="Gyre on GitHub" title="Gyre on GitHub">${icon('brand-github', 24)}</a></div>
 </dialog>
 </body>
 </html>
@@ -226,7 +228,7 @@ ${COMPARE.map((c, i) => `<div class="compare-pair"${i ? '' : ' data-show'}>${c.f
 
 <section class="shop wrap wide">
 <h2 class="rise">Skins from everyone</h2>
-<p class="under rise">All free, in the workshop. One click adds a skin to Gyre.</p>
+<p class="under rise">Browse ${shop.length} free skins. Try one here, then open it in Gyre.</p>
 <div class="mosaic rise">${shop.slice(0, 7).map((s) => `<a href="{root}workshop/#${s.id}" aria-label="${safe(s.name)} by ${safe(s.author)}"><img src="{root}workshop/${s.id}/preview.jpg" width="960" height="600" alt="" loading="lazy"></a>`).join('')}</div>
 <p class="keys-row rise"><a class="push push-lg push-dark" href="{root}workshop/">Open the workshop</a></p>
 </section>
@@ -296,9 +298,9 @@ ${slab('studio', 'The skin studio in Gyre. Skins are tried one after another and
 export const workshopPage = (shop) => ({
   kind: 'workshop',
   title: 'Workshop | Gyre',
-  about: 'Free wheel skins made by the community. Try each one live in your browser and add it to Gyre with one click.',
+  about: 'Search free wheel skins by name, author or style. Preview them live in your browser and open one in Gyre.',
   body: `
-<section class="page-head wrap wide"><h1 class="falls">${falls('Skins from everyone')}</h1><p class="lead rise" style="--d:.4s">All free. Try one here, then add it to Gyre with one click.</p></section>
+<section class="page-head wrap wide"><h1 class="falls">${falls('Skins from everyone')}</h1><p class="lead rise" style="--d:.4s">Try a skin here, then open it in Gyre. All ${shop.length} are free.</p></section>
 <section class="wrap wide rise" style="--d:.5s"><div class="play play-one">
 <img class="play-still" src="{root}workshop/${shop[0].id}/preview.jpg" width="960" height="600" alt="" fetchpriority="high">
 <canvas class="play-view" aria-hidden="true"></canvas>
@@ -306,7 +308,7 @@ export const workshopPage = (shop) => ({
 <div class="play-side">
 <div class="play-head"><h2 class="play-name">${safe(shop[0].name)}</h2><p class="play-by">by ${safe(shop[0].author)}</p><p class="play-about">${safe(shop[0].about)}</p></div>
 <div class="play-tab" data-show><div class="play-vars" data-lenis-prevent></div></div>
-<div class="play-foot"><p class="play-note" role="status"></p><div class="play-keys"><a class="solid add-skin" href="gyre://skin/${shop[0].id}">Add to Gyre</a><button type="button" class="soft copy-skin"><span class="word">Copy skin</span></button><button type="button" class="soft play-reset"><span class="word">Reset</span></button></div></div>
+<div class="play-foot"><p class="play-note" role="status"></p><div class="play-keys"><a class="solid add-skin" href="gyre://skin/${shop[0].id}">${shop[0].bundled ? 'Open in Gyre' : 'Add to Gyre'}</a><button type="button" class="soft copy-skin"><span class="word">Copy skin</span></button><button type="button" class="soft play-reset"><span class="word">Reset</span></button></div></div>
 </div></div></section>
 <section class="wrap wide">
 <div class="shop-search rise" role="search">

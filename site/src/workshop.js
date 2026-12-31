@@ -51,11 +51,11 @@ export function enter() {
     shown(card) {
       const bundled = card.hasAttribute('data-bundled');
       add.href = `gyre://skin/${card.dataset.id}`;
-      add.textContent = bundled ? 'Add a copy' : 'Add to Gyre';
+      add.textContent = bundled ? 'Open in Gyre' : 'Add to Gyre';
       by.textContent = `by ${card.dataset.author}${bundled ? ' · Included in Gyre' : ''}`;
       say();
     },
     say,
-    changed: (yes) => say(yes ? 'Copy skin includes your changes. The app link adds the original.' : ''),
+    changed: (yes) => say(yes ? 'Use Copy skin to keep the changes you made here.' : ''),
   });
 }

@@ -66,6 +66,7 @@ pub struct Settings {
     pub paused: bool,
     /// Per skin: what this person changed.
     pub changes: Table,
+    pub hidden_skins: std::collections::BTreeSet<String>,
     /// The version whose news were read.
     pub seen: String,
 }
@@ -97,6 +98,7 @@ impl Settings {
             skin: t.get("skin").and_then(Value::as_str).unwrap_or("spiral-glass").to_string(),
             paused: t.get("paused").and_then(Value::as_bool).unwrap_or(false),
             seen: t.get("seen").and_then(Value::as_str).unwrap_or_default().to_string(),
+            hidden_skins: list(t.get("hidden_skins")).into_iter().filter(|id| id != "spiral-glass").collect(),
             changes: t.get("changes").and_then(Value::as_table).cloned().unwrap_or_default(),
         }
     }
@@ -110,6 +112,7 @@ impl Settings {
         t.insert("skin".into(), Value::String(self.skin.clone()));
         t.insert("paused".into(), Value::Boolean(self.paused));
         t.insert("changes".into(), Value::Table(self.changes.clone()));
+        t.insert("hidden_skins".into(), Value::Array(self.hidden_skins.iter().cloned().map(Value::String).collect()));
         t.insert("seen".into(), Value::String(self.seen.clone()));
         t.insert("options".into(), Value::Table(prefs::saved().into_iter().map(|(k, v)| (k, Value::String(v))).collect()));
         let c = menu::changes();
@@ -130,6 +133,10 @@ impl Settings {
             Value::Table(o)
         }).collect()));
         t.to_string()
+    }
+
+    pub fn shows(&self, entry: &Entry) -> bool {
+        !entry.built_in || !self.hidden_skins.contains(&entry.skin.id)
     }
 
     pub fn remember(&mut self, skin: &Skin) {

@@ -72,6 +72,19 @@ const SHIPPED: &[(&str, &str, &str)] = shipped![
     "jade-mahjong-wreath", "dyson-heliosphere", "xenomorph-carapace", "voyager-golden-record",
     "hardlight-aegis", "apollo-dsky-telemetry", "suede-dreamcatcher", "vintage-postage-stamp",
     "winter-snowglobe", "edo-furin-chime", "cosmic-disco-mirrorball",
+    "braun-atelier-hi-fi-dial", "sbb-mondaine-railway-clock", "field-machined-encoder", "polaroid-spectrum-bezel",
+    "leica-brass-rangefinder", "karesansui-zen-garden", "shoji-cedar-washi", "venetian-terrazzo-stone",
+    "nordic-bentwood-birch", "ando-concrete-light-slit", "vignelli-metro-diagram", "pantone-swatch-fan",
+    "prussian-cyanotype", "nightingale-coxcomb", "letterpress-braille", "pendulum-harmonograph",
+    "tensegrity-strut-ring", "phyllotaxis-golden-spiral", "chladni-cymatic-plate", "travertine-sundial",
+    "borosilicate-lab-torus", "diamond-ring-eclipse", "dichroic-museum-prism", "anamorphic-bokeh-lens",
+    "obsidian-raindrop-pond", "herbarium-specimen-folio", "dendro-timber-cross-section", "kumiko-asanoha-cypress",
+    "nordic-bisque-stoneware", "paper-cut-shadowbox-tiers", "vault-chrome-tumbler", "titanium-cassette-aero",
+    "prussian-lacquer-nib", "clous-de-paris-dial", "ceran-induction-hob", "bridle-saddle-medallion",
+    "savile-row-herringbone", "aizome-shibori-linen", "alpine-ripstop-puffer", "manila-rope-sailcloth",
+    "carta-e-ink-folio", "glyph-polycarbonate", "sculpted-pbt-carousel", "spatial-liquid-glass",
+    "axidraw-plotter-card", "skyspace-twilight-oculus", "nordic-alpine-mist", "lunar-phase-medallion",
+    "salar-salt-flat-mirror", "magnetic-dipole-field",
 ];
 
 /// The skins that ship with Gyre. The first one is the default.

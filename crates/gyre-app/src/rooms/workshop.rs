@@ -12,9 +12,10 @@ use gyre_skin::Skin;
 use gyre_tools::menu::Shared;
 use gyre_tools::net;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const SITE: &str = "https://gyre.rip/workshop";
@@ -54,7 +55,7 @@ pub enum Act {
 
 enum List {
     Coming(Receiver<Result<Vec<Offer>>>),
-    Here(Vec<Offer>),
+    Here(Arc<[Offer]>),
     Failed(String),
 }
 
@@ -69,6 +70,8 @@ pub struct Workshop {
     failed: HashMap<String, String>,
     /// What this PC has from here. Looking it up 120 times a second would be a waste.
     mine: HashMap<String, store::Taken>,
+    /// Original text of the bundled skins available on this PC, by ID and SHA-256.
+    bundled: HashMap<String, String>,
     looked: Option<Instant>,
     /// Asked for by a link on the website.
     want: Option<String>,
@@ -192,8 +195,18 @@ fn publish(s: &Skin) -> Result<bool> {
 }
 
 impl Workshop {
-    pub fn new() -> Workshop {
-        Workshop { list: None, asked: Instant::now(), find: Field::new(""), scroll: Scroll::default(), pictures: Pictures::default(), coming: HashMap::new(), failed: HashMap::new(), mine: HashMap::new(), looked: None, want: None, note: None, choosing: false, own: vec![] }
+    pub fn new<'a>(included: impl Iterator<Item = &'a Skin>) -> Workshop {
+        let bundled = included.map(|s| (s.id.clone(), net::hash(s.to_text().as_bytes()))).collect();
+        Workshop { bundled, list: None, asked: Instant::now(), find: Field::new(""), scroll: Scroll::default(), pictures: Pictures::default(), coming: HashMap::new(), failed: HashMap::new(), mine: HashMap::new(), looked: None, want: None, note: None, choosing: false, own: vec![] }
+    }
+
+    /// Prefer the person's existing copy. A matching bundled skin needs no download.
+    /// Keep bundled entries out of `mine` so updates can never overwrite the originals.
+    fn open_id<'a>(&'a self, o: &'a Offer) -> Option<&'a str> {
+        if let Some(t) = self.mine.get(&o.id) {
+            return (t.hash == o.hash).then_some(t.here.as_str());
+        }
+        (self.bundled.get(&o.id) == Some(&o.hash)).then_some(o.id.as_str())
     }
 
     /// Take this one as soon as the list is there.
@@ -227,7 +240,7 @@ impl Workshop {
         self.coming.insert(o.id.clone(), r);
     }
 
-    pub fn paint(&mut self, s: &mut Sheet, gpu: &Gpu, a: Area) -> Vec<Act> {
+    pub fn paint(&mut self, s: &mut Sheet, gpu: &Gpu, a: Area, hidden: &BTreeSet<String>) -> Vec<Act> {
         let mut out = vec![];
         let ink = s.ink;
         if self.list.is_none() || matches!(self.list, Some(List::Here(_))) && self.asked.elapsed() > Duration::from_secs(1800) {
@@ -236,7 +249,7 @@ impl Workshop {
         if let Some(List::Coming(r)) = &self.list {
             if let Ok(l) = r.try_recv() {
                 self.list = Some(match l {
-                    Ok(l) => List::Here(l),
+                    Ok(l) => List::Here(l.into()),
                     Err(e) => List::Failed(crate::jobs::plain(&e)),
                 });
             }
@@ -338,8 +351,10 @@ impl Workshop {
         };
         if let Some(w) = self.want.take() {
             match list.iter().find(|o| o.id == w) {
-                Some(o) if self.mine.get(&o.id).is_some_and(|t| t.hash == o.hash) => out.push(Act::Show(self.mine[&o.id].here.clone())),
-                Some(o) => self.take(&o.clone()),
+                Some(o) => match self.open_id(o) {
+                    Some(id) => out.push(Act::Show(id.to_owned())),
+                    None => self.take(o),
+                },
                 None => (self.choosing, self.note) = (true, Some(("That skin is not in the workshop any more.".into(), Instant::now()))),
             }
         }
@@ -372,28 +387,27 @@ impl Workshop {
             }
             s.p.ring(area(pic.x + 0.75, pic.y + 0.75, pic.w - 1.5, pic.h - 1.5), 19.5, 1.5, ink, 0.12 + 0.5 * z);
 
-            let mine = self.mine.get(&o.id);
-            let word = if self.coming.contains_key(&o.id) { "Coming" } else if self.failed.contains_key(&o.id) { "Try again" } else {
-                match mine {
-                    Some(t) if t.hash == o.hash => "Open",
-                    Some(_) => "Update",
-                    None => "Get",
-                }
-            };
+            let open = self.open_id(o);
+            let word = if self.coming.contains_key(&o.id) { "Coming" }
+                else if open.is_some_and(|id| hidden.contains(id)) { "Restore" }
+                else if open.is_some() { "Installed" }
+                else if self.failed.contains_key(&o.id) { "Try again" }
+                else if self.mine.contains_key(&o.id) { "Update" }
+                else { "Get" };
             let bw = s.wide(word).max(76.0);
             let ty = cy + ph + 13.0;
             s.p.say(&o.name, FALLBACK, 16.0, 600.0, x + 4.0, ty, cw - bw - 18.0, false, ink, 1.0);
             s.p.say(&format!("Made by {}", o.author), FALLBACK, 13.0, 400.0, x + 4.0, ty + 22.0, cw - bw - 18.0, false, ink, 0.84);
-            let solid = s.ui.flow(id + 3, (word != "Open" && word != "Coming") as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
+            let solid = s.ui.flow(id + 3, (word != "Installed" && word != "Coming") as i32 as f32, 200.0, 26.0).clamp(0.0, 1.0);
             let pressed = s.button(id + 4, area(x + cw - bw, ty, bw, 36.0), word, solid);
             s.ui.about(word, &o.name);
             let says = self.failed.get(&o.id).unwrap_or(&o.about);
             s.p.say(says, FALLBACK, 13.5, 400.0, x + 4.0, ty + 46.0, cw - 8.0, true, ink, 0.9);
             if pressed || click {
-                match (word, mine) {
-                    ("Open", Some(t)) => out.push(Act::Show(t.here.clone())),
+                match (word, open) {
+                    ("Installed" | "Restore", Some(id)) => out.push(Act::Show(id.to_owned())),
                     ("Coming", _) => {}
-                    _ => self.take(&(*o).clone()),
+                    _ => self.take(o),
                 }
             }
         }
@@ -417,6 +431,21 @@ mod tests {
         assert_eq!(l.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["vinyl"]);
         assert!(read(b"[]").is_err() && read(b"<html>").is_err());
         for bad in ["", "a/b", "A", "a b", "..", "a.txt"] { assert!(!is_id(bad), "{bad}"); }
+    }
+
+    #[test]
+    fn bundled_skins_open_without_a_duplicate_and_keep_personal_copies() {
+        let s = gyre_skin::shipped("lunar-phase-medallion").unwrap();
+        let mut shop = Workshop::new(std::iter::once(&s));
+        let hash = net::hash(s.to_text().as_bytes());
+        let index = serde_json::json!({"skins":[{"id":s.id,"name":s.name,"author":s.author,"hash":hash}]});
+        let mut o = read(index.to_string().as_bytes()).unwrap().pop().unwrap();
+        assert_eq!(shop.open_id(&o), Some(s.id.as_str()));
+        o.hash = "0".repeat(64);
+        assert_eq!(shop.open_id(&o), None, "a different version must still be downloadable");
+        o.hash = hash.clone();
+        shop.mine.insert(s.id.clone(), store::Taken { here: "my-copy".into(), hash, changed: true });
+        assert_eq!(shop.open_id(&o), Some("my-copy"));
     }
 
     #[test]

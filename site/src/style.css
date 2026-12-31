@@ -50,6 +50,7 @@ main { flex: 1; }
 .brand { display: inline-flex; align-items: center; gap: 10px; justify-self: start; font: 650 19px/1 var(--wide); letter-spacing: -.03em; color: var(--white); text-decoration: none; }
 .nav-links { position: relative; display: flex; gap: 2px; }
 .nav-links a { position: relative; padding: 9px 17px; font-weight: 560; font-size: 16px; color: #d4d5dc; text-decoration: none; border-radius: 99px; transition: color .25s; }
+.nav-links .github { display: grid; place-items: center; padding-inline: 12px; }
 .nav-links a:hover, .nav-links a[aria-current] { color: #fff; }
 .glider { position: absolute; left: 0; top: 0; border-radius: 99px; background: rgba(255, 255, 255, .11); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); pointer-events: none; transition: transform .52s var(--bounce), width .52s var(--bounce), height .42s var(--in), opacity .25s; }
 .nav-end { justify-self: end; display: flex; align-items: center; gap: 10px; }
@@ -495,6 +496,8 @@ td:first-child { color: #fff; font-weight: 560; }
   .sheet a { display: block; padding: 13px 0; font: 640 32px/1.2 var(--wide); letter-spacing: -.03em; color: #fff; text-decoration: none; opacity: 0; transform: translateY(26px); }
   .sheet[data-open] a { opacity: 1; transform: none; transition: opacity .5s var(--in), transform .8s var(--bounce); }
   .sheet[data-open] a:nth-child(2) { transition-delay: .05s; } .sheet[data-open] a:nth-child(3) { transition-delay: .10s; } .sheet[data-open] a:nth-child(4) { transition-delay: .15s; } .sheet[data-open] a:nth-child(5) { transition-delay: .20s; } .sheet[data-open] a:nth-child(6) { transition-delay: .25s; }
+  .sheet .github { width: fit-content; padding-right: 16px; }
+  .sheet .github .i { width: 32px; height: 32px; }
   .sheet [aria-current] { color: #ff5b66; }
 }
 @media (max-width: 767px) {

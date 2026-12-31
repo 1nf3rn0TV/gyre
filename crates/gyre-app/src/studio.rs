@@ -170,9 +170,10 @@ struct Note {
     born: Instant,
 }
 
-/// A skin in the Recycle Bin, with what this person had changed in it.
+/// A skin removed from the shelf, with what this person had changed in it.
 struct Gone {
     id: String,
+    bundled: bool,
     changes: Option<toml::Value>,
     worn: bool,
 }
@@ -268,8 +269,10 @@ impl Studio {
         let (x, y) = (screen.left as f32 + (sw - w) / 2.0, screen.top as f32 + (sh - h) / 2.0);
         let hwnd = ui::window("Gyre", WS_OVERLAPPEDWINDOW, Default::default(), area(x, y, w, h), SMALLEST)?;
         let (ask, made) = compiler();
-        let mut shelf: Vec<Item> = store::all_skins()
-            .into_iter()
+        let entries = store::all_skins();
+        let workshop = workshop::Workshop::new(entries.iter().filter(|entry| entry.built_in).map(|entry| &entry.skin));
+        let mut shelf: Vec<Item> = entries.into_iter()
+            .filter(|entry| settings.shows(entry))
             .map(|e| {
                 let mut skin = e.skin;
                 settings.dress(&mut skin);
@@ -327,7 +330,7 @@ impl Studio {
             arrange: arrange::Arrange::new(),
             modules: modules::Modules::new(),
             page: tune::Page::new(),
-            workshop: workshop::Workshop::new(),
+            workshop,
             downloads: downloads::Downloads::new(),
             devices: devices::Devices::new(),
             taking: HashMap::new(),
@@ -932,7 +935,7 @@ impl Studio {
                 if let Some(why) = self.tools.paint(&mut sheet(&mut self.ui), full) { wrong = Some(why); }
             }
             (_, WORKSHOP) => {
-                for a in self.workshop.paint(&mut sheet(&mut self.ui), gpu, full) {
+                for a in self.workshop.paint(&mut sheet(&mut self.ui), gpu, full, &settings.hidden_skins) {
                     self.todo.push(match a { workshop::Act::Take(g) => Todo::Take(g), workshop::Act::Show(id) => Todo::Find(id) });
                 }
             }
@@ -1046,9 +1049,10 @@ impl Studio {
             }
             cy += 50.0;
         }
-        if !item_built_in {
-            let a = area(X, cy + 8.0, p.wide("Remove this skin", 13.5, 600.0) + 32.0, 36.0);
-            if self.ui.button(p, 124, a, "Remove this skin", 0.0, ink, paper) {
+        if skin.id != "spiral-glass" {
+            let word = if item_built_in { "Hide this skin" } else { "Remove this skin" };
+            let a = area(X, cy + 8.0, p.wide(word, 13.5, 600.0) + 32.0, 36.0);
+            if self.ui.button(p, 124, a, word, 0.0, ink, paper) {
                 self.todo.push(Todo::Remove(self.at));
             }
             cy += 50.0;
@@ -1131,7 +1135,7 @@ impl Studio {
                 VK_ESCAPE if self.open.is_some() => self.open = None,
                 VK_ESCAPE => app::send(app::Event::Closed(self.hwnd.0 as isize)),
                 VK_RETURN if self.tab == SKINS && self.welcome.is_none() => self.todo.push(Todo::Wear),
-                VK_DELETE if self.tab == SKINS && self.welcome.is_none() && !self.shelf[self.at].built_in => self.todo.push(Todo::Remove(self.at)),
+                VK_DELETE if self.tab == SKINS && self.welcome.is_none() && self.shelf[self.at].skin.id != "spiral-glass" => self.todo.push(Todo::Remove(self.at)),
                 _ => {}
             }
         }
@@ -1167,18 +1171,34 @@ impl Studio {
                 }
                 Todo::Find(id) => {
                     self.tab = SKINS;
-                    if let Some(i) = self.shelf.iter().position(|i| i.skin.id == id) { self.show(i); }
+                    if let Some(i) = self.shelf.iter().position(|i| i.skin.id == id) {
+                        self.show(i);
+                    } else if settings.hidden_skins.contains(&id) {
+                        if let Some(mut skin) = gyre_skin::shipped(&id) {
+                            settings.hidden_skins.remove(&id);
+                            settings.dress(&mut skin);
+                            self.shelf.push(Item { files: None, skin, built_in: true, ready: None, asked: false, broken: None });
+                            self.show(self.shelf.len() - 1);
+                            save = true;
+                        }
+                    }
                 }
                 Todo::Remove(i) => {
-                    if self.shelf.get(i).is_none_or(|s| s.built_in) { continue; }
-                    let (id, name) = (self.shelf[i].skin.id.clone(), self.shelf[i].skin.name.clone());
-                    match crate::desk::recycle(&[store::skins_dir().join(&id)]) {
+                    let Some(item) = self.shelf.get(i).filter(|item| item.skin.id != "spiral-glass") else { continue };
+                    let (id, name, bundled) = (item.skin.id.clone(), item.skin.name.clone(), item.built_in);
+                    let removed = if bundled {
+                        settings.hidden_skins.insert(id.clone());
+                        Ok(())
+                    } else {
+                        crate::desk::recycle(&[store::skins_dir().join(&id)])
+                    };
+                    match removed {
                         Ok(()) => {
-                            if i == self.at { self.show(i - 1); }
+                            if i == self.at { self.show(i.saturating_sub(1)); }
                             self.shelf.remove(i);
                             if self.at > i { self.at -= 1; }
                             self.changer.sorted(self.at);
-                            self.gone = Some(Gone { changes: settings.changes.remove(&id), worn: worn.skin.id == id, id: id.clone() });
+                            self.gone = Some(Gone { bundled, changes: if bundled { None } else { settings.changes.remove(&id) }, worn: worn.skin.id == id, id: id.clone() });
                             // the wheel wears what is shown now, not something that is gone
                             if worn.skin.id == id {
                                 if let Some(d) = self.shelf[self.at].ready.clone().or_else(|| self.shelf[0].ready.clone()) {
@@ -1187,7 +1207,7 @@ impl Studio {
                                 }
                             }
                             self.workshop.stale();
-                            self.tell(format!("{name} is in the Recycle Bin."), None);
+                            self.tell(if bundled { format!("{name} is hidden.") } else { format!("{name} is in the Recycle Bin.") }, None);
                             if let Some(n) = &mut self.note { n.back = true; }
                             save = true;
                         }
@@ -1197,12 +1217,18 @@ impl Studio {
                 Todo::Back => {
                     let Some(g) = self.gone.take() else { continue };
                     let dir = store::skins_dir().join(&g.id);
-                    match crate::desk::restore(&dir).and_then(|()| store::read_skin(&dir)) {
+                    let restored = if g.bundled {
+                        gyre_skin::shipped(&g.id).ok_or_else(|| anyhow::anyhow!("Skin is unavailable"))
+                    } else {
+                        crate::desk::restore(&dir).and_then(|()| store::read_skin(&dir))
+                    };
+                    match restored {
                         Ok(mut skin) => {
+                            settings.hidden_skins.remove(&g.id);
                             if let Some(c) = g.changes { settings.changes.insert(g.id.clone(), c); }
                             settings.dress(&mut skin);
                             self.ask.send((g.id.clone(), skin.clone(), false));
-                            self.shelf.push(Item { files: changed_at(&g.id), skin, built_in: false, ready: None, asked: true, broken: None });
+                            self.shelf.push(Item { files: changed_at(&g.id), skin, built_in: g.bundled, ready: None, asked: true, broken: None });
                             self.show(self.shelf.len() - 1);
                             self.wear_next = g.worn.then_some(g.id);
                             self.workshop.stale();
@@ -1412,12 +1438,15 @@ pub mod tests {
         }
     }
 
+    // These interactions save settings and delete skins in the same process-wide test home.
+    static STUDIO_HOME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     struct Hand {
         gpu: Gpu,
         text: Text,
         settings: Settings,
         worn: Dressed,
         s: Studio,
+        _home: std::sync::MutexGuard<'static, ()>,
     }
     impl Hand {
         fn frames(&mut self, n: usize) {
@@ -1451,6 +1480,7 @@ pub mod tests {
 
         fn new() -> Hand {
             // a ready drawn shader for each skin stands in for the compiler, which is the app itself
+            let _home = STUDIO_HOME.lock().unwrap_or_else(|e| e.into_inner());
             std::env::set_var("GYRE_HOME", home());
             let gpu = Gpu::new().unwrap();
             let text = Text::new().unwrap();
@@ -1464,7 +1494,7 @@ pub mod tests {
             }
             // compiler answers from here on would be for the test program, which is not the app
             s.made = channel().1;
-            Hand { gpu, text, settings, worn, s }
+            Hand { gpu, text, settings, worn, s, _home }
         }
     }
 

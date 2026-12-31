@@ -107,7 +107,7 @@ The wheel shows up to eight slices that fit your file. [Formats and tools](https
   <tr><td><strong>100% offline &amp; local conversion</strong></td><td>Convert images, video, audio and PDFs directly on your PC with zero cloud uploads, no file-size paywalls and no account required.</td></tr>
   <tr><td><strong>Instant radial wheel under your cursor</strong></td><td>Press Shift, Ctrl or Alt mid-drag instead of waiting on slow, nested Windows 11 context menus (or enable <em>Open in Gyre</em> for right-click).</td></tr>
   <tr><td><strong>Optional local modules</strong></td><td>Keep the base install tiny and add <strong>FFmpeg</strong>, <strong>yt-dlp</strong>, <strong>Whisper</strong>, <strong>Real-ESRGAN</strong>, <strong>RIFE</strong> and local translation only when you want them.</td></tr>
-  <tr><td><strong>110 GLSL shader skins</strong></td><td>Real GPU shaders you can customise live in the studio, browse in the Workshop, or generate with a built-in AI prompt.</td></tr>
+  <tr><td><strong>160 GLSL shader skins</strong></td><td>Real GPU shaders you can customise live in the studio, browse in the Workshop, or generate with a built-in AI prompt.</td></tr>
   <tr><td><strong>Built-in MCP server for AI agents</strong></td><td>Connect Claude, Cursor, Codex, Antigravity, Gemini CLI or VS Code with <code>gyre mcp add</code> so agents can inspect, convert, OCR and automate local files safely.</td></tr>
 </table>
 
@@ -163,10 +163,10 @@ Use `gyre mcp list` and `gyre mcp add <app>` to connect a single client, or `gyr
 <div align="center">
 <img src="docs/images/readme/line.svg" width="1000" alt="">
 
-<h2>Make it yours — 110 GLSL Shader Skins</h2>
+<h2>Make it yours — 160 GLSL Shader Skins</h2>
 
-Gyre comes with 110 skins, each a real shader. Change the colours, font, size and speed in the studio,<br>
-or [try them in your browser](https://gyre.rip/skins/) first.
+Gyre comes with [160 skins](https://gyre.rip/skins/) you can use offline. Change the colours, font, size and speed in the studio.<br>
+Try [Lunar Phase Medallion](https://gyre.rip/skins/#lunar-phase-medallion), [Diamond Ring Eclipse](https://gyre.rip/skins/#diamond-ring-eclipse) or [Aizome Shibori Linen](https://gyre.rip/skins/#aizome-shibori-linen) in your browser.
 
 <br>
 
@@ -197,7 +197,8 @@ gap = { kind = "number", label = "Gap", value = 0.04, min = 0.0, max = 0.12 }
 - [Change a skin](https://gyre.rip/docs/change-a-skin/)
 - [Let an AI write a skin](https://gyre.rip/docs/ai/)
 - [Making a Gyre skin](https://gyre.rip/docs/make-a-skin/), the full manual
-- [Share skins](https://gyre.rip/docs/share/) in the free [workshop](https://gyre.rip/workshop/)
+- [Browse the Workshop](https://gyre.rip/workshop/) by name, author or style. Select **Hide bundled skins** to find designs beyond the 160 included with Gyre.
+- [Share a skin](https://gyre.rip/docs/share/) with a friend or publish it in the Workshop.
 
 <p align="right"><a href="#top">Back to top</a></p>
 

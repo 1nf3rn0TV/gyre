@@ -2693,3 +2693,6 @@ opened in Gyre = ouvert dans Gyre
 sent to a device = envoyé à un appareil
 Your own actions = Vos propres actions
 Restart Antigravity = Redémarrez Antigravity
+
+Hide this skin = Masquer ce skin
+{} is hidden. = {} est masqué.

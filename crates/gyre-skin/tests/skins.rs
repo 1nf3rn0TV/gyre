@@ -20,7 +20,7 @@ fn refused(glsl: &str) -> (u32, String) {
 fn every_built_in_skin_translates() {
     let all = built_in();
     assert_eq!(all[0].name, "Spiral glass", "the default comes first");
-    assert_eq!(all.len(), 110);
+    assert_eq!(all.len(), 160);
     let mut ids = std::collections::HashSet::new();
     let mut names = std::collections::HashSet::new();
     for skin in &all {

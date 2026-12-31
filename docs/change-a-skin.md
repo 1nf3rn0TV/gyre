@@ -8,7 +8,9 @@ Open Gyre from the tray. The round keys on either side of the wheel go to the sk
 
 **All skins** shows every skin on one page, with a search box. The search looks at names, authors and descriptions.
 
-Move your pointer over the wheel to feel a skin, and choose **Use this skin** when you like it. 110 skins come with Gyre, and the [workshop](https://gyre.rip/workshop/) has more.
+Move your pointer over the wheel to feel a skin, and choose **Use this skin** when you like it. All [160 included skins](https://gyre.rip/skins/) work offline. To try one of the newest designs, search for **Lunar Phase Medallion** or **Diamond Ring Eclipse**.
+
+In **Workshop**, choose **Installed** to open a skin you already have or **Get** to download a new one. On the [Workshop website](https://gyre.rip/workshop/), select **Hide bundled skins** to see only the extra designs.
 
 Switch between **Page** and **Desktop** at the top to see how it looks over your own desktop.
 
@@ -20,7 +22,7 @@ Changes belong to one skin, so you can go back and forth without losing anything
 
 ## Remove a skin
 
-Skins you added yourself can go again: use the cross on the corner of the small wheel, or press **Delete** while the skin is chosen. **Put it back** undoes it. The skins that come with Gyre always stay.
+Skins you added yourself can go again: use the cross on the corner of the small wheel, or press **Delete** while the skin is chosen. **Put it back** undoes it. For a bundled skin, choose **Hide this skin** or press **Delete**. Choose **Restore** on its Workshop card to bring it back with your settings. Spiral Glass stays available as the default.
 
 ## Share your version
 
