@@ -5,7 +5,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/**, news/**, skins/**, workshop/**, crates/gyre-skin/**, crates/gyre-web/**, crates/gyre-trace/**, crates/gyre-tools/**, .github/releases/**, .github/workflows/site.yml]
+    paths: [site/**, docs/**, news/**, skins/**, workshop/**, crates/gyre-skin/**, crates/gyre-web/**, crates/gyre-tools/**, .github/releases/**, .github/workflows/site.yml]
   workflow_dispatch:
   workflow_call:
     secrets:
@@ -65,7 +65,6 @@ jobs:
         run: |
           npm ci
           npm run build
-          node check-tracer.mjs
           mv dist live
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

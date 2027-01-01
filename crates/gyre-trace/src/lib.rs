@@ -1,4 +1,4 @@
-//! Desktop and browser share the same RGBA tracing pipeline.
+//! RGBA tracing for the Windows editor, recipes and command line.
 use vtracer::{Clustering, ColorImage, Config, FitMode, Preset};
 
 /// Count the dominant colour bins, leaving out rare antialiasing shades.

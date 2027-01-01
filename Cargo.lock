@@ -1797,7 +1797,6 @@ name = "gyre-web"
 version = "0.4.2"
 dependencies = [
  "gyre-skin",
- "gyre-trace",
  "serde_json",
  "sha2 0.10.9",
 ]
