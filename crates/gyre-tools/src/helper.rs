@@ -15,6 +15,7 @@ pub enum Helper {
     Rife,
     Upscale,
     Cutout,
+    Repair,
     Whisper,
     Rare,
     Pandoc,
@@ -449,6 +450,28 @@ static TUNNEL: Info = Info {
 };
 const SEVEN_FILES: &[(&str, &str)] = &[("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), ("License.txt", "License.txt")];
 
+static REPAIR: Info = Info {
+    name: "LaMa",
+    does: "Rebuild the background under a brushed area or a selected subject on this PC",
+    mb: 216,
+    home: "https://huggingface.co/sapienkit/LaMa-ONNX",
+    licence: "Apache-2.0, MIT",
+    folder: "repair",
+    main: "lama_fp32.onnx",
+    parts: &[
+        Part::Some("https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg", &[
+            ("LICENSE", "LICENSE.txt", "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674"),
+            ("ThirdPartyNotices.txt", "ThirdPartyNotices.txt", "e00f828e0a33de591a355ae6606d2625f5758da7d2c844db7821c9dd3e3647b6"),
+            if X64 { ("runtimes/win-x64/native/onnxruntime.dll", "onnxruntime.dll", "dec964ab1ee36cc9b0ae247d13b376627992fc57dec0454354017ab8fd84f1ea") }
+            else { ("runtimes/win-arm64/native/onnxruntime.dll", "onnxruntime.dll", "99a11bb077f723a81d100fd98099f332e4178bbb7025ac10fd40699a0b82c2f0") },
+        ]),
+        Part::File("https://huggingface.co/sapienkit/LaMa-ONNX/resolve/0153b00d76c01058d825296ee162b46ff75ce05d/lama_fp32.onnx",
+            "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6", "lama_fp32.onnx"),
+    ],
+    models: &[],
+    opts: &[],
+};
+
 static CUDA: Info = Info {
     name: "ONNX Runtime with CUDA",
     does: "Runs smooth motion, upscale and the background remover on CUDA. They use your NVIDIA card without it as well, so take it when you do a lot of films",
@@ -599,7 +622,7 @@ static CUDA_SPEECH: Info = Info {
 };
 
 impl Helper {
-    pub const ALL: [Helper; 18] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Whisper, Helper::Translate, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Tunnel, Helper::Cuda, Helper::CudaSpeech, Helper::CudaTranslate];
+    pub const ALL: [Helper; 19] = [Helper::Ffmpeg, Helper::Rife, Helper::Upscale, Helper::Cutout, Helper::Repair, Helper::Whisper, Helper::Translate, Helper::Rare, Helper::Pandoc, Helper::Office, Helper::Calibre, Helper::Ghostscript, Helper::Tesseract, Helper::SevenZip, Helper::Links, Helper::Tunnel, Helper::Cuda, Helper::CudaSpeech, Helper::CudaTranslate];
 
     pub fn info(self) -> &'static Info {
         match self {
@@ -607,6 +630,7 @@ impl Helper {
             Helper::Rife => &RIFE,
             Helper::Upscale => &UPSCALE,
             Helper::Cutout => &CUTOUT,
+            Helper::Repair => &REPAIR,
             Helper::Whisper => &WHISPER,
             Helper::Rare => &RARE,
             Helper::Pandoc => &PANDOC,
@@ -630,6 +654,7 @@ impl Helper {
             Helper::Rife => "Smooth motion",
             Helper::Upscale => "Upscale",
             Helper::Cutout => "Background remover",
+            Helper::Repair => "AI repair",
             Helper::Whisper => "Speech to text",
             Helper::Rare => "Rare formats",
             Helper::Pandoc => "More documents",
@@ -652,7 +677,7 @@ impl Helper {
     }
     /// Whether it was made with Microsoft's C++ libraries outside of it.
     fn wants_runtime(self) -> bool {
-        matches!(self, Helper::Whisper | Helper::Cuda | Helper::CudaSpeech | Helper::Translate | Helper::CudaTranslate)
+        matches!(self, Helper::Repair | Helper::Whisper | Helper::Cuda | Helper::CudaSpeech | Helper::Translate | Helper::CudaTranslate)
     }
     /// Ticked at first, because many tools want it.
     pub fn usual(self) -> bool {
@@ -738,6 +763,7 @@ fn program(h: Helper) -> Option<PathBuf> {
     let own = folder(h).join(h.info().main);
     match h {
         Helper::Ffmpeg => tools::find(Tool::Ffmpeg).filter(|_| tools::find(Tool::Ffprobe).is_some()),
+        Helper::Repair => (own.is_file() && folder(h).join("onnxruntime.dll").is_file()).then_some(own),
         Helper::Office => installed("LibreOffice/program/soffice.exe").or_else(|| own.is_dir().then_some(own)),
         Helper::Calibre => installed("Calibre2/ebook-convert.exe").or_else(|| own.is_dir().then_some(own)),
         Helper::Ghostscript => installed("gs").or_else(|| own.is_dir().then_some(own)),

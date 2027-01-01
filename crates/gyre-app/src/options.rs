@@ -23,6 +23,7 @@ pub static OPENING: &[Opt] = &[
     key("key.tools", "Tools wheel", "", "ctrl"),
     key("key.actions", "Actions wheel", "", "alt"),
     key("key.mine", "Your own wheel", "Once you have made a slice of your own", "none"),
+    Opt { key: "key.clipboard", name: "Clipboard wheel", says: "Use what you copied even when files are selected in Explorer", how: How::Key(true), usual: "none" },
     Opt { key: "key.hotkey", name: "Without dragging", says: "Opens the wheel for the files picked in Explorer, or for what you copied", how: How::Key(true), usual: "ctrl+alt+space" },
     pick("wheel.shake", "Shake to open", "Shake a file you are dragging and this wheel opens, no key needed", "no", WHEELS),
     switch("wheel.scroll", "Scroll to open", "Turn the mouse wheel while you hold a file", "no"),
@@ -87,6 +88,7 @@ pub fn one_each(key: &str, value: &str) {
 }
 
 /// Another app has the shortcut for the wheel already.
+pub static CLIP_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Call after settings were read or changed.

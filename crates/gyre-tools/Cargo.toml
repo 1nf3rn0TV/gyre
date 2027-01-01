@@ -26,7 +26,7 @@ lopdf = "0.48"
 hayro-interpret = "0.10"
 hayro-svg = "0.10"
 resvg = "0.51"
-vtracer = "1.1"
+gyre-trace = { path = "../gyre-trace" }
 oxipng = { version = "10", default-features = false, features = ["parallel"] }
 color_quant = "1.1"
 rgb = "0.8"

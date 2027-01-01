@@ -19,6 +19,13 @@ The first step limits the long side to 1920 pixels. The second removes photo inf
 
 | For | Steps |
 |---|---|
+| Detect a tracing style automatically | `to svg auto detail=65 edge=4096` |
+| Trace a logo in six colours | `to svg logo colors=6 detail=75` |
+| Trace ink as editable strokes | `to svg lineart` |
+| Add a screenshot frame | `frame screenshot \| to png` |
+| Outline an existing transparent cutout | `sticker 14 #ff6742 \| to png` |
+| Make a sticker from a photo | `background remove \| sticker 12 \| to webp lossless` |
+| Remove the main subject with AI | `background inpaint \| to png` |
 | A round profile picture | `crop circle \| resize 512` |
 | A small film for chat | `resize 720p \| compress 10mb` |
 | A voice recording | `sound voice \| silence \| to mp3 128` |
@@ -26,6 +33,16 @@ The first step limits the long side to 1920 pixels. The second removes photo inf
 | A GIF with smoother motion | `smooth 50 \| compress 10mb` |
 
 Use a space between a word and its options. Write a time as `1:30` or `90s`, a size as `500kb` or `10mb`. A step has to fit what the previous step makes. A size target depends on the file. Some steps need [modules](modules.md).
+
+## Compare an export
+
+Open **SVG > Vectorize** or **Compress > JPEG preview** on a picture. Drag across the picture or select **Original**, **Split** or **Result**. The JPEG size is an estimate based on the preview. Fine textures, metadata and the resolution of the original affect the final size. JPEG fills transparent areas with white.
+
+The SVG panel counts paths and bytes in a preview up to 800 pixels across. The 2K and 4K buttons set the maximum tracing resolution for the saved file. The result can differ from the preview, especially on thin lines. Use **Logo** for solid shapes or **Single strokes** for ink on light paper.
+
+## Repair a picture
+
+Open **Edit > Repair**. Paint a little beyond the object and include its shadow. Hold Shift to restore pixels. Quick repair fills from nearby colours and works best on simple backgrounds. For textures, choose **AI repair** after installing its optional module. The AI works on a 512 × 512 area scaled to include the selection and surrounding context. Large objects and repeating patterns may need another pass. Save a copy and check the edges.
 
 ## Find the words for a step
 

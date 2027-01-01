@@ -5,6 +5,7 @@ import { background, stage } from './stage.js';
 
 const pages = {
   home: () => import('./home.js'),
+  vectorize: () => import('./vectorize.js'),
   skins: () => import('./skins.js'),
   workshop: () => import('./workshop.js'),
   docs: () => import('./docs.js'),

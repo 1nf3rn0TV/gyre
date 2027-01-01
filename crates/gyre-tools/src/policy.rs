@@ -45,7 +45,7 @@ impl Rules {
     }
     fn refuses(&self, h: Helper) -> bool {
         match h {
-            Helper::Rife | Helper::Upscale | Helper::Cutout | Helper::Whisper | Helper::Cuda | Helper::CudaSpeech | Helper::Translate | Helper::CudaTranslate => self.off("ai"),
+            Helper::Rife | Helper::Upscale | Helper::Repair | Helper::Cutout | Helper::Whisper | Helper::Cuda | Helper::CudaSpeech | Helper::Translate | Helper::CudaTranslate => self.off("ai"),
             Helper::Links => self.off("downloads"),
             Helper::Tunnel => self.off("internet"),
             _ => false,

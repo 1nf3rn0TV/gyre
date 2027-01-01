@@ -1742,6 +1742,7 @@ dependencies = [
  "flate2",
  "gyre-engines",
  "gyre-formats",
+ "gyre-trace",
  "half",
  "hayro-interpret",
  "hayro-svg",
@@ -1777,7 +1778,6 @@ dependencies = [
  "toml",
  "ttf-parser",
  "ttf2woff2",
- "vtracer",
  "windows",
  "wuff",
  "zip",
@@ -1786,10 +1786,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gyre-trace"
+version = "0.4.2"
+dependencies = [
+ "vtracer",
+]
+
+[[package]]
 name = "gyre-web"
 version = "0.4.2"
 dependencies = [
  "gyre-skin",
+ "gyre-trace",
  "serde_json",
  "sha2 0.10.9",
 ]

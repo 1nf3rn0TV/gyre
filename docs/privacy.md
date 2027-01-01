@@ -2,6 +2,8 @@
 
 Ordinary conversions, editing, text recognition and built-in AI inference run on your PC. You can use them without an account once the tools are installed.
 
+The browser vectorizer reads the image on your device. It downloads the tracer from the Gyre site and processes the pixels in a local browser worker. The preview, edited palette and exported SVG stay on your device.
+
 ## Connections to expect
 
 - **[AI agents](agents.md).** Connecting an app lets it request local file contents, previews and conversions. Results go back to that app and may reach its AI provider. Gyre keeps a local activity list in **Settings > AI agents**. You can clear the list, remove an app or turn off agent access there.

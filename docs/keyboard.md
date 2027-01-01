@@ -2,6 +2,8 @@
 
 Select a file in Explorer and press **Ctrl + Alt + Space**. If nothing is selected, Gyre looks for files, a picture, words or a link on the clipboard.
 
+To always use the clipboard, go to **Settings > Opening the wheel > Clipboard wheel** and record a shortcut. This second shortcut is off by default. It ignores the Explorer selection and uses the copied files, image, text or link.
+
 ## On the wheel
 
 Release the shortcut keys first. The wheel stays open.

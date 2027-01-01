@@ -14,18 +14,18 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | PDF | Same size, A4, Letter, One PDF |
 | GIF |  |
 | ICO | All sizes, 256, 64, 32, 16 |
-| SVG | Vectorize, Logo, Illustration, Single strokes, AI cleanup, Colour, Photo, Black and white |
+| SVG | Vectorize, Auto, Logo, Illustration, Single strokes, AI cleanup, Colour, Photo, Black and white |
 | JPG | Best, 80%, 60%, Max 1920 |
 
 | Tools | On the outer ring |
 |---|---|
-| Compress | Light, Strong, Lossless, 200 KB, 500 KB, 1 MB, 2 MB, 5 MB, 8 MB, 25 MB, Other |
+| Compress | JPEG preview, Light, Strong, Lossless, 200 KB, 500 KB, 1 MB, 2 MB, 5 MB, 8 MB, 25 MB, Other |
 | Resize | Options, Half, Quarter, 1920, 1280, 1080, 512, Double, 256, 4K |
 | Rotate | Right, Half turn, Left, Mirror, Flip, Straighten |
 | Crop | Options, Square, Circle, Round corners, 4:5, 9:16, 16:9, 21:9, 4:3, 3:2, Trim edges |
-| Frame | Options, Soft, Dark, Glow, Blurred, White, Clear, Window, Polaroid, Border |
-| Edit | Draw, Text, Erase, Meme, Caption, Hide, Adjust, Watermark, Signed, Logo |
-| Background | Remove, White, Black, Blur, Colour, Brush |
+| Frame | Screenshot, Options, Soft, Dark, Glow, Blurred, White, Clear, Window, Polaroid, Border |
+| Edit | Draw, Text, Erase, Repair, Meme, Caption, Hide, Adjust, Watermark, Signed, Logo |
+| Background | Remove, Remove subject, Sticker, Sticker options, White, Black, Blur, Colour, Brush |
 | Enhance | Upscale 2x, Upscale 4x, Sharpen, Auto, Denoise, Gray, Sepia, Invert, Scan |
 | Hide | Faces, Private data, All text, Brush |
 | Read | Copy text, QR code, Text file, Word file, Translate |

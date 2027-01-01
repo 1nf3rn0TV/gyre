@@ -9,6 +9,8 @@ Open **Modules** to see which tools are ready, how much space the others need an
 | Convert a film or cut a song | FFmpeg |
 | Save a video from a link | The tools offered on [Downloads](downloads.md) |
 | Make a small photo larger or remove its background | Upscale or the background removal model |
+| Fill a painted area | AI repair (LaMa), about 216 MB |
+| Find and remove the main subject | Background remover and AI repair |
 | Add frames for slow motion | Smooth motion with RIFE |
 | Turn speech into subtitles | A speech model |
 | Translate text on this PC | The smaller translation model first |

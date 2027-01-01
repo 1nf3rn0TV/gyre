@@ -23,6 +23,7 @@ pub fn step(img: &DynamicImage, s: &Step) -> Result<Option<DynamicImage>> {
         "flip" => img.flipv(),
         "crop" => crop(img, s.arg(0))?,
         "straighten" => straighten(img, s.num_or(0, 0.0) as f32),
+        "sticker" => sticker(img, s)?,
         "frame" => frame(img, &Style::read(s)),
         "meme" => over(img, &svg::meme(img.width(), img.height(), s.arg(0), s.arg(1), named(s, "size").and_then(number).unwrap_or(1.0) as f32))?,
         "caption" => caption(img, s.arg(0))?,
@@ -468,7 +469,7 @@ struct Place {
 fn place(w: f32, h: f32, st: &Style) -> Place {
     let short = w.min(h);
     let pad = (short * st.pad).round();
-    let bar = if st.kind == "window" { (short * 0.052).clamp(18.0, w * 0.09).round() } else { 0.0 };
+    let bar = if st.kind == "window" { (short * 0.052).max(18.0).min(w * 0.09).round() } else { 0.0 };
     let foot = if st.kind == "polaroid" { (short * 0.2).round() } else { pad };
     let (mut fw, mut fh) = (w + pad * 2.0, h + bar + pad + foot);
     let own = h + bar + pad + foot;
@@ -503,6 +504,12 @@ impl Style {
         let mut o = Style::default();
         for a in &s.args {
             match a.as_str() {
+                "screenshot" => {
+                    o.kind = "window".into();
+                    o.back = "#47337b-#e47765".into();
+                    o.pad = 0.125;
+                    o.shadow = 0.68;
+                }
                 "soft" => {}
                 "dark" | "glow" | "blur" => o.back = a.clone(),
                 "white" => {
@@ -1218,6 +1225,9 @@ pub fn background(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
         }
         None => cutout(img, st)?,
     };
+    if (st.has("repair") || st.has("inpaint")) && named(st, "mask") != Some("none") {
+        removal_mask(img, &mut mask, st.has("inpaint"));
+    }
     if let Some(f) = named(st, "fix") { fix(&mut mask, &drawn(f, (w, h))?); }
     behind_it(img, &mask, st, 0.0)
 }
@@ -1227,9 +1237,171 @@ pub fn fix(mask: &mut [f32], by: &GrayAlphaImage) {
     mask.par_iter_mut().zip(by.par_chunks_exact(2)).for_each(|(m, p)| { let a = p[1] as f32 / 255.0; *m += (p[0] as f32 / 255.0 - *m) * a; });
 }
 
+/// Turn a subject matte into a keep mask. Include nearby dark cast shadows
+/// only for an automatic selection. Hand-painted corrections come afterwards.
+pub fn removal_mask(img: &DynamicImage, mask: &mut [f32], shadows: bool) {
+    for a in mask.iter_mut() { *a = 1.0 - *a; }
+    if !shadows { return; }
+    let (w,h) = img.dimensions();
+    let area = mask.iter().filter(|&&a| a < 0.5).count() as f32;
+    if area < 64.0 { return; }
+    // Estimate local paper brightness from the outer part of a narrow ring.
+    let scale = (512.0/w.max(h) as f32).min(1.0);
+    let (sw,sh) = ((w as f32*scale).round().max(1.0) as u32,(h as f32*scale).round().max(1.0) as u32);
+    let thumb = image::GrayImage::from_fn(sw,sh,|i,j| {
+        let idx = (j*h/sh)*w+i*w/sw;
+        image::Luma([if mask[idx as usize] < 0.8 {255} else {0}])
+    });
+    let nearby = imageops::fast_blur(&thumb,(area.sqrt()*scale*0.06).clamp(1.0,28.0));
+    let lum = img.thumbnail_exact(sw,sh).to_luma8();
+    let mut samples: Vec<_> = nearby.iter().zip(lum.iter()).filter_map(|(&a,&v)| (2..=40).contains(&a).then_some(v)).collect();
+    if samples.len()<12 { return; }
+    let mid = samples.len()/2;
+    let cutoff = *samples.select_nth_unstable(mid).1 as f32*0.62;
+    let extra = image::GrayImage::from_fn(sw,sh,|i,j| {
+        let a = nearby.get_pixel(i,j)[0];
+        let v = lum.get_pixel(i,j)[0] as f32;
+        image::Luma([if a>85 || (a>1 && v<cutoff) {255} else {0}])
+    });
+    let soft = imageops::fast_blur(&extra,1.8);
+    if soft.iter().filter(|&&a| a < 5).count() < soft.len()/12 { return; }
+    for (i,p) in mask.iter_mut().enumerate() {
+        let (x,y) = (i as u32%w,i as u32/w);
+        if soft.get_pixel(x*sw/w,y*sh/h)[0] > 4 { *p = 0.0; }
+    }
+}
+
+/// Fit the selected area and a margin of context into LaMa's fixed input.
+/// Keep the untouched pixels at their original resolution.
+fn inpaint(img: &DynamicImage, keep: &[f32]) -> Result<DynamicImage> {
+    let (w,h) = img.dimensions();
+    let (mut x0,mut y0,mut x1,mut y1) = (w,h,0,0);
+    for (i,_) in keep.iter().enumerate().filter(|(_,a)| **a < 0.90) {
+        let (x,y) = (i as u32%w,i as u32/w);
+        x0=x0.min(x); y0=y0.min(y); x1=x1.max(x+1); y1=y1.max(y+1);
+    }
+    if x0>=x1 || y0>=y1 { return Ok(img.clone()); }
+    let side = ((x1-x0).max(y1-y0)*2).max(128);
+    let (cw,ch) = (side.min(w),side.min(h));
+    let x = ((x0+x1)/2).saturating_sub(cw/2).min(w-cw);
+    let y = ((y0+y1)/2).saturating_sub(ch/2).min(h-ch);
+    let mask = image::GrayImage::from_fn(cw,ch,|i,j| image::Luma([if keep[((j+y)*w+i+x) as usize]<0.9 {255} else {0}]));
+    let m = imageops::resize(&mask,512,512,FilterType::Triangle);
+    let soft = imageops::fast_blur(&m,2.0);
+    if !soft.iter().any(|&a| a < 2) { bail!("Leave some background for the repair"); }
+    let mut tile = img.crop_imm(x,y,cw,ch).resize_exact(512,512,FilterType::Triangle).into_rgba8();
+    for (p,a) in tile.pixels_mut().zip(soft.iter()) { p[3] = if *a >= 2 {255} else {0}; }
+    let result = imageops::resize(&crate::neural::inpaint(&tile)?,cw,ch,FilterType::CatmullRom);
+    let feather = imageops::fast_blur(&mask,(cw.max(ch) as f32/320.0).clamp(0.7,8.0));
+    let mut out = img.to_rgba8();
+    for (i,j,p) in result.enumerate_pixels() {
+        let weight = (feather.get_pixel(i,j)[0] as f32 / 110.0).min(1.0);
+        if weight == 0.0 { continue; }
+        let dst = out.get_pixel_mut(x+i,y+j);
+        for c in 0..3 { dst[c] = (dst[c] as f32*(1.0-weight)+p[c] as f32*weight).round() as u8; }
+    }
+    Ok(DynamicImage::ImageRgba8(out))
+}
+
+/// Extend surrounding colour into the hole, starting at the coarsest level
+/// with context. Never sample pixels from the object being removed.
+fn repair(img: &DynamicImage, keep: &[f32]) -> Result<DynamicImage> {
+    let (w,h) = img.dimensions();
+    if keep.len() != w as usize * h as usize { bail!("The mask is the wrong size"); }
+    if !keep.iter().any(|&a| a > 0.95) { bail!("Leave some background for the repair"); }
+    let mut px = img.to_rgba8();
+    let mut known = image::GrayImage::from_fn(w,h,|x,y| image::Luma([if keep[(y*w+x) as usize] > 0.95 {255} else {0}]));
+    // Small expansion removes the antialiased edge from the sample.
+    if w.min(h) >= 128 {
+        let dilated = imageops::fast_blur(&known, 1.2);
+        if dilated.iter().any(|&n| n == 255) {
+            for (p,n) in known.iter_mut().zip(dilated.iter()) { if *n < 255 { *p = 0; } }
+        }
+    }
+    fn extend(px: &mut RgbaImage, known: &image::GrayImage) {
+        let (w,h) = px.dimensions();
+        if (w == 1 && h == 1) || known.iter().all(|&n| n != 0) { return; }
+        let (sw,sh) = (w.div_ceil(2),h.div_ceil(2));
+        let mut good = image::GrayImage::new(sw,sh);
+        let mut small = RgbaImage::from_fn(sw,sh,|x,y| {
+            let mut sum = [0u32;4];
+            let mut count = 0;
+            for j in 2*y..(2*y+2).min(h) {
+                for i in 2*x..(2*x+2).min(w) {
+                    if known.get_pixel(i,j)[0] == 0 { continue; }
+                    count += 1;
+                    for (a,b) in sum.iter_mut().zip(px.get_pixel(i,j).0) { *a += b as u32; }
+                }
+            }
+            if count > 0 { good.put_pixel(x,y,image::Luma([255])); }
+            Rgba(sum.map(|a| (a/count.max(1)) as u8))
+        });
+        extend(&mut small, &good);
+        let large = imageops::resize(&small,w,h,FilterType::Triangle);
+        for ((p,q),n) in px.pixels_mut().zip(large.pixels()).zip(known.iter()) {
+            if *n == 0 { *p = *q; }
+        }
+    }
+    extend(&mut px,&known);
+    Ok(DynamicImage::ImageRgba8(px))
+}
+
+/// A transparent 512px sticker with a rounded outline from a two-pass distance map.
+fn sticker(img: &DynamicImage, st: &Step) -> Result<DynamicImage> {
+    let r = st.num_or(0,12.0).clamp(0.0,48.0) as u32;
+    let rgb = colour(if st.arg(1).is_empty() { "#ffffff" } else { st.arg(1) }).context("Choose a hex outline colour")?;
+    let side = 512 - 2*(r+2);
+    let subject = trim(img).resize(side,side,FilterType::Lanczos3).into_rgba8();
+    let mut out = RgbaImage::new(512,512);
+    imageops::overlay(&mut out,&subject,((512-subject.width())/2).into(),((512-subject.height())/2).into());
+    let mut dist: Vec<f32> = out.pixels().map(|p| if p[3] >= 128 {0.0} else {1024.0}).collect();
+    for _ in 0..2 {
+        for y in 1..511 {
+            for x in 1..511 {
+                let i = y*512+x;
+                dist[i] = dist[i].min(1.0+dist[i-1].min(dist[i-512]))
+                    .min(std::f32::consts::SQRT_2+dist[i-513].min(dist[i-511]));
+            }
+        }
+        dist.reverse();
+    }
+    if r > 0 {
+        for (p,d) in out.pixels_mut().zip(dist) {
+            let a = p[3] as f32 / 255.0;
+            let b = (r as f32+0.5-d).clamp(0.0,1.0)*(1.0-a);
+            if b <= 0.0 { continue; }
+            for i in 0..3 { p[i] = ((a*p[i] as f32+b*255.0*rgb[i])/(a+b)).round() as u8; }
+            p[3] = ((a+b)*255.0).round() as u8;
+        }
+    }
+    Ok(DynamicImage::ImageRgba8(out))
+}
+
+#[test]
+fn repairs_and_stickers_preserve_context() {
+    let img = DynamicImage::ImageRgba8(RgbaImage::from_fn(80,60,|x,y| if (30..50).contains(&x) && (20..40).contains(&y) { Rgba([255,0,0,255]) } else { Rgba([8,52,71,255]) }));
+    let framed = frame(&img, &Style::read(&crate::run::step_of("frame",&["screenshot"])));
+    assert!(framed.height() > img.height());
+    let mask: Vec<_> = img.to_rgba8().pixels().map(|p| if p[0]==255 {0.0} else {1.0}).collect();
+    let mut subject: Vec<f32> = mask.iter().map(|a| 1.0 - *a).collect();
+    removal_mask(&img,&mut subject,false);
+    assert_eq!(subject,mask);
+    let done = repair(&img,&mask).unwrap();
+    assert!(done.to_rgba8().pixels().all(|p| p.0 == [8,52,71,255]));
+    assert!(repair(&img,&vec![0.0;4800]).is_err());
+    let cut = DynamicImage::ImageRgba8(RgbaImage::from_fn(80,60,|x,y| if mask[(y*80+x) as usize]==0.0 { Rgba([255,0,0,255]) } else { Rgba([0;4]) }));
+    let made = sticker(&cut,&crate::run::step_of("sticker",&["14","#00ff00"])).unwrap();
+    assert_eq!(made.dimensions(),(512,512));
+    assert_eq!(made.get_pixel(0,0)[3],0);
+    assert_eq!(made.get_pixel(8,256).0,[0,255,0,255]);
+    assert_eq!(made.get_pixel(256,256).0,[255,0,0,255]);
+}
+
 /// Put something behind what is in front. `ghost` lets that much of the old background shine through, for the editor.
 pub fn behind_it(img: &DynamicImage, mask: &[f32], st: &Step, ghost: f32) -> Result<DynamicImage> {
     let how = st.args.iter().map(String::as_str).find(|a| !a.contains('=')).unwrap_or("remove");
+    if how == "repair" { return repair(img, mask); }
+    if how == "inpaint" { return inpaint(img, mask); }
     let flat = match how {
         "remove" | "blur" => None,
         "white" => Some([1.0f32; 3]),

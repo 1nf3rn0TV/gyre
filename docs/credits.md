@@ -51,6 +51,8 @@ Those bring smaller packages with them. Every release has a file called `LICENCE
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com/) | Reading media links |
 | [cloudflared](https://github.com/cloudflare/cloudflared) | Temporary phone tunnels |
 | [RIFE](https://github.com/hzwer/ECCV2022-RIFE) | Motion interpolation |
+| [LaMa](https://github.com/advimman/lama) by Suvorov and colleagues, WACV 2022 | Local repair with the [sapienkit ONNX export](https://huggingface.co/sapienkit/LaMa-ONNX), based on Carve, Apache-2.0. Training data from [Places2](https://places2.csail.mit.edu/) by Zhou and colleagues |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Local model execution, MIT |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | Upscaling |
 | [Whisper](https://github.com/openai/whisper) | Speech recognition |
 | [Tencent Hunyuan](https://huggingface.co/tencent) | Local translation |

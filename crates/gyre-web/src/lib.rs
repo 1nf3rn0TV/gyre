@@ -81,6 +81,19 @@ pub extern "C" fn gyre_alloc(len: usize) -> *mut u8 {
     Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
 }
 
+/// Trace RGBA supplied by the browser worker. The output is length-prefixed UTF-8.
+/// # Safety
+/// The caller transfers ownership of a buffer from gyre_alloc of exactly len bytes.
+#[no_mangle]
+pub unsafe extern "C" fn gyre_trace_rgba(ptr: *mut u8, len: usize, w: u32, h: u32, mode: usize, colors: u8, detail: u8) -> *mut u8 {
+    let data = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)).into_vec();
+    let style = ["auto","logo","illustration","photo","lineart","bw"].get(mode).copied().unwrap_or("auto");
+    let svg = gyre_trace::trace(data,w,h,style,colors.min(32),detail.min(100)).unwrap_or_default();
+    let mut out = (svg.len() as u32).to_le_bytes().to_vec();
+    out.extend_from_slice(svg.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
 /// Runs one function on the text at `ptr`. The answer starts with its length (4 bytes) and is freed with `gyre_free`.
 ///
 /// # Safety

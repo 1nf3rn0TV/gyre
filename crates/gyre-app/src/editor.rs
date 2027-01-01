@@ -44,7 +44,7 @@ const READY: [(&str, u32, u32, bool); 13] = [
 ];
 const INTO: [(&str, &str); 3] = [("Stretch it", "stretch"), ("Cut the edges", "fill"), ("Add a background", "pad")];
 const BEHIND: [(&str, &str); 5] = [("Blurred", "blur"), ("Black", "black"), ("White", "white"), ("Clear", "clear"), ("Colour", "#")];
-const UNDER: [(&str, &str); 5] = [("Clear", "remove"), ("White", "white"), ("Black", "black"), ("Blurred", "blur"), ("Colour", "#")];
+const UNDER: [(&str, &str); 6] = [("Clear", "remove"), ("White", "white"), ("Black", "black"), ("Blurred", "blur"), ("Colour", "#"), ("Repair", "repair")];
 const LONGEST: u32 = 16_000;
 /// What was painted is kept up to this size. Larger pictures get it enlarged.
 const PAINTED: u32 = 3000;
@@ -166,6 +166,7 @@ impl Default for Cut {
     }
 }
 impl Cut {
+    fn repairing(&self) -> bool { matches!(self.behind.as_str(), "repair" | "inpaint") }
     fn counts(&self) -> bool {
         self.auto || !self.strokes.is_empty()
     }
@@ -390,6 +391,8 @@ impl Air {
 }
 
 struct Shown {
+    before: Option<Ready>,
+    stats: String,
     img: image::RgbaImage,
     /// The mark that was left out, by itself.
     alone: Option<Alone>,
@@ -432,6 +435,7 @@ fn ground(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize,
             Some(m) => part(&turned(&DynamicImage::ImageLuma8(m.clone()), s), c).to_luma8().iter().map(|v| *v as f32 / 255.0).collect(),
             None => vec![1.0; (pic.width() * pic.height()) as usize],
         };
+        if k.auto && k.repairing() { paint::removal_mask(&pic, &mut m, k.behind == "inpaint"); }
         paint::fix(&mut m, &painted(&k.strokes, pic.dimensions()));
         pic = paint::behind_it(&pic, &m, &k.step(), if view == View::Erase(true) { GHOST } else { 0.0 })?;
     }
@@ -455,12 +459,12 @@ fn finish(whole: DynamicImage, mut pic: DynamicImage, s: &State, page: usize, vi
     if let View::Erase(_) = view {
         let mut img = pic.to_rgba8();
         squares(&mut img);
-        return Ok(Shown { img, alone: None, at: WHOLE, grew: (1.0, 1.0) });
+        return Ok(Shown { before: None, stats: String::new(), img, alone: None, at: WHOLE, grew: (1.0, 1.0) });
     }
     if view == View::Crop {
         let mut all = whole.to_rgba8();
         image::imageops::replace(&mut all, &pic.to_rgba8(), (c.x * w).round() as i64, (c.y * h).round() as i64);
-        return Ok(Shown { img: all, alone: None, at: WHOLE, grew: (1.0, 1.0) });
+        return Ok(Shown { before: None, stats: String::new(), img: all, alone: None, at: WHOLE, grew: (1.0, 1.0) });
     }
     if s.round > 0.0 { pic = paint::round(&pic, s.round / 100.0); }
     if !s.top.trim().is_empty() || !s.bottom.trim().is_empty() {
@@ -487,18 +491,30 @@ fn finish(whole: DynamicImage, mut pic: DynamicImage, s: &State, page: usize, vi
         pic = img;
         at = area(x + at.x * aw, y + at.y * ah, at.w * aw, at.h * ah);
     }
+    let mut before = None;
+    let mut stats = String::new();
     if view == View::Vector {
         if let Some(t) = s.vector {
-            let small;
-            let source = if pic.width().max(pic.height()) > 800 {
-                small = pic.thumbnail(800, 800);
-                &small
-            } else { &pic };
-            let svg = gyre_tools::pic::trace_step(source, &t.step())?;
-            pic = DynamicImage::ImageRgba8(gyre_tools::svg::draw(&svg, pic.width(), pic.height())?);
+            before = Some(Ready::from(&pic.to_rgba8()));
+            if t.mode == 6 {
+                let jpg = gyre_tools::pic::jpg(&pic, t.detail.max(1))?;
+                let (w,h) = s.size.as_ref().map(|z| z.of(source(s, full, grew))).unwrap_or_else(|| { let (w,h) = source(s, full, grew); (w.round() as u32,h.round() as u32) });
+                let ratio = (w as f64 * h as f64)/(pic.width() as f64 * pic.height() as f64);
+                stats = format!("≈ {:.0} KB", (jpg.len() as f64 * ratio / 1024.0).max(1.0));
+                pic = image::load_from_memory(&jpg)?;
+            } else {
+                let small;
+                let input = if pic.width().max(pic.height()) > 800 {
+                    small = pic.thumbnail(800, 800);
+                    &small
+                } else { &pic };
+                let svg = gyre_tools::pic::trace_step(input, &t.step())?;
+                stats = format!("{} paths · {:.1} KB", svg.matches("<path").count(), svg.len() as f64 / 1024.0);
+                pic = DynamicImage::ImageRgba8(gyre_tools::svg::draw(&svg, pic.width(), pic.height())?);
+            }
         }
     }
-    Ok(Shown { img: pic.into_rgba8(), alone: None, at, grew })
+    Ok(Shown { img: pic.into_rgba8(), alone: None, at, grew, before, stats })
 }
 
 /// The size of the file after everything but the size, in pixels.
@@ -579,16 +595,18 @@ fn recipe(s: &State, mask: Option<&GrayImage>, kind: Kind, full: (u32, u32), man
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Trace { mode: usize, colors: u8, detail: u8 }
+struct Trace { mode: usize, colors: u8, detail: u8, high: bool }
 
 impl Default for Trace {
-    fn default() -> Self { Self { mode: 0, colors: 0, detail: 50 } }
+    fn default() -> Self { Self { mode: 5, colors: 0, detail: 50, high: false } }
 }
 
 impl Trace {
     fn step(self) -> Step {
-        let mode = ["logo", "illustration", "photo", "lineart", "bw"][self.mode];
+        if self.mode == 6 { return step_of("to", &["jpg", &self.detail.max(1).to_string()]); }
+        let mode = ["logo", "illustration", "photo", "lineart", "bw", "auto"][self.mode];
         let mut st = step_of("to", &["svg", mode, &format!("detail={}", self.detail)]);
+        if self.high { st.args.push("edge=4096".into()); }
         if self.mode < 2 && self.colors > 0 { st.args.push(format!("colors={}", self.colors)); }
         st
     }
@@ -650,7 +668,9 @@ pub struct Editor {
     /// Hiding by areas, by brush, or bringing back.
     hiding: usize,
     ghost: bool,
-    original: bool,
+    split: f32,
+    before: Option<ID2D1Bitmap1>,
+    stats: String,
     icons: crate::icons::Icons,
     copy: CopyKey,
     /// The recipe for the clipboard, while it is written down.
@@ -726,13 +746,16 @@ impl Editor {
             _ => vec![Tool::Crop, Tool::Size, Tool::Hide, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Meme, Tool::Caption, Tool::Frame],
         };
         if kind == Kind::Image && rest.0.is_empty() { tools.push(Tool::Vector); }
-        let start = match what { "vector" => Tool::Vector, "crop" | "straighten" => Tool::Crop, "size" => Tool::Size, "erase" => Tool::Erase, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
+        let start = match what { "vector" | "compress" => Tool::Vector, "repair" => Tool::Erase, "screenshot" => Tool::Frame, "crop" | "straighten" => Tool::Crop, "size" => Tool::Size, "erase" => Tool::Erase, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
         let tool = tools.iter().position(|t| *t == start).unwrap_or(0);
-        let now = State { how: if kind == Kind::Pdf { Cover::Solid } else { Cover::Blur }, ..State::default() };
+        let mut now = State { how: if kind == Kind::Pdf { Cover::Solid } else { Cover::Blur }, ..State::default() };
+        if what == "compress" && tools[tool] == Tool::Vector { now.vector = Some(Trace { mode: 6, detail: 80, ..Default::default() }); }
+        if what == "repair" && kind == Kind::Image { now.cutout = Some(Cut { behind: "repair".into(), ..Default::default() }); }
+        if what == "screenshot" { now.frame = Some(Style::read(&step_of("frame", &["screenshot"]))); }
         let red = SWATCHES[2];
         let mut e = Editor {
             win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
-            shown: None, work: None, drawn: None, ground: Default::default(), airs: vec![], left: None, holds: (0, None), mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, original: false, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
+            shown: None, work: None, drawn: None, ground: Default::default(), airs: vec![], left: None, holds: (0, None), mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, split: 0.0, before: None, stats: String::new(), icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
             text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
             picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, each: false, nth: 0, grew: (1.0, 1.0), typed: Default::default(), free: false, into: 1, behind: 0, paper: Picker::on([0.12, 0.12, 0.14]), glide: [Spring::at(0.0); 2], moving: false, pad: vec![], scroll: Scroll::default(), leave: false,
         };
@@ -740,6 +763,10 @@ impl Editor {
         e.caption.lines = true;
         e.load();
         e.enter();
+        if what == "compress" { e.split = 0.5; }
+        if what == "screenshot" {
+            e.backs = [Picker::on(paint::colour("#47337b").unwrap()), Picker::on(paint::colour("#e47765").unwrap())];
+        }
         Ok(e)
     }
 
@@ -763,7 +790,7 @@ impl Editor {
         self.scroll = Scroll::default();
         self.win.ui.focus = match self.tool() { Tool::Meme => Some(300), Tool::Caption => Some(320), _ => None };
         if !self.zooms() { self.zoom = (1.0, (0.0, 0.0)); }
-        self.original = false;
+        self.split = 0.0;
         if self.tool() == Tool::Vector { self.now.vector.get_or_insert_with(Trace::default); }
         if self.tool() == Tool::Frame && self.now.frame.is_none() {
             self.now.frame = Some(Style::default());
@@ -779,7 +806,7 @@ impl Editor {
         self.tool() == Tool::Erase || self.tool() == Tool::Hide && self.kind != Kind::Pdf && self.hiding > 0
     }
     fn view(&self) -> View {
-        match self.tool() { Tool::Vector if !self.original => View::Vector, Tool::Crop => View::Crop, Tool::Erase => View::Erase(self.ghost), _ => View::Done }
+        match self.tool() { Tool::Vector => View::Vector, Tool::Crop => View::Crop, Tool::Erase => View::Erase(self.ghost), _ => View::Done }
     }
 
     /// Look for what is in front, with the module on this PC.
@@ -1468,12 +1495,26 @@ impl Editor {
                 y += 52.0;
                 y += p.say(if self.restore { "Paint over what should come back. Shift erases." } else { "Paint over what should go. Shift brings it back." }, FALLBACK, 14.0, 400.0, x, y, w, true, ink, 0.9).1 + 14.0;
                 y = self.brush_side(p, x, y, w, ink);
+                if self.now.cutout.as_ref().is_some_and(Cut::repairing) {
+                    if self.work.is_some() && self.now.cutout.as_ref().is_some_and(|k| k.behind == "inpaint") {
+                        p.say("Repairing…", FALLBACK, 14.0, 500.0, x, y+7.0, w, false, ink, 0.92);
+                    } else if helper::is_ready(Helper::Repair) {
+                        let ai = self.now.cutout.as_ref().is_some_and(|k| k.behind == "inpaint");
+                        if let Some(i) = ui!().segments(p, 715, x, y, 36.0, &["Quick", "AI repair"], ai as usize, ink, paper, Some(w)).1 {
+                            self.now.cutout.get_or_insert_default().behind = ["repair","inpaint"][i].into();
+                        }
+                    } else if ui!().button(p, 715, area(x,y,w,36.0), "Get AI repair", 0.0, ink, paper) {
+                        app::send(app::Event::Room(crate::studio::Room::Module(Helper::Repair)));
+                    }
+                    y += 46.0;
+                } else {
                 p.say("Show what is gone", FALLBACK, 14.0, 600.0, x, y + 8.0, w - 60.0, false, ink, 0.92);
                 if ui!().switch(p, 712, area(x, y, w, 36.0), self.ghost, ink, paper) { self.ghost = !self.ghost; }
                 y += 52.0;
+                }
                 y += p.say("Behind it", FALLBACK, 13.5, 600.0, x, y, w, false, ink, 0.92).1 + 6.0;
                 let now = self.now.cutout.as_ref().map_or("remove", |c| c.behind.as_str());
-                let at = if now.starts_with('#') { 4 } else { UNDER.iter().position(|u| u.1 == now).unwrap_or(0) };
+                let at = if now == "inpaint" { 5 } else if now.starts_with('#') { 4 } else { UNDER.iter().position(|u| u.1 == now).unwrap_or(0) };
                 let (h, i) = ui!().choice(p, 720, (x, y, w), &UNDER.map(|u| u.0), at, ink, paper);
                 y += h + 12.0;
                 let mut new = i.map(|i| if i == 4 { marks::hex(from_hsv(self.under.hsv)) } else { UNDER[i].1.into() });
@@ -1488,7 +1529,7 @@ impl Editor {
                 let (auto, any) = self.now.cutout.as_ref().map_or((false, false), |c| (c.auto, c.counts()));
                 if helper::is_ready(Helper::Cutout) {
                     if !auto && self.cutting.is_none() {
-                        if ui!().button(p, 760, area(x, y, w, 36.0), "Remove the background", 0.0, ink, paper) { self.cut_out(); }
+                        if ui!().button(p, 760, area(x, y, w, 36.0), if self.now.cutout.as_ref().is_some_and(|k| k.repairing()) { "Remove subject" } else { "Remove the background" }, 0.0, ink, paper) { self.cut_out(); }
                         y += 44.0;
                     }
                 } else {
@@ -1672,11 +1713,19 @@ impl Editor {
             }
             Tool::Vector => {
                 let mut t = self.now.vector.unwrap_or_default();
-                let (h, pick) = ui!().choice(p, 810, (x, y, w), &["Logo", "Illustration", "Photo", "Single strokes", "Black and white"], t.mode, ink, paper);
-                if let Some(i) = pick { t.mode = i; }
-                y += h + 18.0;
+                if let Some(i) = ui!().segments(p, 802, x, y, 36.0, &["SVG","JPEG"], (t.mode == 6) as usize, ink, paper, Some(w)).1 {
+                    t = if i == 1 { Trace { mode: 6, detail: 80, ..Default::default() } } else { Trace::default() };
+                    self.now.vector = Some(t);
+                }
+                y += 46.0;
+                let jpeg = t.mode == 6;
+                if !jpeg {
+                    let (h, pick) = ui!().choice(p, 810, (x, y, w), &["Logo", "Illustration", "Photo", "Single strokes", "Black and white", "Auto"], t.mode, ink, paper);
+                    if let Some(i) = pick { t.mode = i; self.now.vector = Some(t); }
+                    y += h + 18.0;
+                }
                 let mut detail = t.detail as f32;
-                ui!().slide(p, 830, (x, y, w), "Detail", &t.detail.to_string(), &mut detail, (0.0, 100.0, 1.0), ink);
+                ui!().slide(p, 830, (x, y, w), if jpeg { "Quality" } else { "Detail" }, &t.detail.to_string(), &mut detail, (if jpeg {1.0} else {0.0}, 100.0, 1.0), ink);
                 t.detail = detail as u8;
                 y += 54.0;
                 if t.mode < 2 {
@@ -1686,14 +1735,21 @@ impl Editor {
                     t.colors = if colors < 2.0 { 0 } else { colors as u8 };
                     y += 54.0;
                 }
-                let tracing = self.now.vector.is_some() && !self.original;
-                if let Some(i) = ui!().segments(p, 850, x, y, 36.0, &["Original", "SVG"], tracing as usize, ink, paper, Some(w)).1 {
-                    self.original = i == 0;
-                    if !self.original { self.now.vector = Some(t); }
+                if !jpeg {
+                    if let Some(i) = ui!().segments(p, 843, x, y, 36.0, &["2K","4K"], t.high as usize, ink, paper, Some(w)).1 { t.high = i == 1; }
+                    y += 46.0;
                 }
-                y += 46.0;
-                if self.now.vector.is_some() || pick.is_some() || t != Trace::default() { self.now.vector = Some(t); }
-                if ui!().button(p, 860, area(x, y, w, 36.0), "Remove tracing", 0.0, ink, paper) {
+                if self.now.vector.is_some() || t != Trace::default() { self.now.vector = Some(t); }
+                if let Some(i) = ui!().segments(p, 850, x, y, 36.0, &["Original", "Split", "Result"], if self.split == 0.0 {2} else if self.split == 1.0 {0} else {1}, ink, paper, Some(w)).1 {
+                    self.split = [1.0,0.5,0.0][i];
+                }
+                y += 44.0;
+                y += p.say("Drag on the picture to compare", FALLBACK, 13.0, 400.0, x, y, w, true, ink, 0.8).1 + 8.0;
+                p.say(if jpeg { "Estimated size" } else { "Preview" }, FALLBACK, 13.0, 600.0, x, y, w, false, ink, 0.8);
+                y += 22.0;
+                p.say(&self.stats, FALLBACK, 14.0, 600.0, x, y, w, false, ink, 1.0);
+                y += 34.0;
+                if ui!().button(p, 860, area(x, y, w, 36.0), "Reset export", 0.0, ink, paper) {
                     self.now.vector = None;
                     self.tool = 0;
                     self.enter();
@@ -1845,14 +1901,14 @@ impl Panel for Editor {
                 Ok(m) => {
                     self.mask = Some(Arc::new(m));
                     self.now.cutout.get_or_insert_default().auto = true;
-                    self.say("The background is gone. Paint to correct it");
+                    self.say(if self.now.cutout.as_ref().is_some_and(|k| k.repairing()) { "Subject removed" } else { "The background is gone. Paint to correct it" });
                 }
                 Err(e) => self.say(&e),
             }
         }
         // the first look goes by itself, or the window would open with nothing done
         if self.tool() == Tool::Erase && !self.sought && self.base.is_some() {
-            if helper::is_ready(Helper::Cutout) { self.cut_out(); } else { self.sought = true; }
+            if helper::is_ready(Helper::Cutout) && !self.now.cutout.as_ref().is_some_and(|k| k.repairing()) { self.cut_out(); } else { self.sought = true; }
         }
         if self.cutting.is_some() || self.finding.is_some() { self.note.1 = self.note.1.min(1.0); }
         // the newest state is drawn next; the ones in between are skipped
@@ -1866,6 +1922,8 @@ impl Panel for Editor {
                     // what this picture holds again need not be drawn over it any more
                     self.airs.retain(|a| Some(a.i) == self.left);
                     if let (Some(a), Some(alone)) = (self.airs.first_mut(), s.alone.take()) { a.wear(gpu, alone, w, h); }
+                    self.before = s.before.take().map(|b| b.bitmap(&gpu.d2d)).transpose()?;
+                    self.stats = s.stats;
                     self.grew = if self.drawn.as_ref().is_some_and(|d| !matches!(d.1, View::Done | View::Vector)) { self.grew } else { s.grew }; self.shown = Some((ready.bitmap(&gpu.d2d)?, (s.img.width() as f32, s.img.height() as f32), s.at));
                 }
                 Err(e) => self.say(&jobs::plain(&e)),
@@ -1882,6 +1940,13 @@ impl Panel for Editor {
         };
         let bare = left.map(|i| { let mut s = self.now.clone(); if let Some(v) = s.marks.get_mut(&self.page) { v.remove(i); } s });
         let want = bare.as_ref().unwrap_or(&self.now);
+        // Keep brush feedback local while dragging. Only the released stroke needs LaMa.
+        let mut fast;
+        let want = if self.win.ui.input.down && self.tool() == Tool::Erase && want.cutout.as_ref().is_some_and(|c| c.behind == "inpaint") {
+            fast = want.clone();
+            fast.cutout.as_mut().unwrap().behind = "repair".into();
+            &fast
+        } else { want };
         if let (Some(b), None) = (&self.base, &self.work) {
             if self.drawn.as_ref().is_none_or(|d| d.0 != *want || d.1 != view || d.2 != self.page) {
                 let (s, r) = channel();
@@ -1963,10 +2028,32 @@ impl Panel for Editor {
             let seen = area(x, y, (a.x + a.w).min(v.x + v.w) - x, (a.y + a.h).min(v.y + v.h) - y);
             let radius = (17.0 - (x - v.x).max(y - v.y)).max(0.0);
             // Ink paths have no paper in the file. Keep them legible on dark skins.
-            if self.tool() == Tool::Vector && self.now.vector.is_some_and(|t| t.mode >= 3) {
+            if self.tool() == Tool::Vector && self.now.vector.is_some_and(|t| matches!(t.mode, 3 | 4)) {
                 p.fill(seen, radius, [1.0; 3], 1.0);
             }
-            p.placed(&b, seen, radius, a, 1.0);
+            let comparing = self.tool() == Tool::Vector && self.now.vector.is_some() && self.before.is_some();
+            if comparing && self.split > 0.0 {
+                if self.split < 1.0 {
+                    p.placed(&b, area(seen.x + self.split*seen.w, seen.y, seen.w*(1.0-self.split), seen.h), 0.0, a, 1.0);
+                }
+            } else { p.placed(&b, seen, radius, a, 1.0); }
+            if comparing {
+                if let Some(before) = &self.before {
+                    // Clip the original over the result. Moving the divider needs no new trace.
+                    if self.split > 0.0 {
+                        let edge = seen.x + self.split * seen.w;
+                        p.placed(before, area(seen.x, seen.y, edge-seen.x, seen.h), 0.0, a, 1.0);
+                        if self.split < 1.0 {
+                            p.line((edge,seen.y),(edge,seen.y+seen.h),2.0,[1.0;3],1.0);
+                            p.fill(area(edge-14.0,seen.mid().1-14.0,28.0,28.0),14.0,[0.12;3],0.96);
+                            p.mid("↔",15.0,600.0,edge,seen.mid().1,[1.0;3],1.0);
+                        }
+                    }
+                    if self.win.ui.touch(873,seen).1 && unsafe { GetKeyState(VK_SPACE.0 as i32) } >= 0 {
+                        self.split = ((self.win.ui.input.at.0-seen.x)/seen.w.max(1.0)).clamp(0.0,1.0);
+                    }
+                }
+            }
             let pa = area(a.x + at.x * a.w, a.y + at.y * a.h, at.w * a.w, at.h * a.h);
             p.lift();
             p.veil_across(view);
@@ -2001,7 +2088,7 @@ impl Panel for Editor {
         // settings on the right
         let x = w - right + 4.0;
         let sw = right - 26.0;
-        p.say(self.tool().name(), &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
+        p.say(if self.tool() == Tool::Vector && self.now.vector.is_some_and(|t| t.mode == 6) { "JPEG preview" } else if self.tool() == Tool::Erase && self.now.cutout.as_ref().is_some_and(|k| k.repairing()) { "Repair brush" } else { self.tool().name() }, &page.font, 24.0, 600.0, x, 16.0, sw, false, ink, 1.0);
         let many = self.files.len() > 1;
         let foot = if many { 224.0 } else { 150.0 };
         let v = area(x - 10.0, 56.0, sw + 20.0, h - 56.0 - foot);
@@ -2022,7 +2109,7 @@ impl Panel for Editor {
         let last = self.nth + 1 >= self.files.len();
         let ready = self.base.is_some() && self.now.changed();
         let solid = self.win.ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
-        let mut save = self.win.ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), if self.each && !last { "Save, then the next" } else if self.now.vector.is_some() { "Save SVG" } else { "Save" }, solid, ink, paper) && ready;
+        let mut save = self.win.ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), if self.each && !last { "Save, then the next" } else if self.now.vector.is_some_and(|t| t.mode == 6) { "Save JPEG" } else if self.now.vector.is_some() { "Save SVG" } else { "Save" }, solid, ink, paper) && ready;
         let there = self.base.is_some() && self.copying.is_none();
         let mut copy = self.copy.draw(&p, &mut self.win.ui, 87, area(x, h - 98.0, sw, 40.0), there, ink, paper);
         let cw = if self.each { (sw - 8.0) / 2.0 } else { sw };
@@ -2101,6 +2188,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn jpeg_comparison_shows_the_encoded_pixels() {
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(160, 100, |x, y| image::Rgb([(x*y) as u8,x as u8,y as u8])));
+        let t = Trace { mode: 6, detail: 31, ..Trace::default() };
+        let s = State { vector: Some(t), ..State::default() };
+        let shown = render(&img, None, &s, 0, View::Vector, ((160,100),false)).unwrap();
+        assert_eq!(t.step().args, ["jpg","31"]);
+        let jpeg = gyre_tools::pic::jpg(&img,31).unwrap();
+        assert!(shown.before.is_some() && shown.stats.contains("KB"));
+        assert_eq!(shown.img, image::load_from_memory(&jpeg).unwrap().to_rgba8());
+    }
+
+    #[test]
     fn trace_preview_and_saved_paths_agree() {
         let d = std::env::temp_dir().join(format!("gyre-trace-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -2110,7 +2209,7 @@ mod tests {
         img.save(&f).unwrap();
         let never = gyre_tools::CancelToken::new();
         for mode in 0..5 {
-            let s = State { vector: Some(Trace { mode, colors: 3, detail: 70 }), ..State::default() };
+            let s = State { vector: Some(Trace { mode, colors: 3, detail: 70, high: false }), ..State::default() };
             let shown = render(&img, None, &s, 0, View::Vector, ((160, 100), false)).unwrap().img;
             let r = Recipe(recipe(&s, None, Kind::Image, (160, 100), false, 0.0, &d).unwrap());
             let r = Recipe::parse(&r.to_string()).unwrap();

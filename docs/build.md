@@ -38,7 +38,7 @@ The tests convert real files, so FFmpeg has to be installed.
 
 ## The website
 
-The site needs [Node.js](https://nodejs.org) 22 or newer. The first three commands translate the skins for the browser and only have to run again when a skin or the translator changes:
+The site needs [Node.js](https://nodejs.org) 22 or newer. Repeat the Rust build and copy the WebAssembly file whenever the skin checker or SVG tracer changes. Regenerate the site data when skins change.
 
 ```powershell
 rustup target add wasm32-unknown-unknown

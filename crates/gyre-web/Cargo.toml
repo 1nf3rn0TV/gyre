@@ -10,6 +10,7 @@ description = "The skin checker for Gyre's website: the same code as in the app,
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+gyre-trace = { path = "../gyre-trace" }
 gyre-skin = { workspace = true, features = ["web"] }
 serde_json = { workspace = true }
 

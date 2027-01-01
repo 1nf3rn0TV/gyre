@@ -46,7 +46,7 @@ pub struct Net {
 
 impl Net {
     pub fn start(what: &str, model: &Path) -> Result<Net> {
-        let dir = helper::folder(Helper::Cuda);
+        let dir = helper::folder(if what == "inpaint" { Helper::Repair } else { Helper::Cuda });
         // its libraries look for each other by name
         let path = std::env::join_paths(std::iter::once(dir.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))?;
         let mut child = hidden_command(std::env::current_exe()?).arg("--net").arg(what).arg(model).arg(dir).env("PATH", path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
@@ -55,7 +55,7 @@ impl Net {
         std::thread::spawn(move || std::io::BufReader::new(out).lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
         let mut net = Net { to: child.stdin.take(), child, from };
         net.answer(Cx { say: &|_| {}, cancel: &crate::CancelToken::new() }, &mut || 0.0).inspect_err(|e| {
-            BROKEN.store(true, Ordering::Relaxed);
+            if what != "inpaint" { BROKEN.store(true, Ordering::Relaxed); }
             why(e);
         })?;
         Ok(net)
@@ -109,6 +109,17 @@ pub fn cut(model: &Path, side: usize, input: &[f32]) -> Result<Vec<f32>> {
     Ok(std::fs::read(b)?.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
 }
 
+/// Only the 512px neighbourhood crosses the process boundary.
+pub fn inpaint(input: &image::RgbaImage) -> Result<RgbImage> {
+    let model = helper::need(Helper::Repair)?;
+    let t = crate::Temp::new()?;
+    let (a,b) = (t.0.join("input"),t.0.join("result"));
+    std::fs::write(&a,input.as_raw())?;
+    let mut net = Net::start("inpaint",&model)?;
+    net.ask(&[a.display().to_string(),b.display().to_string()], Cx { say:&|_| {}, cancel:&crate::CancelToken::new() }, &mut || 0.0)?;
+    RgbImage::from_raw(512,512,std::fs::read(b)?).context("The repaired picture has the wrong size")
+}
+
 // ---------- the side that works ----------
 
 /// `gyre --net smooth|enlarge|cut <model> <folder of the libraries>`.
@@ -131,6 +142,7 @@ pub fn main(args: &[String]) -> Result<()> {
     for l in std::io::stdin().lock().lines().map_while(Result::ok) {
         let l: Vec<&str> = l.split('\t').collect();
         say(match what.as_str() {
+            "inpaint" => w.inpaint(&l),
             "smooth" => w.smooth(&l),
             "enlarge" => w.enlarge(&l),
             _ => w.cut(&l),
@@ -157,6 +169,10 @@ impl Work {
         let mut w = Work { model: model.into(), net: None, deep: false, tile: 0, env };
         // start with a small one, so that a card that cannot do it says so at once
         match what {
+            "inpaint" => {
+                let net = Session::builder(&w.env).map_err(bad)?.commit_from_file(model).map_err(bad)?;
+                w.net = Some(((512,512),net));
+            }
             "smooth" => w.ready((64, 64))?,
             "enlarge" => {
                 w.ready((0, 0))?;
@@ -303,6 +319,29 @@ impl Work {
     }
 
     /// in, out, the side of the picture.
+    fn inpaint(&mut self, l: &[&str]) -> Result<()> {
+        let [from, to] = l else { bail!("Expected an image and a destination") };
+        let data = std::fs::read(from)?;
+        const N: usize = 512*512;
+        if data.len() != 4*N { bail!("Invalid repair buffer"); }
+        let mut pixels = vec![0f32;3*N];
+        let mut mask = vec![0f32;N];
+        for (i,p) in data.chunks_exact(4).enumerate() {
+            for c in 0..3 { pixels[c*N+i] = p[c] as f32 / 255.0; }
+            mask[i] = if p[3] > 0 { 1.0 } else { 0.0 };
+        }
+        let net = &mut self.net.as_mut().context("no model")?.1;
+        let output = net.run(ort::inputs![
+            TensorRef::from_array_view(([1usize,3,512,512],&pixels[..])).map_err(bad)?,
+            TensorRef::from_array_view(([1usize,1,512,512],&mask[..])).map_err(bad)?
+        ]).map_err(bad)?;
+        let (_,v) = output[0].try_extract_tensor::<f32>().map_err(bad)?;
+        if v.len()!=3*N || !v.iter().all(|n| n.is_finite()) { bail!("Invalid repair result"); }
+        let bytes = (0..N).flat_map(|i| [0,1,2].map(|c| v[c*N+i].round() as u8)).collect::<Vec<_>>();
+        std::fs::write(to, bytes)?;
+        Ok(())
+    }
+
     fn cut(&mut self, l: &[&str]) -> Result<()> {
         let [from, to, side] = l else { bail!("cut takes 3") };
         let side: usize = side.parse()?;

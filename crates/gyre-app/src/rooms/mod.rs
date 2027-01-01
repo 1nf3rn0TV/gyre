@@ -94,7 +94,7 @@ impl Sheet<'_, '_> {
         // the control stands on the right when there is room for it
         let side = w > 620.0;
         let cw = if side { (w * 0.46).min(380.0) } else { w };
-        let says = if o.key == "key.hotkey" && options::TAKEN.load(std::sync::atomic::Ordering::Relaxed) { "Another app has this one already. Choose other keys" } else { o.says };
+        let says = if (o.key == "key.hotkey" && options::TAKEN.load(std::sync::atomic::Ordering::Relaxed)) || (o.key == "key.clipboard" && options::CLIP_TAKEN.load(std::sync::atomic::Ordering::Relaxed)) { "Another app has this one already. Choose other keys" } else { o.says };
         let tall = self.words((x, y, if side { w - cw - 36.0 } else { w }), o.name, says);
         let (cx, cy) = if side { (x + w - cw, y) } else { (x, y + tall + 8.0) };
         let h = match &o.how {

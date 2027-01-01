@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { falls, home, notFound, shell, SITE, skinsPage, workshopPage } from './src/pages.mjs';
+import { falls, home, notFound, shell, SITE, vectorPage, skinsPage, workshopPage } from './src/pages.mjs';
 import { docsPages } from './src/docs.mjs';
 import { messages, newsPage, notes } from './src/news.mjs';
 
@@ -46,7 +46,7 @@ async function make() {
   if (existsSync('../news')) cpSync('../news', 'dist/news', { recursive: true, filter: (f) => !f.endsWith('.md') });
 
   const { metafile } = await build({
-    entryPoints: { main: 'src/main.js', style: 'src/style.css' },
+    entryPoints: { 'trace-worker': 'src/trace-worker.js', main: 'src/main.js', style: 'src/style.css' },
     absWorkingDir: here, outdir: 'dist', bundle: true, splitting: true, format: 'esm', minify: true,
     chunkNames: 'js/[name]-[hash]', external: ['fonts/*', 'media/*'],
     target: ['chrome111', 'firefox115', 'safari16.4'], logLevel: 'warning', metafile: true,
@@ -75,6 +75,7 @@ async function make() {
     if (!page.hidden) urls.push(path.replace(/index\.html$/, ''));
   };
   put('index.html', home(skins, shop));
+  put('vectorize/index.html', vectorPage());
   put('skins/index.html', skinsPage(skins));
   put('workshop/index.html', workshopPage(shop));
   put('news/index.html', newsPage(news, falls));

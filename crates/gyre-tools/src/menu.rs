@@ -358,7 +358,7 @@ impl Shared {
 
 /// Is every step known, so a recipe someone typed can be saved?
 pub fn check(recipe: &str) -> anyhow::Result<Recipe> {
-    const VERBS: &str = " to compress resize rotate mirror flip crop straighten frame meme caption sharpen denoise auto gray sepia invert adjust background hide scan round upscale strip shift read info count overlay \
+    const VERBS: &str = " to compress resize rotate mirror flip crop straighten frame sticker meme caption sharpen denoise auto gray sepia invert adjust background hide scan round upscale strip shift read info count overlay \
         trim cut speed reverse boomerang loop smooth slow sound subs lut look steady fade pictures clean slowed nightcore silence channels bleep pages password stamp sign flatten searchable redact archive \
         split tidy sort turn pretty minify check mend extract parts glue qr pdf join mix blend together film zip pack run stamp print motion rare rename unblock shred compare install paper copy copy-path copy-name copy-to move-to reveal terminal share shelf float load phone send facts edit open-with copy-picture copy-hash formats called order translate ";
     let r = Recipe::parse(recipe)?;

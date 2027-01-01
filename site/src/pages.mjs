@@ -27,7 +27,42 @@ export function icon(name, size = 20) {
 }
 export const safe = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-const MENU = [['Home', '', 'home'], ['Skins', 'skins/', 'skins'], ['Workshop', 'workshop/', 'workshop'], ['Docs', 'docs/', 'docs'], ['News', 'news/', 'news']];
+const MENU = [['Home', '', 'home'], ['Vectorize', 'vectorize/', 'vectorize'], ['Skins', 'skins/', 'skins'], ['Workshop', 'workshop/', 'workshop'], ['Docs', 'docs/', 'docs'], ['News', 'news/', 'news']];
+
+export function vectorPage() {
+  return {
+    kind: 'vectorize', title: 'Image to SVG | Gyre',
+    about: 'Trace a PNG, JPEG or WebP into editable SVG paths for free in your browser. Compare the result and change colours before saving.',
+    body: `<section class="trace wrap">
+      <div class="trace-intro"><div><h1>Image to SVG</h1><p>Drop a picture or paste one. Your file stays in this browser.</p></div>
+        <input hidden type="file" id="trace-file" accept="image/png,image/webp,image/jpeg">
+        <button class="push" id="trace-open">${icon('upload',18)} Open image</button>
+      </div>
+      <div class="trace-work">
+        <div class="trace-left">
+          <div class="trace-board">
+            <canvas aria-label="Original picture"></canvas><img alt="Traced SVG" hidden>
+            <span>Original</span><span>SVG</span><i aria-hidden="true">↔</i>
+            <input id="trace-split" aria-label="Compare original and SVG" type="range" min="0" max="100" value="44">
+          </div>
+          <div class="trace-meta"><span id="trace-name"></span><output id="trace-info" aria-live="polite"></output></div>
+        </div>
+        <div class="trace-panel">
+          <label for="trace-mode">Trace style</label>
+          <select id="trace-mode"><option>Auto</option><option>Logo</option><option>Illustration</option><option>Photo</option><option>Single strokes</option><option>Black and white</option></select>
+          <label for="trace-detail">Detail <output>60</output></label>
+          <input id="trace-detail" type="range" value="60" min="0" max="100">
+          <div id="trace-colors"><label for="trace-count">Colours <output>Auto</output></label>
+            <input id="trace-count" type="range" min="1" max="32" value="1"></div>
+          <div id="trace-palette"></div>
+          <div class="trace-bottom"><button id="trace-reset">Reset</button>
+            <button class="push" id="trace-save" disabled>${icon('download',18)} Save SVG</button></div>
+        </div>
+      </div>
+      <p class="trace-help">Drag the divider to compare. Pick a colour to change it, or set two swatches to the same colour to merge them. Use Single strokes for dark ink on light paper. Browser tracing uses up to 1,600 pixels on the long side.</p>
+    </section>`
+  };
+}
 
 export function shell({ title, about, body, kind, menu = kind, path, root, stamp, hidden, css, scripts, ld }) {
   const links = MENU.map(([name, to, k]) => `<a href="${root}${to}"${k === menu ? ' aria-current="page"' : ''}>${name}</a>`).join('');

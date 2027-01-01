@@ -65,7 +65,9 @@ Drag many files at once and Gyre shows what works for all of them.
 | A video *(MP4, MOV, MKV, WebM, AVI & more)* | MP4, WebM, GIF, MP3, MOV, MKV, WAV, AVI, M4A |
 | Sound *(MP3, WAV, FLAC, M4A, OGG & more)* | MP3, WAV, FLAC, M4A, OGG, Opus, AAC, AIFF |
 
-Open **SVG → Vectorize** on a picture to compare the original with editable paths. Use **Logo** for flat colours, **Illustration** for a richer palette, **Photo** for shading or **Single strokes** for ink on light paper. The preview uses up to 800 pixels on the long side and the saved trace uses up to 2,000. **AI cleanup** runs the optional Real-ESRGAN drawing model locally before tracing a logo.
+Open **SVG → Vectorize** on a picture to compare the original with editable paths. Use **Logo** for flat colours, **Illustration** for a richer palette, **Photo** for shading or **Single strokes** for ink on light paper. Drag the divider to compare the original with the trace. The preview uses up to 800 pixels on the long side. Export up to 2,000 pixels by default or choose **4K** for up to 4,096. **AI cleanup** runs the optional Real-ESRGAN drawing model locally before tracing a logo.
+
+Try **Compress → JPEG preview** to inspect the image at different quality levels. **Frame → Screenshot** adds a window frame and a gradient. **Background → Sticker options** lets you choose an outline colour and width. For local retouching, open **Edit → Repair** and paint over an object. [See the recipes](docs/recipes.md) for examples.
 
 | Ctrl | Works on | What you get |
 |---|---|---|

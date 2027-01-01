@@ -69,7 +69,7 @@ pub enum Event {
     /// Which wheel, and whether the file was shaken instead of a key pressed.
     Key(usize),
     Typed(u16, u32),
-    Hotkey,
+    Hotkey(bool),
     Esc,
     Press((i32, i32)),
     Turn(isize),
@@ -213,7 +213,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     let at = (wp.0 as i32, lp.0 as i32);
     match m {
         hook::WM_APP_TYPED => send(Event::Typed(wp.0 as u16, lp.0 as u32)),
-        WM_HOTKEY => send(Event::Hotkey),
+        WM_HOTKEY => send(Event::Hotkey(wp.0 == 2)),
         WM_TIMER if wp.0 == RESTART_TIMER => {
             let _ = KillTimer(Some(h), RESTART_TIMER);
             let _ = DestroyWindow(h);
@@ -423,6 +423,7 @@ impl App {
         let k = keys::read(&prefs::get("key.hotkey"));
         let free = keys::claim(self.main, 1, k);
         options::TAKEN.store(!free, Relaxed);
+        options::CLIP_TAKEN.store(!keys::claim(self.main, 2, keys::read(&prefs::get("key.clipboard"))), Relaxed);
         if !free { log(&format!("{} belongs to another app", keys::show(k))); }
     }
 
@@ -435,8 +436,8 @@ impl App {
                     if self.overlay.dragging() { self.look_at(f)?; } else { self.act(&s, f)?; }
                 }
             }
-            Event::Hotkey if self.overlay.on == On::Hidden => self.hotkey()?,
-            Event::Hotkey => self.overlay.escape(),
+            Event::Hotkey(clip) if self.overlay.on == On::Hidden => self.hotkey(clip)?,
+            Event::Hotkey(_) => self.overlay.escape(),
             Event::Esc => self.overlay.escape(),
             Event::Press(p) => {
                 if let Some((s, f)) = self.overlay.press(p) {
@@ -459,7 +460,7 @@ impl App {
             Event::Outside(r, f) => self.wait_for(r, f)?,
             Event::Go(w) if gyre_tools::policy::stops(w.split(' ').next().unwrap_or_default()) => self.tell("Not done", gyre_tools::policy::WORDS)?,
             Event::Go(w) => match w.as_str() {
-                "copied" => self.hotkey()?,
+                "copied" => self.hotkey(true)?,
                 "float" => self.float_copied()?,
                 w if w.starts_with("play ") => {
                     let w = &w[5..];
@@ -828,8 +829,8 @@ impl App {
     }
 
     /// Ctrl + Alt + Space: what is picked in Explorer, or else what was copied.
-    fn hotkey(&mut self) -> Result<()> {
-        let files = desk::selection();
+    fn hotkey(&mut self, clipboard_only: bool) -> Result<()> {
+        let files = if clipboard_only { vec![] } else { desk::selection() };
         if !files.is_empty() {
             return self.overlay.open_for(&self.gpu, &self.dress, files, Later::Nothing);
         }
