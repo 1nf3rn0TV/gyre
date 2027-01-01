@@ -14,7 +14,7 @@ JPG, PNG, WebP, AVIF, HEIC, SVG, PSD, camera RAW and more.
 | PDF | Same size, A4, Letter, One PDF |
 | GIF |  |
 | ICO | All sizes, 256, 64, 32, 16 |
-| SVG | Colour, Photo, Black and white |
+| SVG | Vectorize, Logo, Illustration, Single strokes, AI cleanup, Colour, Photo, Black and white |
 | JPG | Best, 80%, 60%, Max 1920 |
 
 | Tools | On the outer ring |

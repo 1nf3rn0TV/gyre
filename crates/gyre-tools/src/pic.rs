@@ -549,22 +549,104 @@ pub fn square(img: &DynamicImage) -> DynamicImage {
     DynamicImage::ImageRgba8(out)
 }
 
-/// Turn pixels into shapes. `how` is `photo`, `poster` or `bw`.
+/// Trace using the selected style, its default palette and medium detail.
 pub fn trace(img: &DynamicImage, how: &str) -> Result<String> {
-    use vtracer::{Clustering, ColorImage, Config, Preset};
-    let img = if img.width().max(img.height()) > 2000 { img.resize(2000, 2000, image::imageops::FilterType::Lanczos3) } else { img.clone() };
-    let px = img.to_rgba8();
-    let clear = px.pixels().any(|p| p[3] < 128);
-    let mut c = Config::from_preset(match how { "bw" => Preset::Bw, "photo" => Preset::Photo, _ => Preset::Poster });
-    if how == "bw" {
-        c.clustering = Clustering::Binary;
+    trace_with(img, how, 0, 50)
+}
+
+/// Count the dominant colour bins, leaving out rare antialiasing shades.
+fn palette_size(px: &image::RgbaImage, illustration: bool) -> usize {
+    let mut bins = [0u32; 4096];
+    let mut total = 0;
+    for p in px.pixels().step_by((px.len() / 262144).max(1)) {
+        if p[3] < 128 { continue; }
+        let [r, g, b, _] = p.0.map(|v| usize::from(v >> 4));
+        bins[(r << 8) | (g << 4) | b] += 1;
+        total += 1;
     }
-    c.simplify = Some(0.6);
+    bins.sort_unstable_by(|a, b| b.cmp(a));
+    let target = total * if illustration { 99 } else { 96 };
+    let mut sum = 0;
+    let count = bins.iter().position(|n| { sum += n; sum * 100 >= target }).unwrap_or(31) + 1;
+    count.clamp(2, if illustration { 32 } else { 12 })
+}
+
+pub fn trace_step(img: &DynamicImage, st: &crate::recipe::Step) -> Result<String> {
+    let (mut how, mut colors, mut detail) = ("poster", 0u8, 50u8);
+    for arg in st.args.iter().skip(1) {
+        match arg.split_once('=') {
+            Some(("colors" | "colours", "auto")) => colors = 0,
+            Some(("colors" | "colours", n)) => colors = n.parse().ok().filter(|n| (2..=32).contains(n)).context("Choose 2 to 32 colors or auto")?,
+            Some(("detail", n)) => detail = n.parse().ok().filter(|n| *n <= 100).context("Choose detail from 0 to 100")?,
+            None if matches!(arg.as_str(), "logo" | "illustration" | "lineart" | "poster" | "photo" | "bw") => how = arg,
+            None if arg.ends_with("px") || arg.parse::<u8>().is_ok() => continue,
+            _ => bail!("Unknown SVG option {arg}"),
+        }
+    }
+    trace_with(img, how, colors, detail)
+}
+
+fn trace_with(img: &DynamicImage, how: &str, colors: u8, detail: u8) -> Result<String> {
+    use vtracer::{Clustering, ColorImage, Config, FitMode, Preset};
+    let small;
+    let img = if img.width().max(img.height()) > 2000 {
+        small = img.resize(2000, 2000, image::imageops::FilterType::Lanczos3);
+        &small
+    } else { img };
+    let binary = matches!(how, "bw" | "lineart");
+    let mut px = if binary && img.color().has_alpha() { native::flatten(img.clone()).into_rgba8() } else { img.to_rgba8() };
+    // The colour tracer keys only completely transparent pixels. A soft
+    // shadow would otherwise become an opaque rectangle. Preserve faint
+    // artwork on clear paper by measuring coverage relative to its peak.
+    if !binary && img.color().has_alpha() {
+        let peak = px.pixels().map(|p| p[3]).max().unwrap_or(0);
+        let cutoff = peak.div_ceil(2).max(1);
+        for p in px.pixels_mut() { p[3] = if p[3] < cutoff { 0 } else { 255 }; }
+    }
+    let mut c = Config::from_preset(match how { "bw" | "lineart" => Preset::Bw, "photo" => Preset::Photo, _ => Preset::Poster });
+    if binary {
+        c.clustering = Clustering::Binary;
+        if how == "lineart" { c.mode = FitMode::LineArt; c.filter_speckle = 0; }
+    } else if colors > 0 {
+        c.max_colors = Some(colors.into());
+    } else if matches!(how, "logo" | "illustration") {
+        c.max_colors = Some(palette_size(&px, how == "illustration"));
+    }
+    let delta = i32::from(detail) - 50;
+    c.corner_threshold = (c.corner_threshold - delta / 2 - if how == "logo" { 15 } else { 0 }).clamp(10, 180);
+    if detail > 75 { c.filter_speckle = c.filter_speckle.min(1); }
+    c.simplify = Some(0.6 * 2f64.powf(-f64::from(delta) / 25.0));
     c.optimize = 2;
     let (w, h) = px.dimensions();
-    let bytes = if clear && how == "bw" { native::flatten(img).to_rgba8().into_raw() } else { px.into_raw() };
-    let img = ColorImage { pixels: bytes, width: w as usize, height: h as usize };
+    let img = ColorImage { pixels: px.into_raw(), width: w as usize, height: h as usize };
     c.build().map_err(|e| anyhow!("{e}"))?.to_svg(&img).map_err(|e| anyhow!("{e}"))
+}
+
+#[test]
+fn vector_modes() {
+    let line = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(96, 48, |x, y|
+        image::Rgba([0, 0, 0, if (8..88).contains(&x) && y == 23 { 255 } else { 0 }])));
+    let svg = trace(&line, "lineart").unwrap();
+    assert!(svg.contains("stroke-width"), "{svg}");
+    let out = crate::svg::draw(&svg, 96, 48).unwrap();
+    assert!(out.get_pixel(45, 23)[3] > 0 && out.get_pixel(45, 5)[3] == 0);
+    let logo = image::RgbaImage::from_fn(96, 48, |x, _| image::Rgba([if x < 48 { 240 } else { 0 }, 70, 90, 255]));
+    assert_eq!(palette_size(&logo, false), 2);
+    let logo = DynamicImage::ImageRgba8(logo);
+    for mode in ["logo", "illustration", "photo"] {
+        let out = crate::svg::draw(&trace(&logo, mode).unwrap(), 96, 48).unwrap();
+        assert!(out.get_pixel(12, 12)[0] > 200 && out.get_pixel(72, 12)[0] < 40);
+    }
+    let shadow = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(96, 48, |x, y|
+        if (12..84).contains(&x) && (8..40).contains(&y) { image::Rgba([210, 0, 0, 255]) }
+        else { image::Rgba([0, 0, 0, 20]) }));
+    let out = crate::svg::draw(&trace(&shadow, "logo").unwrap(), 96, 48).unwrap();
+    assert_eq!(out.get_pixel(4, 4)[3], 0);
+    assert_eq!(out.get_pixel(45, 24)[3], 255);
+    for option in ["detail=101", "colors=1", "colors=33"] {
+        let step = crate::recipe::Step { verb: "to".into(), args: vec!["svg".into(), option.into()] };
+        assert!(trace_step(&logo, &step).is_err());
+    }
 }
 
 // ---------- smaller files ----------

@@ -2696,3 +2696,12 @@ Restart Antigravity = Redémarrez Antigravity
 
 Hide this skin = Masquer ce skin
 {} is hidden. = {} est masqué.
+Vectorize = Vectoriser
+Illustration = Illustration
+Single strokes = Traits simples
+AI cleanup = Nettoyage IA
+Detail = Détail
+Colours = Couleurs
+Original = Original
+Remove tracing = Retirer le tracé
+Save SVG = Enregistrer en SVG

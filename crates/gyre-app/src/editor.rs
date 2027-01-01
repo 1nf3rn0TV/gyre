@@ -111,6 +111,7 @@ enum Tool {
     Meme,
     Caption,
     Frame,
+    Vector,
 }
 impl Tool {
     fn name(self) -> &'static str {
@@ -126,6 +127,7 @@ impl Tool {
             Tool::Meme => "Meme",
             Tool::Caption => "Caption",
             Tool::Frame => "Frame",
+            Tool::Vector => "Vectorize",
         }
     }
 }
@@ -144,6 +146,7 @@ impl Tool {
             Tool::Meme => "mood-smile",
             Tool::Caption => "message-2",
             Tool::Frame => "polaroid",
+            Tool::Vector => "transform",
         }
     }
 }
@@ -175,6 +178,7 @@ impl Cut {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum View {
     Done,
+    Vector,
     /// All of it, around the cut.
     Crop,
     /// The picture alone, and faintly what was erased.
@@ -204,11 +208,12 @@ struct State {
     caption: String,
     frame: Option<Style>,
     size: Option<Size>,
+    vector: Option<Trace>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { turn: 0, mirror: false, tilt: 0.0, crop: WHOLE, round: 0.0, look: Look::default(), cutout: None, spots: BTreeMap::new(), veil: vec![], how: Cover::Blur, coarse: 0.03, marks: BTreeMap::new(), top: String::new(), bottom: String::new(), loud: 1.0, caption: String::new(), frame: None, size: None }
+        State { turn: 0, mirror: false, tilt: 0.0, crop: WHOLE, round: 0.0, look: Look::default(), cutout: None, spots: BTreeMap::new(), veil: vec![], how: Cover::Blur, coarse: 0.03, marks: BTreeMap::new(), top: String::new(), bottom: String::new(), loud: 1.0, caption: String::new(), frame: None, vector: None, size: None }
     }
 }
 
@@ -402,7 +407,7 @@ fn render(base: &DynamicImage, mask: Option<&GrayImage>, s: &State, page: usize,
 /// The same, and what does not change is kept for the next time.
 fn render_with(kept: &Ground, base: &Arc<DynamicImage>, mask: Option<&Arc<GrayImage>>, s: &State, page: usize, view: View, look: ((u32, u32), bool)) -> Result<Shown> {
     if view == View::Crop { return render(base, mask.map(|m| &**m), s, page, view, look); }
-    let plain = State { marks: BTreeMap::new(), top: String::new(), bottom: String::new(), loud: 1.0, caption: String::new(), frame: None, size: None, round: 0.0, ..s.clone() };
+    let plain = State { marks: BTreeMap::new(), top: String::new(), bottom: String::new(), loud: 1.0, caption: String::new(), frame: None, vector: None, size: None, round: 0.0, ..s.clone() };
     let ghost = view == View::Erase(true);
     let same = |k: &(Arc<DynamicImage>, Option<Arc<GrayImage>>, State, usize, bool, DynamicImage)| Arc::ptr_eq(&k.0, base) && k.1.as_ref().map(Arc::as_ptr) == mask.map(Arc::as_ptr) && k.3 == page && k.4 == ghost && k.2 == plain;
     let had = kept.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|k| same(k)).map(|k| k.5.clone());
@@ -482,6 +487,17 @@ fn finish(whole: DynamicImage, mut pic: DynamicImage, s: &State, page: usize, vi
         pic = img;
         at = area(x + at.x * aw, y + at.y * ah, at.w * aw, at.h * ah);
     }
+    if view == View::Vector {
+        if let Some(t) = s.vector {
+            let small;
+            let source = if pic.width().max(pic.height()) > 800 {
+                small = pic.thumbnail(800, 800);
+                &small
+            } else { &pic };
+            let svg = gyre_tools::pic::trace_step(source, &t.step())?;
+            pic = DynamicImage::ImageRgba8(gyre_tools::svg::draw(&svg, pic.width(), pic.height())?);
+        }
+    }
     Ok(Shown { img: pic.into_rgba8(), alone: None, at, grew })
 }
 
@@ -558,7 +574,24 @@ fn recipe(s: &State, mask: Option<&GrayImage>, kind: Kind, full: (u32, u32), man
     if !s.caption.trim().is_empty() { v.push(step_of("caption", &[s.caption.trim()])); }
     if let Some(f) = &s.frame { v.push(Step { verb: "frame".into(), args: f.words() }); }
     if let Some(z) = &s.size { v.push(z.step()); }
+    if let Some(t) = s.vector { v.push(t.step()); }
     Ok(v)
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Trace { mode: usize, colors: u8, detail: u8 }
+
+impl Default for Trace {
+    fn default() -> Self { Self { mode: 0, colors: 0, detail: 50 } }
+}
+
+impl Trace {
+    fn step(self) -> Step {
+        let mode = ["logo", "illustration", "photo", "lineart", "bw"][self.mode];
+        let mut st = step_of("to", &["svg", mode, &format!("detail={}", self.detail)]);
+        if self.mode < 2 && self.colors > 0 { st.args.push(format!("colors={}", self.colors)); }
+        st
+    }
 }
 
 /// What the hand holds.
@@ -617,6 +650,7 @@ pub struct Editor {
     /// Hiding by areas, by brush, or bringing back.
     hiding: usize,
     ghost: bool,
+    original: bool,
     icons: crate::icons::Icons,
     copy: CopyKey,
     /// The recipe for the clipboard, while it is written down.
@@ -685,19 +719,20 @@ impl Editor {
     pub fn new(gpu: &Gpu, files: Vec<PathBuf>, what: &str, slice: &Slice, rest: Recipe) -> Result<Editor> {
         let first = files.first().context("There are no files")?.clone();
         let kind = kind_of(&first);
-        let win = Win::new(gpu, &format!("{} {}", match what { "size" => "Resize", "crop" => "Crop", "erase" => "Erase", "hide" | "redact" => "Hide", "meme" => "Meme", "frame" => "Frame", _ => "Edit" }, jobs::title(&files)), (1140.0, 740.0), (860.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
-        let tools = match kind {
+        let win = Win::new(gpu, &format!("{} {}", match what { "vector" => "Vectorize", "size" => "Resize", "crop" => "Crop", "erase" => "Erase", "hide" | "redact" => "Hide", "meme" => "Meme", "frame" => "Frame", _ => "Edit" }, jobs::title(&files)), (1140.0, 740.0), (860.0, 540.0), None, WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))?;
+        let mut tools = match kind {
             Kind::Pdf => vec![Tool::Text, Tool::Draw, Tool::Sign, Tool::Hide, Tool::Crop],
             Kind::Image => vec![Tool::Crop, Tool::Size, Tool::Erase, Tool::Hide, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Meme, Tool::Caption, Tool::Frame],
             _ => vec![Tool::Crop, Tool::Size, Tool::Hide, Tool::Adjust, Tool::Text, Tool::Draw, Tool::Meme, Tool::Caption, Tool::Frame],
         };
-        let start = match what { "crop" | "straighten" => Tool::Crop, "size" => Tool::Size, "erase" => Tool::Erase, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
+        if kind == Kind::Image && rest.0.is_empty() { tools.push(Tool::Vector); }
+        let start = match what { "vector" => Tool::Vector, "crop" | "straighten" => Tool::Crop, "size" => Tool::Size, "erase" => Tool::Erase, "frame" => Tool::Frame, "text" => Tool::Text, "meme" => Tool::Meme, "caption" => Tool::Caption, "hide" | "redact" => Tool::Hide, "adjust" => Tool::Adjust, "sign" => Tool::Sign, _ => Tool::Draw };
         let tool = tools.iter().position(|t| *t == start).unwrap_or(0);
         let now = State { how: if kind == Kind::Pdf { Cover::Solid } else { Cover::Blur }, ..State::default() };
         let red = SWATCHES[2];
         let mut e = Editor {
             win, files, slice: slice.clone(), rest, kind, tools, tool, base: None, full: (1, 1), coming: None, error: None, last: now.clone(), now, past: vec![], next: vec![], calm: 0.0,
-            shown: None, work: None, drawn: None, ground: Default::default(), airs: vec![], left: None, holds: (0, None), mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
+            shown: None, work: None, drawn: None, ground: Default::default(), airs: vec![], left: None, holds: (0, None), mask: None, cutting: None, sought: false, brush: 46.0, soft: 0.25, restore: false, hiding: 1, ghost: true, original: false, icons: Default::default(), copy: Default::default(), copying: None, kept: None, under: Picker::on([0.93, 0.36, 0.42]), zoom: (1.0, (0.0, 0.0)), lens: [Spring::at(1.0), Spring::at(0.0), Spring::at(0.0)], finding: None, note: (String::new(), 9.0), shape: 0, pen: 0, colour: red, size: 0.006, letters: 0.07, solid: false, font: 0, style: 0,
             text: Field::default(), top: Field::default(), bottom: Field::default(), caption: Field::default(), backs: [Picker::on([0.93, 0.36, 0.42]), Picker::on([0.36, 0.30, 0.86])], back: 0,
             picker: Picker::on(red), picked: None, grab: None, page: 0, pages: 1, each: false, nth: 0, grew: (1.0, 1.0), typed: Default::default(), free: false, into: 1, behind: 0, paper: Picker::on([0.12, 0.12, 0.14]), glide: [Spring::at(0.0); 2], moving: false, pad: vec![], scroll: Scroll::default(), leave: false,
         };
@@ -728,6 +763,8 @@ impl Editor {
         self.scroll = Scroll::default();
         self.win.ui.focus = match self.tool() { Tool::Meme => Some(300), Tool::Caption => Some(320), _ => None };
         if !self.zooms() { self.zoom = (1.0, (0.0, 0.0)); }
+        self.original = false;
+        if self.tool() == Tool::Vector { self.now.vector.get_or_insert_with(Trace::default); }
         if self.tool() == Tool::Frame && self.now.frame.is_none() {
             self.now.frame = Some(Style::default());
         }
@@ -735,14 +772,14 @@ impl Editor {
 
     /// The tools that work closer to the picture.
     fn zooms(&self) -> bool {
-        matches!(self.tool(), Tool::Erase | Tool::Hide | Tool::Text | Tool::Draw | Tool::Sign)
+        matches!(self.tool(), Tool::Erase | Tool::Hide | Tool::Text | Tool::Draw | Tool::Sign | Tool::Vector)
     }
     /// The brush is in the hand.
     fn brushing(&self) -> bool {
         self.tool() == Tool::Erase || self.tool() == Tool::Hide && self.kind != Kind::Pdf && self.hiding > 0
     }
     fn view(&self) -> View {
-        match self.tool() { Tool::Crop => View::Crop, Tool::Erase => View::Erase(self.ghost), _ => View::Done }
+        match self.tool() { Tool::Vector if !self.original => View::Vector, Tool::Crop => View::Crop, Tool::Erase => View::Erase(self.ghost), _ => View::Done }
     }
 
     /// Look for what is in front, with the module on this PC.
@@ -833,7 +870,7 @@ impl Editor {
         // the shape or the size goes on to the next one, everything else begins anew
         let size = self.now.size.clone().filter(|_| self.tool() == Tool::Size);
         if self.tool() != Tool::Crop { self.shape = 0; }
-        self.put(State { how: self.now.how, coarse: self.now.coarse, size, ..State::default() });
+        self.put(State { how: self.now.how, coarse: self.now.coarse, vector: self.now.vector, size, ..State::default() });
         (self.mask, self.cutting, self.sought, self.zoom) = (None, None, false, (1.0, (0.0, 0.0)));
         (self.past, self.next, self.base, self.shown, self.drawn, self.error, self.page, self.pages) = (vec![], vec![], None, None, None, None, 0, 1);
         self.grew = (1.0, 1.0);
@@ -1633,6 +1670,36 @@ impl Editor {
                 if self.win.ui.field(p, 320, area(x, y, w, 110.0), &mut self.caption, "Me explaining why", 15.0, ink, paper) { self.now.caption = self.caption.text.clone(); }
                 y += 126.0;
             }
+            Tool::Vector => {
+                let mut t = self.now.vector.unwrap_or_default();
+                let (h, pick) = ui!().choice(p, 810, (x, y, w), &["Logo", "Illustration", "Photo", "Single strokes", "Black and white"], t.mode, ink, paper);
+                if let Some(i) = pick { t.mode = i; }
+                y += h + 18.0;
+                let mut detail = t.detail as f32;
+                ui!().slide(p, 830, (x, y, w), "Detail", &t.detail.to_string(), &mut detail, (0.0, 100.0, 1.0), ink);
+                t.detail = detail as u8;
+                y += 54.0;
+                if t.mode < 2 {
+                    let mut colors = t.colors.max(1) as f32;
+                    let label = if t.colors == 0 { crate::words::tr("Auto").to_string() } else { t.colors.to_string() };
+                    ui!().slide(p, 840, (x, y, w), "Colours", &label, &mut colors, (1.0, 32.0, 1.0), ink);
+                    t.colors = if colors < 2.0 { 0 } else { colors as u8 };
+                    y += 54.0;
+                }
+                let tracing = self.now.vector.is_some() && !self.original;
+                if let Some(i) = ui!().segments(p, 850, x, y, 36.0, &["Original", "SVG"], tracing as usize, ink, paper, Some(w)).1 {
+                    self.original = i == 0;
+                    if !self.original { self.now.vector = Some(t); }
+                }
+                y += 46.0;
+                if self.now.vector.is_some() || pick.is_some() || t != Trace::default() { self.now.vector = Some(t); }
+                if ui!().button(p, 860, area(x, y, w, 36.0), "Remove tracing", 0.0, ink, paper) {
+                    self.now.vector = None;
+                    self.tool = 0;
+                    self.enter();
+                }
+                y += 36.0;
+            }
             Tool::Frame => {
                 let mut f = self.now.frame.clone().unwrap_or_default();
                 let k = KINDS.iter().position(|k| k.1 == f.kind).unwrap_or(0);
@@ -1799,7 +1866,7 @@ impl Panel for Editor {
                     // what this picture holds again need not be drawn over it any more
                     self.airs.retain(|a| Some(a.i) == self.left);
                     if let (Some(a), Some(alone)) = (self.airs.first_mut(), s.alone.take()) { a.wear(gpu, alone, w, h); }
-                    self.grew = if self.drawn.as_ref().is_some_and(|d| d.1 != View::Done) { self.grew } else { s.grew }; self.shown = Some((ready.bitmap(&gpu.d2d)?, (s.img.width() as f32, s.img.height() as f32), s.at));
+                    self.grew = if self.drawn.as_ref().is_some_and(|d| !matches!(d.1, View::Done | View::Vector)) { self.grew } else { s.grew }; self.shown = Some((ready.bitmap(&gpu.d2d)?, (s.img.width() as f32, s.img.height() as f32), s.at));
                 }
                 Err(e) => self.say(&jobs::plain(&e)),
             }
@@ -1894,7 +1961,12 @@ impl Panel for Editor {
             let v = view.grow(-1.0);
             let (x, y) = (a.x.max(v.x), a.y.max(v.y));
             let seen = area(x, y, (a.x + a.w).min(v.x + v.w) - x, (a.y + a.h).min(v.y + v.h) - y);
-            p.placed(&b, seen, (17.0 - (x - v.x).max(y - v.y)).max(0.0), a, 1.0);
+            let radius = (17.0 - (x - v.x).max(y - v.y)).max(0.0);
+            // Ink paths have no paper in the file. Keep them legible on dark skins.
+            if self.tool() == Tool::Vector && self.now.vector.is_some_and(|t| t.mode >= 3) {
+                p.fill(seen, radius, [1.0; 3], 1.0);
+            }
+            p.placed(&b, seen, radius, a, 1.0);
             let pa = area(a.x + at.x * a.w, a.y + at.y * a.h, at.w * a.w, at.h * a.h);
             p.lift();
             p.veil_across(view);
@@ -1950,7 +2022,7 @@ impl Panel for Editor {
         let last = self.nth + 1 >= self.files.len();
         let ready = self.base.is_some() && self.now.changed();
         let solid = self.win.ui.flow(80, if ready { 1.0 } else { 0.25 }, 260.0, 30.0).clamp(0.0, 1.0);
-        let mut save = self.win.ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), if self.each && !last { "Save, then the next" } else { "Save" }, solid, ink, paper) && ready;
+        let mut save = self.win.ui.button(&p, 81, area(x, h - 144.0, sw, 40.0), if self.each && !last { "Save, then the next" } else if self.now.vector.is_some() { "Save SVG" } else { "Save" }, solid, ink, paper) && ready;
         let there = self.base.is_some() && self.copying.is_none();
         let mut copy = self.copy.draw(&p, &mut self.win.ui, 87, area(x, h - 98.0, sw, 40.0), there, ink, paper);
         let cw = if self.each { (sw - 8.0) / 2.0 } else { sw };
@@ -2027,6 +2099,28 @@ impl Panel for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_preview_and_saved_paths_agree() {
+        let d = std::env::temp_dir().join(format!("gyre-trace-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.png");
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(160, 100, |x, y|
+            image::Rgb(if (20..140).contains(&x) && (30..34).contains(&y) { [12, 18, 30] } else { [255; 3] })));
+        img.save(&f).unwrap();
+        let never = gyre_tools::CancelToken::new();
+        for mode in 0..5 {
+            let s = State { vector: Some(Trace { mode, colors: 3, detail: 70 }), ..State::default() };
+            let shown = render(&img, None, &s, 0, View::Vector, ((160, 100), false)).unwrap().img;
+            let r = Recipe(recipe(&s, None, Kind::Image, (160, 100), false, 0.0, &d).unwrap());
+            let r = Recipe::parse(&r.to_string()).unwrap();
+            let done = gyre_tools::run::run(std::slice::from_ref(&f), &r, &d, "", gyre_tools::Cx { say: &|_| {}, cancel: &never }).unwrap();
+            let svg = std::fs::read_to_string(&done.files[0]).unwrap();
+            assert!(svg.contains("<path") && !svg.contains("<image"), "{r}");
+            assert_eq!(gyre_tools::svg::draw(&svg, 160, 100).unwrap(), shown, "{r}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     /// The recipe makes from the file what the window showed.
     #[test]

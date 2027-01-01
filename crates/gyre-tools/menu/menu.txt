@@ -44,6 +44,11 @@ ICO = to ico
 > 32 = to ico 32
 > 16 = to ico 16
 SVG = to svg
+> Vectorize = edit vector
+> Logo = to svg logo
+> Illustration = to svg illustration
+> Single strokes = to svg lineart
+> AI cleanup = upscale 2x model=drawing | to svg logo
 > Colour = to svg poster
 > Photo = to svg photo
 > Black and white = to svg bw

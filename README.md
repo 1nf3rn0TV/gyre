@@ -61,9 +61,11 @@ Drag many files at once and Gyre shows what works for all of them.
 
 | You drag | Shift turns it into |
 |---|---|
-| A picture *(PNG, JPG, WebP, HEIC, AVIF & more)* | JPG, PNG, WebP, AVIF, PDF, GIF, ICO, TIFF, BMP |
+| A picture *(PNG, JPG, WebP, HEIC, AVIF & more)* | JPG, PNG, WebP, AVIF, PDF, GIF, ICO, TIFF, BMP, SVG |
 | A video *(MP4, MOV, MKV, WebM, AVI & more)* | MP4, WebM, GIF, MP3, MOV, MKV, WAV, AVI, M4A |
 | Sound *(MP3, WAV, FLAC, M4A, OGG & more)* | MP3, WAV, FLAC, M4A, OGG, Opus, AAC, AIFF |
+
+Open **SVG → Vectorize** on a picture to compare the original with editable paths. Use **Logo** for flat colours, **Illustration** for a richer palette, **Photo** for shading or **Single strokes** for ink on light paper. The preview uses up to 800 pixels on the long side and the saved trace uses up to 2,000. **AI cleanup** runs the optional Real-ESRGAN drawing model locally before tracing a logo.
 
 | Ctrl | Works on | What you get |
 |---|---|---|

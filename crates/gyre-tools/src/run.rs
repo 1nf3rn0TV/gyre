@@ -409,7 +409,7 @@ fn write(img: &DynamicImage, st: &Step, to: &To, notes: Option<&Exif>, cx: Cx) -
             pic::save(img, &half, &Save { quality: 93, ..Default::default() }, None, cx)?;
             pdf::from_pictures(&[half], &p, if st.arg(1).is_empty() { "fit" } else { st.arg(1) }, cx)?;
         }
-        "svg" => std::fs::write(&p, pic::trace(img, if st.arg(1).is_empty() { "poster" } else { st.arg(1) })?)?,
+        "svg" => std::fs::write(&p, pic::trace_step(img, st)?)?,
         "txt" => std::fs::write(&p, Some(win::read_text(img)?).filter(|t| !t.trim().is_empty()).ok_or_else(|| anyhow!("There is no text in this picture"))?)?,
         "docx" | "md" | "html" => { let t = win::read_text(img)?; if t.trim().is_empty() { bail!("There is no text in this picture"); } return files(vec![doc::write(&doc::plain(&t), &target, to)?]); }
         t if native(Kind::Image, "", t) || matches!(t, "cur" | "gif" | "dds") => pic::save(img, &p, &save_for(t, st), notes, cx)?,

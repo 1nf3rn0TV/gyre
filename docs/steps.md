@@ -25,6 +25,8 @@ Write them in a row with a bar between them: `resize 1920 max | strip | to webp 
 
 | Step | What it does |
 |---|---|
+| `to svg logo colors=6 detail=75` | Editable curves. logo and illustration detect a palette automatically or take colors=2 to 32. photo keeps shading, bw outlines shapes and lineart follows dark strokes on light paper. detail ranges from 0 to 100 |
+| `to svg lineart` | Trace the middle of thin lines as strokes. For small drawings try upscale 2x model=drawing before tracing |
 | `rotate 12` | Any angle |
 | `round 12` | Round corners, in percent of the shorter side |
 | `sharpen 80` | Up to 100. denoise 60 takes noise away |
