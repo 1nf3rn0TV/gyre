@@ -220,8 +220,10 @@ impl Parcel {
         let size = self.items()[item as usize].size;
         let mut got = self.got.lock();
         if n >= long(size, part) || got.get(&(item, part)).is_some_and(|o| o.1 || o.0 >= n) { return; }
-        got.insert((item, part), (n, false));
+        let prior = got.insert((item, part), (n, false)).map_or(0, |v| v.0);
         self.jot(item, part, n);
+        // Queued network buffers are not resumable. Count only the written prefix.
+        self.have.fetch_add((n - prior) as u64, Relaxed);
     }
     /// One line in the list of what arrived. A small file needs none, its length says it.
     fn jot(&self, item: u32, part: u32, n: u32) {
@@ -236,8 +238,11 @@ impl Parcel {
         let size = self.items()[item as usize].size;
         let whole = n == long(size, part);
         let mut got = self.got.lock();
-        if got.insert((item, part), (n, whole)).is_some_and(|o| o.1) { return false; }
+        let (prior, done) = got.get(&(item, part)).copied().unwrap_or_default();
+        if done || n < prior { return false; }
+        got.insert((item, part), (n, whole));
         self.jot(item, part, n);
+        self.have.fetch_add((n - prior) as u64, Relaxed);
         whole && self.left.fetch_sub(1, Relaxed) == 1
     }
 }
@@ -576,12 +581,12 @@ impl Inner {
                     let mut b = vec![0u8; PIECE.min((whole - got).max(1) as usize)];
                     let (mut n, mut end) = (0, false);
                     while n < b.len() {
-                        match r.read(&mut b[n..]).await { Ok(Some(k)) => { n += k; p.have.fetch_add(k as u64, Relaxed); } Ok(None) => { end = true; break; } Err(_) => { end = true; break; } }
+                        match r.read(&mut b[n..]).await { Ok(Some(k)) => n += k, Ok(None) => { end = true; break; } Err(_) => { end = true; break; } }
                     }
                     b.truncate(n);
                     if got as usize + n > whole as usize { bail!("more than was said"); }
-                    got += n as u32;
                     if n > 0 && send.send(b).await.is_err() { break; }
+                    got += n as u32;
                     if end { break; }
                 }
                 Ok(())
@@ -787,6 +792,15 @@ mod tests {
         assert_eq!(p.tops(), ["x.txt", "x (2).txt", "Trip"]);
         ready(&p).unwrap();
         assert_eq!(p.have.load(Relaxed), 0);
+        assert!(p.begin(0,0,0));
+        p.far(0,0,2);
+        p.far(0,0,2);
+        assert_eq!(p.have.load(Relaxed),2);
+        assert!(p.begin(0,0,1));
+        assert_eq!(p.have.load(Relaxed),1);
+        p.note(0,0,3);
+        p.note(0,0,3);
+        assert_eq!(p.have.load(Relaxed),3);
         for (i, f) in places.iter().enumerate().filter(|f| f.1.is_file()) { std::fs::copy(f, p.work().join(i.to_string())).unwrap(); }
         let f = place(&p).unwrap();
         assert_eq!(f, [to.join("x.txt"), to.join("x (2).txt"), to.join("Trip (2)")]);
